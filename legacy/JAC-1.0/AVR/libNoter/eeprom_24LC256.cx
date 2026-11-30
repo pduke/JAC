@@ -1,0 +1,82 @@
+// eeprom_24LC256.c
+// 
+//	v1.0  3/18/2011
+//
+// Functions to read and write the 24LC256 serial eeprom
+//
+
+#ifdef __AVR_ATmega328P__
+#  define SIG_OVERFLOW0 TIMER0_OVF_vect
+#  define SIG_OVERFLOW1 TIMER1_OVF_vect
+#  define SIG_OVERFLOW2 TIMER2_OVF_vect
+#include "../libnerdkits/io_328p.h"
+#endif
+
+#include "../libNoter/TWI.h"
+
+// Define eeprom commands according to 24LC256 datasheet
+typedef struct {
+    uint8_t 	high_byte;
+	uint8_t 	low_byte;
+	uint8_t		eeprom_data[];
+} WRITE_EEPROM;
+
+typedef struct {
+    uint8_t 	high_byte;
+	uint8_t 	low_byte;
+} SET_EEPROM_ADDRESS;
+
+typedef struct {
+	uint8_t		eeprom_data[];
+} READ_EEPROM;
+
+// Create structure pointers for the TWI/I2C buffer
+WRITE_EEPROM 			*p_write_eeprom;
+SET_EEPROM_ADDRESS 		*p_set_eeprom_address;
+READ_EEPROM 			*p_read_eeprom;
+
+// Create TWI/I2C buffer, size to largest command
+char 	*TWI_buffer;
+
+// parameters for the 24LC256
+#define PAGE_SIZE 64
+#define PAGE_COUNT 512
+uint8_t devices;
+uint16_t device_id[];
+
+void init_24LC256(long cpu_freq, long bit_rate, uint16_t buffer_size, uint8_t device_count, uint16_t device_addresses[]){
+	// create the TWI buffer and set pointers
+	TWI_buffer=(char *)malloc(buffer_size);
+	p_set_eeprom_address=(SET_EEPROM_ADDRESS *)TWI_buffer;
+	p_read_eeprom=(READ_EEPROM *)TWI_buffer;
+	p_write_eeprom=(WRITE_EEPROM *)TWI_buffer;
+	
+	// save the device table
+	devices=device_count;
+	device_id=malloc(sizeof(uint16_t)*devices);
+	memcpy(device_id,device_addresses,sizeof(uint16_t)*devices);	
+	
+	// startup the TWI/I2C driver
+	TWI_init(	cpu_freq, 				// clock frequency
+				bit_rate,				// desired TWI/IC2 bitrate
+				TWI_buffer, 			// pointer to comm buffer
+				buffer_size, 			// size of comm buffer
+				0						// pointer to callback function - disabled
+				);
+	
+}
+
+void read_24LC256(uint16_t address, void *data, uint16_t size){
+}
+
+void write_24LC256(uint16_t address, void *data, uint16_t size){
+}
+
+
+
+
+
+
+
+
+

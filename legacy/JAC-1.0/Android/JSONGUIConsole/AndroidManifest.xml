@@ -1,0 +1,51 @@
+<?xml version="1.0" encoding="utf-8"?>
+<manifest xmlns:android="http://schemas.android.com/apk/res/android"
+    package="app.QaR5SWZFLJ.jsonguiconsole"
+    android:versionCode="1"
+    android:versionName="1.0" >
+
+    <uses-sdk
+        android:minSdkVersion="14"
+        android:targetSdkVersion="17" />
+    <uses-permission android:name="android.permission.BLUETOOTH_ADMIN" />
+    <uses-permission android:name="android.permission.BLUETOOTH" />
+    
+    <application
+        android:allowBackup="false"
+        android:icon="@drawable/gear1"
+        android:label="@string/app_name"
+	    android:theme="@style/MyLightHolo">
+		<provider
+		    android:name="AssetProvider" 
+		    android:authorities="app.QaR5SWZFLJ.jsonguiconsole"/>
+        <activity
+            android:name="app.QaR5SWZFLJ.jsonguiconsole.MainActivity"
+            android:label="@string/app_name"
+			android:screenOrientation="portrait"
+			android:configChanges="orientation|keyboardHidden" >
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity>
+        
+        <activity android:name=".ControlActivity"
+          		  android:screenOrientation="portrait"
+                  android:configChanges="orientation|keyboardHidden" />
+        
+        <activity android:name=".CmdActivity"
+          		  android:screenOrientation="portrait"
+                  android:configChanges="orientation|keyboardHidden" />
+        
+        <activity android:name=".ConfigActivity"
+          		  android:screenOrientation="portrait"
+                  android:configChanges="orientation|keyboardHidden" />
+        
+        <activity android:name=".DeviceListActivity"
+                  android:label="@string/select_device"
+                  android:theme="@android:style/Theme.Holo.Dialog"
+          		  android:screenOrientation="portrait"
+                  android:configChanges="orientation|keyboardHidden" />
+        
+	</application>
+</manifest>

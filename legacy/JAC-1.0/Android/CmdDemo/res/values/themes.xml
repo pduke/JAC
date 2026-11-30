@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+	<style name="MyLightHolo" parent="@android:style/Theme.Holo.Light">
+		<item name="android:windowContentOverlay">@null</item>
+	    <item name="android:windowBackground">@color/app_background</item>
+		<item name="android:colorBackground">@color/app_background</item>
+		<item name="android:tabWidgetStyle">@style/LightTabWidget</item>
+	</style>
+</resources>
