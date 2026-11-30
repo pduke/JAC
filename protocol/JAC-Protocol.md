@@ -1,379 +1,395 @@
 # JAC Protocol
 
 **JSON Automation Console (JAC 2.0)**  
-Working draft 0.1 — November 29, 2026  
+Working draft 0.2 — November 30, 2026  
 Original JAC design: Paul Duke, 2012–2013
 
-## 1. Purpose
+## 1. Purpose and design requirements
 
-JAC provides a general-purpose graphical user interface for an embedded application. The application creates and manages the interface by sending JSON messages to a console. The console renders controls and returns user actions and requested information. Application-specific logic resides in the application, not the console.
+JAC is a general-purpose graphical user interface for embedded applications. The embedded application defines and manages its interface by sending JSON messages to JAC. JAC renders the interface and returns user actions and requested information. All application-specific logic remains in the embedded application.
 
-This first draft inventories the recovered JAC 1.0 functionality as the starting point for JAC 2.0. Examples describe the intended interface as recovered from source; known implementation defects and unresolved design choices are identified separately. No new wire commands are introduced here.
+- Develop exclusively for JAC 2.0. Backward compatibility with 1.0 is not required. The original source remains in `legacy/JAC-1.0/` for reference.
+- Target memory-constrained devices, particularly the ATmega328P (32 KB flash, 2 KB SRAM). Leave resources available for the application itself.
+- Keep layout, control state, list management, diagnostics and other console responsibilities on the console.
+- Favor flash-resident constants, incremental transmission, small receive buffers and optional library functionality. Avoid unnecessary dynamic allocation on small devices. Measure actual memory consumption during development.
+- Develop the Linux console and Arduino library first. Adapt the original AVR blink demonstration to 2.0 and develop multiple Uno demonstrations.
+- Support transport-independent messaging over USB serial, Bluetooth and TCP/IP.
 
-## 2. Communications
+## 2. Message format and framing
 
-The application and console communicate bidirectionally. Original transport: Bluetooth serial. Planned JAC 2.0 transports: USB serial, Bluetooth and TCP/IP. The message vocabulary is independent of the transport.
+Each message is a flat JSON object followed by a single LF (`0x0A`). No nested objects or arrays are used. Every field value is a JSON string, including numeric and Boolean-like values. Proper JSON string escaping is required. Field names and command names are uppercase. The former `EXE` field is retired.
 
-- Each message is one JSON object followed by a newline (LF).
-- JSON object fields use uppercase names. `EXE` identifies the command or event.
-- Original messages use string values, including numeric values and states.
-- `ID` identifies a control. Use unique positive decimal integer strings for addressable controls; a text label can omit `ID` or use `"0"` if it will not be updated.
-- Examples show one object per line; the newline terminator is implicit.
-- JSON strings must be correctly escaped. Encoding, maximum message size, validation and error behavior for JAC 2.0 remain to be specified. The old AVR buffer sizes are implementation constraints, not protocol limits.
+| Identifier | Direction |
+|---|---|
+| `REQ` | Embedded application → JAC |
+| `REP` | JAC → embedded application |
 
-### Direction notation
-
-- **A → C:** application to console.
-- **C → A:** console to application.
-
-## 3. Screen construction and common parameters
-
-A screen is a vertically arranged sequence of horizontal rows. Controls are appended in message order. `BLANK` clears the screen and establishes an initial row. `NEWLINE` begins another row; `ADDSPACE` and `ADDLINE` insert separate rows and start a new control row. Radio groups are nested containers.
-
-| Parameter | Meaning | Values / notes |
-|---|---|---|
-| `EXE` | Command or event | See command reference |
-| `ID` | Control identifier | Unique positive integer string for addressable controls |
-| `TEXT` | Label, text or value | JSON string |
-| `GRAVITY` | Text/control alignment | `LEFT`, `CENTER`, `RIGHT`; native default `LEFT` |
-| `WEIGHT` | Relative layout weight | Nonnegative decimal string; original Android uses wrap-content plus weighted remaining space, not exact percentage width |
-| `SIZE` | Relative font size | `SMALL`, `MEDIUM`, `LARGE`; native default `MEDIUM` |
-| `HEIGHT` | Spacer or divider height | Numeric string; original header describes pixels |
-| `STATE` | Switch or button event state | `ON`, `OFF`, or button event `CLICKED` |
-| `CHECKED` | Checkbox state | `YES`, `NO` |
-| `SELECTED` | Radio button state | `YES`, `NO` |
-| `LEVEL` | Slider position | Integer string, normally 0 through `MAX` |
-| `MAX` | Slider maximum | Nonnegative integer string |
-| `LENGTH` | Edit field maximum character count | Positive integer string |
-| `TYPE` | Edit input type | See section 5.3 |
-| `ORIENTATION` | Radio group arrangement | `HORIZONTAL`, `VERTICAL`; default horizontal |
-| `INDEX` | Selection list position | Zero-based integer string |
-| `TIMEZONE` | Requested timezone | Documented in original header, not implemented by recovered clock handler |
-
-In the command tables below, **Fields** lists functional inputs; **Layout** lists applicable layout fields. Native controls generally default missing layout fields, while the original Java spinner constructor explicitly reads all three layout fields. Supply the full spinner layout fields for compatibility. Exact required/default field rules for JAC 2.0 are pending review.
-
-## 4. Screen and text commands
-
-All commands in this section are A → C. No explicit reply is defined by the original implementation.
-
-| EXE | Fields | Function |
-|---|---|---|
-| `BLANK` | — | Clear/recreate the screen |
-| `NEWLINE` | — | Start a new row |
-| `ADDSPACE` | `HEIGHT` | Insert vertical space |
-| `ADDLINE` | `HEIGHT` | Insert a horizontal divider |
-| `TOAST` | `TEXT` | Display a temporary message |
-| `ADDTEXT` | `TEXT`, optional `ID`; layout: `GRAVITY`, `WEIGHT`, `SIZE` | Add a text label or display value |
-| `SETTEXT` | `ID`, `TEXT` | Replace text of an existing addressable label |
+Every object contains exactly one of these direction identifiers. The names identify direction, not whether the message is solicited. Object field order is immaterial. Examples below omit the terminating LF for readability.
 
 ```json
-{"EXE":"BLANK"}
-{"EXE":"ADDTEXT","TEXT":"JAC Demo","GRAVITY":"CENTER","WEIGHT":"1.0","SIZE":"LARGE"}
-{"EXE":"NEWLINE"}
-{"EXE":"ADDSPACE","HEIGHT":"10"}
-{"EXE":"ADDLINE","HEIGHT":"2"}
-{"EXE":"ADDTEXT","ID":"100","TEXT":"Ready"}
-{"EXE":"SETTEXT","ID":"100","TEXT":"Running"}
-{"EXE":"TOAST","TEXT":"Configuration saved"}
+{"REQ":"SETSWITCH","ID":"1","STATE":"ON"}
+{"REQ":"GETSWITCH","ID":"1"}
+{"REP":"ACTION","ID":"1","STATE":"ON"}
+```
+
+Messages are processed in receive order. Communication is asynchronous and does not require routine acknowledgments or transaction numbers. Transport buffering and message-size limits must be defined during implementation; the console must not assume unlimited receive capacity on the embedded device.
+
+## 3. Screen construction and layout
+
+The console requests screen construction with `SCREEN`, normally when connecting or when a redraw is needed. The application clears the application area with `BLANK` and sends controls in layout order. The application may rebuild its screen at any time.
+
+| Message | Parameters | Function |
+|---|---|---|
+| `REP: SCREEN` | None | Request screen construction |
+| `REQ: BLANK` | None | Clear application screen and establish initial row |
+| `REQ: NEWLINE` | None | Begin next row |
+| `REQ: ADDSPACE` | Optional `HEIGHT` | Insert vertical space |
+| `REQ: ADDLINE` | Optional `HEIGHT` | Insert horizontal divider |
+
+Controls are arranged left to right, top to bottom. `ADDSPACE` and `ADDLINE` occupy separate rows and begin a new control row. The console maintains the layout; the application need not retain a screen model.
+
+### 3.1 Common parameters
+
+| Parameter | Meaning | Default |
+|---|---|---|
+| `ID` | Screen-wide unique control identifier, including group IDs and radio button IDs | Required for interactive controls; optional for static text |
+| `TEXT` | Label or displayed value | Empty string on creation |
+| `GRAVITY` | `LEFT`, `CENTER`, `RIGHT` alignment | `LEFT` |
+| `WEIGHT` | Relative layout width allocation (decimal string) | Automatic width |
+| `SIZE` | `SMALL`, `MEDIUM`, `LARGE` text size | `MEDIUM` |
+
+Use positive decimal integer strings for IDs, as in the original draft. Layout parameters apply where listed in the command tables. The exact width allocation algorithm and automatic width behavior will be tested on different console sizes before finalizing.
+
+### 3.2 HEIGHT
+
+Both spacer and divider accept named text line heights or nonnegative numeric logical-pixel values.
+
+| Value | Interpretation |
+|---|---|
+| `SMALL` | Line height of SMALL text |
+| `MEDIUM` | Line height of MEDIUM text |
+| `LARGE` | Line height of LARGE text |
+| `2` | Two logical pixels |
+| `10` | Ten logical pixels |
+
+The console translates logical pixels to physical display pixels. This permits compact layouts without tying them to a particular display density. `ADDSPACE` defaults to `MEDIUM`; `ADDLINE` defaults to `1`. For a named-height divider, draw a thin horizontal line centered in the allocated space; a numeric-height divider permits a compact line of the requested thickness. Exact rendering of named dividers is a console implementation detail.
+
+```json
+{"REP":"SCREEN"}
+{"REQ":"BLANK"}
+{"REQ":"ADDTEXT","TEXT":"JAC Blink Demo","SIZE":"LARGE","GRAVITY":"CENTER","WEIGHT":"1.0"}
+{"REQ":"NEWLINE"}
+{"REQ":"ADDSPACE","HEIGHT":"SMALL"}
+{"REQ":"ADDLINE","HEIGHT":"2"}
+```
+
+## 4. Display elements
+
+| Request | Required fields | Optional fields |
+|---|---|---|
+| `ADDTEXT` | None | `ID`, `TEXT`, `GRAVITY`, `WEIGHT`, `SIZE` |
+| `SETTEXT` | `ID`, `TEXT` | None |
+
+`ADDTEXT` creates a title, label, status indicator or other display value. An ID is necessary only if the application will reference the element later. `SETTEXT` replaces the displayed text without rebuilding the screen. Neither command produces a reply.
+
+```json
+{"REQ":"ADDTEXT","TEXT":"Temperature"}
+{"REQ":"ADDTEXT","ID":"10","TEXT":"72 F","SIZE":"LARGE"}
+{"REQ":"SETTEXT","ID":"10","TEXT":"73 F"}
 ```
 
 ## 5. Interactive controls
 
-Create, read and modify commands are A → C. `ACTION` messages are C → A. A read request generally returns the same `ACTION` envelope used for user events. There is no separate request correlation identifier in the original protocol.
+All interactive controls require a unique ID. Creation and SET commands do not generate unsolicited ACTION messages. GET requests return an ACTION message with the requested value. Common layout defaults are defined in section 3.1. Optional creation fields need not be transmitted when defaults suffice.
 
-### 5.1 Switch
+### 5.1 Switches
 
-| EXE | Fields | Function / response |
+| Request | Required fields | Optional fields |
 |---|---|---|
-| `ADDSWITCH` | `ID`, `TEXT`, `STATE`; layout: `GRAVITY`, `WEIGHT`, `SIZE` | Create ON/OFF switch |
-| `GETSWITCH` | `ID` | Return `ACTION` with `ID`, `STATE` |
-| `SETSWITCH` | `ID`, `STATE` | Set state |
+| `ADDSWITCH` | `ID` | `TEXT`, `STATE`, `GRAVITY`, `WEIGHT`, `SIZE` |
+| `SETSWITCH` | `ID`, `STATE` | None |
+| `GETSWITCH` | `ID` | None |
+
+`STATE` is `ON` or `OFF`; initial default is `OFF`. User changes and GET responses report the state.
 
 ```json
-{"EXE":"ADDSWITCH","ID":"1","TEXT":"Power","STATE":"OFF","GRAVITY":"RIGHT","WEIGHT":"1.0","SIZE":"LARGE"}
-{"EXE":"GETSWITCH","ID":"1"}
-{"EXE":"SETSWITCH","ID":"1","STATE":"ON"}
+{"REQ":"ADDSWITCH","ID":"1","TEXT":"Power"}
+{"REP":"ACTION","ID":"1","STATE":"ON"}
+{"REQ":"SETSWITCH","ID":"1","STATE":"OFF"}
+{"REQ":"GETSWITCH","ID":"1"}
+{"REP":"ACTION","ID":"1","STATE":"OFF"}
 ```
 
-User change or intended read response:
+### 5.2 Checkboxes
 
-```json
-{"EXE":"ACTION","ID":"1","STATE":"ON"}
-```
-
-`STATE` is `ON` or `OFF`. Original programmatic state changes may trigger checked-change callbacks. The getter has a source defect (section 10).
-
-### 5.2 Checkbox
-
-| EXE | Fields | Function / response |
+| Request | Required fields | Optional fields |
 |---|---|---|
-| `ADDCHECK` | `ID`, `TEXT`, `CHECKED`; layout: `GRAVITY`, `WEIGHT`, `SIZE` | Create checkbox |
-| `GETCHECK` | `ID` | Return `ACTION` with `ID`, `CHECKED` |
-| `SETCHECK` | `ID`, `CHECKED` | Set checked state |
+| `ADDCHECK` | `ID` | `TEXT`, `STATE`, `GRAVITY`, `WEIGHT`, `SIZE` |
+| `SETCHECK` | `ID`, `STATE` | None |
+| `GETCHECK` | `ID` | None |
+
+Checkboxes use the same `STATE`, `ON` and `OFF` convention as switches, replacing the old `CHECKED` and `YES`/`NO` values. Default state is `OFF`. Checkboxes are independent of one another.
 
 ```json
-{"EXE":"ADDCHECK","ID":"2","TEXT":"Blink","CHECKED":"NO","GRAVITY":"LEFT","WEIGHT":"0.0","SIZE":"MEDIUM"}
-{"EXE":"GETCHECK","ID":"2"}
-{"EXE":"SETCHECK","ID":"2","CHECKED":"YES"}
+{"REQ":"ADDCHECK","ID":"2","TEXT":"Red"}
+{"REP":"ACTION","ID":"2","STATE":"ON"}
+{"REQ":"SETCHECK","ID":"2","STATE":"OFF"}
+{"REQ":"GETCHECK","ID":"2"}
+{"REP":"ACTION","ID":"2","STATE":"OFF"}
 ```
 
-User change or intended read response:
+### 5.3 Buttons
 
-```json
-{"EXE":"ACTION","ID":"2","CHECKED":"YES"}
-```
-
-`CHECKED` is `YES` or `NO`. Original programmatic changes may trigger callbacks. The getter has a source defect (section 10).
-
-### 5.3 Edit field
-
-| EXE | Fields | Function / response |
+| Request | Required fields | Optional fields |
 |---|---|---|
-| `ADDEDIT` | `ID`, `TEXT`, `LENGTH`, `TYPE`; layout: `GRAVITY`, `WEIGHT`, `SIZE` | Create a single-line editable field |
-| `GETEDIT` | `ID` | Return `ACTION` with `ID`, `TEXT` |
-| `SETEDIT` | `ID`, `TEXT` | Replace editable text |
+| `ADDBUTTON` | `ID` | `TEXT`, `GRAVITY`, `WEIGHT`, `SIZE` |
+| `SETBUTTON` | `ID`, `TEXT` | None |
+| `GETBUTTON` | `ID` | None |
+
+A button is momentary and has no persistent state. A press reports only the ID; the old `STATE: CLICKED` is removed. GET returns the button label, distinguishable from a press by the presence of `TEXT`.
 
 ```json
-{"EXE":"ADDEDIT","ID":"3","TEXT":"10","LENGTH":"3","TYPE":"INTEGER","GRAVITY":"RIGHT","WEIGHT":"0.0","SIZE":"LARGE"}
-{"EXE":"GETEDIT","ID":"3"}
-{"EXE":"SETEDIT","ID":"3","TEXT":"25"}
+{"REQ":"ADDBUTTON","ID":"5","TEXT":"Save"}
+{"REP":"ACTION","ID":"5"}
+{"REQ":"SETBUTTON","ID":"5","TEXT":"Save Settings"}
+{"REQ":"GETBUTTON","ID":"5"}
+{"REP":"ACTION","ID":"5","TEXT":"Save Settings"}
 ```
 
-Read response:
+### 5.4 Editable text fields
 
-```json
-{"EXE":"ACTION","ID":"3","TEXT":"25"}
-```
-
-Original edit fields do not automatically send changes while the user types. An application can provide a button to request the completed value with `GETEDIT`.
-
-| TYPE | Intended input | Recovered Android behavior |
+| Request | Required fields | Optional fields |
 |---|---|---|
-| `TEXT_NORMAL` | Ordinary text | No explicit type handler; default input |
-| `TEXT_UPPER` | Uppercase text | Header definition only; no explicit uppercase enforcement |
-| `INTEGER` | Unsigned integer | Numeric input mode |
-| `SIGNED_INTEGER` | Signed integer | Numeric input with sign |
-| `DECIMAL` | Unsigned decimal | Numeric input with decimal point |
-| `SIGNED_DECIMAL` | Signed decimal | Numeric input with sign and decimal point |
-| `PASSWORD` | Masked text | Explicit Java handler; absent from AVR header |
+| `ADDEDIT` | `ID` | `TEXT`, `TYPE`, `LENGTH`, `GRAVITY`, `WEIGHT`, `SIZE` |
+| `SETEDIT` | `ID`, `TEXT` | None |
+| `GETEDIT` | `ID` | None |
 
-`LENGTH` sets maximum input length and is used for sizing the original edit box. Input modes are not a substitute for application-side validation. Password masking does not encrypt messages; whether to retain this type is open.
+| TYPE | Input |
+|---|---|
+| `TEXT_NORMAL` | Ordinary text (default) |
+| `TEXT_UPPER` | Uppercase text |
+| `INTEGER` | Unsigned integer |
+| `SIGNED_INTEGER` | Signed integer |
+| `DECIMAL` | Unsigned decimal |
+| `SIGNED_DECIMAL` | Signed decimal |
+| `PASSWORD` | Masked text |
 
-### 5.4 Button
+`LENGTH` specifies the maximum character count. Omitting it imposes no application-specified limit; implementation safety limits still apply. Applications on small devices should supply a practical limit. The console enforces input type and length, and the application validates received values before use. Masking is visual only, not encryption.
 
-| EXE | Fields | Function / response |
+Send an ACTION only when editing is completed (Enter or leaving the field) and the value has changed. Do not send individual keystrokes or duplicate completion events. GET retrieves current contents even while editing. Returned values always use `TEXT`, including numbers.
+
+```json
+{"REQ":"ADDEDIT","ID":"7","TEXT":"500","TYPE":"INTEGER","LENGTH":"4"}
+{"REP":"ACTION","ID":"7","TEXT":"750"}
+{"REQ":"SETEDIT","ID":"7","TEXT":"600"}
+{"REQ":"GETEDIT","ID":"7"}
+{"REP":"ACTION","ID":"7","TEXT":"600"}
+```
+
+### 5.5 Sliders
+
+| Request | Required fields | Optional fields |
 |---|---|---|
-| `ADDBUTTON` | `ID`, `TEXT`; layout: `WEIGHT`, `SIZE` | Create pushbutton |
-| `GETBUTTON` | `ID` | Return `ACTION` with `ID`, `TEXT` (button label) |
-| `SETBUTTON` | `ID`, `TEXT` | Change button label |
+| `ADDSEEK` | `ID` | `MIN`, `MAX`, `LEVEL`, `LIVE`, `GRAVITY`, `WEIGHT` |
+| `SETSEEK` | `ID`, `LEVEL` | None |
+| `GETSEEK` | `ID` | None |
 
-```json
-{"EXE":"ADDBUTTON","ID":"4","TEXT":"SET","WEIGHT":"0.0","SIZE":"SMALL"}
-{"EXE":"GETBUTTON","ID":"4"}
-{"EXE":"SETBUTTON","ID":"4","TEXT":"SAVE"}
-```
-
-Click event and read response, respectively:
-
-```json
-{"EXE":"ACTION","ID":"4","STATE":"CLICKED"}
-{"EXE":"ACTION","ID":"4","TEXT":"SAVE"}
-```
-
-The recovered native click handler uses `STATE: CLICKED`, not `CLICKED: YES` as stated in the AVR header. Compatibility choice pending.
-
-### 5.5 Slider (seek bar)
-
-| EXE | Fields | Function / response |
+| Parameter | Default | Meaning |
 |---|---|---|
-| `ADDSEEK` | `ID`, `LEVEL`, `MAX`; layout: `WEIGHT` | Create slider |
-| `GETSEEK` | `ID` | Intended: return `ACTION` with `ID`, `LEVEL` |
-| `SETSEEK` | `ID`, `LEVEL` | Set position |
+| `MIN` | `0` | Minimum signed integer position |
+| `MAX` | `100` | Maximum signed integer position |
+| `LEVEL` | MIN | Current signed integer position |
+| `LIVE` | `ON` | ON sends changes during movement; OFF sends final change on release |
+
+The console limits continuous event transmission to a reasonable rate (initial target: approximately 10 messages per second per slider), coalesces intermediate changes as necessary, and ensures the final changed position is transmitted. No fractional positions initially. GET reports the current position. SET produces no unsolicited event.
 
 ```json
-{"EXE":"ADDSEEK","ID":"5","WEIGHT":"1.0","LEVEL":"16","MAX":"50"}
-{"EXE":"GETSEEK","ID":"5"}
-{"EXE":"SETSEEK","ID":"5","LEVEL":"20"}
+{"REQ":"ADDSEEK","ID":"8","MIN":"100","MAX":"1000","LEVEL":"500","LIVE":"ON"}
+{"REP":"ACTION","ID":"8","LEVEL":"750"}
+{"REQ":"SETSEEK","ID":"8","LEVEL":"600"}
+{"REQ":"GETSEEK","ID":"8"}
+{"REP":"ACTION","ID":"8","LEVEL":"600"}
 ```
 
-User movement or intended read response:
+### 5.6 Radio groups
 
-```json
-{"EXE":"ACTION","ID":"5","LEVEL":"20"}
-```
+A radio group provides mutually exclusive selection. The application addresses the group as a single variable. The console handles mutual exclusion, without sending deselection messages.
 
-The native slider callback sends events for user-originated changes, not programmatic changes. The original dispatcher incorrectly routes `GETSEEK` to the setter; a separate getter function exists. See section 10.
-
-### 5.6 Radio buttons
-
-| EXE | Fields | Function |
+| Request | Required fields | Optional fields |
 |---|---|---|
-| `RADIOGROUP` | `ORIENTATION`; layout: `WEIGHT` | Create a group of mutually exclusive radio buttons |
-| `ADDRADIOBUTTON` | `ID`, `TEXT`, `SELECTED`; layout: `GRAVITY`, `WEIGHT`, `SIZE` | Append a radio button to the current group |
+| `RADIOGROUP` | `ID` | `ORIENTATION` |
+| `ADDRADIOBUTTON` | `ID` | `TEXT`, `STATE`, `SIZE` |
+| `SETRADIOGROUP` | `ID`, `SELECTED` | None |
+| `GETRADIOGROUP` | `ID` | None |
+
+`ORIENTATION` is `HORIZONTAL` (default) or `VERTICAL`. Radio buttons are appended to the current group. `STATE` defaults to `OFF`; `ON` establishes initial selection. `SELECTED` contains the ID of the selected member, while the message `ID` contains the group ID. The application neither queries nor sets individual button states after creation. Both user selection and GET report the group ID and selected member ID.
 
 ```json
-{"EXE":"RADIOGROUP","ORIENTATION":"HORIZONTAL","WEIGHT":"1.0"}
-{"EXE":"ADDRADIOBUTTON","ID":"10","TEXT":"Red","SELECTED":"YES","WEIGHT":"1.0","SIZE":"MEDIUM"}
-{"EXE":"ADDRADIOBUTTON","ID":"11","TEXT":"Blue","SELECTED":"NO","WEIGHT":"1.0","SIZE":"MEDIUM"}
+{"REQ":"RADIOGROUP","ID":"10","ORIENTATION":"HORIZONTAL"}
+{"REQ":"ADDRADIOBUTTON","ID":"11","TEXT":"Slow"}
+{"REQ":"ADDRADIOBUTTON","ID":"12","TEXT":"Medium","STATE":"ON"}
+{"REQ":"ADDRADIOBUTTON","ID":"13","TEXT":"Fast"}
+{"REP":"ACTION","ID":"10","SELECTED":"13"}
+{"REQ":"SETRADIOGROUP","ID":"10","SELECTED":"11"}
+{"REQ":"GETRADIOGROUP","ID":"10"}
+{"REP":"ACTION","ID":"10","SELECTED":"11"}
 ```
 
-Selection changes may produce both deselection and selection events:
+Proposed implementation details to confirm: the group closes on the next non-radio construction command; an empty `SELECTED` represents no selection; if multiple initial buttons specify ON, the last one wins. These details have not yet been explicitly agreed.
 
-```json
-{"EXE":"ACTION","ID":"10","SELECTED":"NO"}
-{"EXE":"ACTION","ID":"11","SELECTED":"YES"}
-```
+### 5.7 Selection lists
 
-Event order is not guaranteed by this draft. No dedicated radio read/set commands exist in the recovered dispatcher. The group itself has no wire ID; a new `RADIOGROUP` establishes the current group.
-
-### 5.7 Selection list (spinner)
-
-| EXE | Fields | Function / response |
+| Request | Required fields | Optional fields |
 |---|---|---|
-| `ADDSPINNER` | `ID`; layout: `GRAVITY`, `WEIGHT`, `SIZE` | Create an empty selection list |
-| `ADDSPINNERTEXT` | `ID`, `TEXT` | Append a list item |
-| `SELECTSPINNERINDEX` | `ID`, `INDEX` | Select item by zero-based index |
-| `SELECTSPINNERTEXT` | `ID`, `TEXT` | Select item by matching text |
-| `SPINNERGETTEXT` | `ID` | Retrieve selected text |
-| `SPINNERGETTIMEZONES` | `ID` | Append available host timezone identifiers |
+| `ADDLIST` | `ID` | `GRAVITY`, `WEIGHT`, `SIZE` |
+| `ADDLISTITEM` | `ID`, `TEXT` | None |
+| `SETLIST` | `ID`, `INDEX` | None |
+| `GETLIST` | `ID` | None |
+| `GETLISTTEXT` | `ID` | None |
+
+Lists replace the Android-specific spinner commands. Items receive sequential zero-based indexes. The first item becomes selected automatically without an ACTION. All item storage and management reside on the console. Selection is by index, not text. User changes and GETLIST return INDEX; GETLISTTEXT explicitly retrieves the selected item's text (also useful for console-populated lists).
 
 ```json
-{"EXE":"ADDSPINNER","ID":"20","GRAVITY":"LEFT","WEIGHT":"1.0","SIZE":"MEDIUM"}
-{"EXE":"ADDSPINNERTEXT","ID":"20","TEXT":"1 Min"}
-{"EXE":"ADDSPINNERTEXT","ID":"20","TEXT":"5 Min"}
-{"EXE":"SELECTSPINNERINDEX","ID":"20","INDEX":"1"}
-{"EXE":"SELECTSPINNERTEXT","ID":"20","TEXT":"1 Min"}
-{"EXE":"SPINNERGETTEXT","ID":"20"}
+{"REQ":"ADDLIST","ID":"20"}
+{"REQ":"ADDLISTITEM","ID":"20","TEXT":"Every minute"}
+{"REQ":"ADDLISTITEM","ID":"20","TEXT":"Every hour"}
+{"REQ":"ADDLISTITEM","ID":"20","TEXT":"Every day"}
+{"REQ":"SETLIST","ID":"20","INDEX":"1"}
+{"REQ":"GETLIST","ID":"20"}
+{"REP":"ACTION","ID":"20","INDEX":"1"}
+{"REQ":"GETLISTTEXT","ID":"20"}
+{"REP":"ACTION","ID":"20","TEXT":"Every hour"}
 ```
 
-Selection event (C → A):
+The representation of no selection in an empty list is still to be confirmed (proposed: `INDEX` of `-1`, empty `TEXT`).
 
-```json
-{"EXE":"ACTION","ID":"20","INDEX":"1"}
-```
+## 6. Events, responses and ordering
 
-Read response (C → A):
+`REP: ACTION` is used for both unsolicited user events and responses to control GET requests. The application may use the same processing path for both.
 
-```json
-{"EXE":"SPINNERGETTEXT","TEXT":"1 Min"}
-```
-
-The original read response omits the control ID. The original Java selection listener does not distinguish programmatic from user changes. Initial item population may also generate a selection callback. For timezone lists, the console supplies the identifiers from its host environment; ordering is not specified.
-
-```json
-{"EXE":"ADDSPINNER","ID":"21","GRAVITY":"LEFT","WEIGHT":"1.0","SIZE":"MEDIUM"}
-{"EXE":"SPINNERGETTIMEZONES","ID":"21"}
-{"EXE":"SELECTSPINNERTEXT","ID":"21","TEXT":"US/Central"}
-```
-
-## 6. Host services
-
-### 6.1 Date and time
-
-A → C:
-
-```json
-{"EXE":"DATETIME"}
-```
-
-C → A (illustrative Sunday date):
-
-```json
-{"EXE":"DATETIME","DATETIME":"2026-11-29,1,12:30:00"}
-```
-
-The recovered Java implementation returns `yyyy-MM-dd,weekday,kk:mm:ss` in the host local timezone. Weekday is 1 for Sunday through 7 for Saturday, with 0 possible if the localized day abbreviation is not recognized. The Java `kk` hour format is 1–24, including 24 at midnight. The header instead describes a space-separated date/time and an optional `TIMEZONE` argument; the recovered native handler does not read that argument. Both format and timezone support require a JAC 2.0 decision.
-
-## 7. Console-originated messages
-
-| EXE | Fields | Trigger / purpose |
+| Control | User event payload | GET response payload |
 |---|---|---|
-| `SCREEN` | — | Request application to construct/reconstruct the interface |
-| `ACTION` | `ID` plus `STATE`, `CHECKED`, `SELECTED`, `LEVEL`, `TEXT` or `INDEX` | Control event or read response, as defined above |
-| `DATETIME` | `DATETIME` | Reply to clock request |
-| `SPINNERGETTEXT` | `TEXT` | Reply to selected-text request |
+| Switch | `ID`, `STATE` | Same |
+| Checkbox | `ID`, `STATE` | Same |
+| Button | `ID` | `ID`, `TEXT` |
+| Edit | `ID`, `TEXT` | Same |
+| Slider | `ID`, `LEVEL` | Same |
+| Radio group | `ID`, `SELECTED` | Same |
+| List | `ID`, `INDEX` | `ID`, `INDEX` or `TEXT` according to request |
+
+- User changes generate ACTION according to control-specific rules.
+- Creating or modifying controls programmatically never generates unsolicited ACTION, including implicit changes such as radio deselection or initial list selection.
+- A valid GET produces a response even when the requested value has not changed.
+- Commands are executed in receive order: a GET following a SET observes the updated state.
+- No routine ACK messages, sequence numbers or transaction tracking are required.
+- User events can interleave with GET responses; applications should not assume an ACTION is necessarily a reply to their most recent command.
+
+## 7. Console services
+
+### 7.1 Temporary notification
+
+`TOAST` shows a transient message outside normal application layout. Required `TEXT`; optional `DURATION` in milliseconds, default `2000`. No response.
 
 ```json
-{"EXE":"SCREEN"}
+{"REQ":"TOAST","TEXT":"Settings saved","DURATION":"3000"}
 ```
 
-The application responds to `SCREEN` by sending the commands necessary to construct its interface, normally beginning with `BLANK`. The console does not need prior knowledge of the application. There is no explicit screen-complete message in the recovered command dispatcher.
+### 7.2 Date and time
 
-## 8. Example application exchange
+`DATETIME` requests console local date and time by default. Optional `TIMEZONE` requests another zone. Return separate numeric strings to avoid requiring the application to dissect a formatted date string.
 
-The following illustrative exchange demonstrates the separation of UI and application logic. Prefixes indicating direction are explanatory, not transmitted.
+```json
+{"REQ":"DATETIME"}
+{"REP":"DATETIME","YEAR":"2026","MONTH":"11","DAY":"30","HOUR":"14","MINUTE":"31","SECOND":"0","WEEKDAY":"1"}
+{"REQ":"DATETIME","TIMEZONE":"America/Chicago"}
+```
+
+Year is four digits, month 1–12, day 1–31 as valid for the month, hour 0–23, minute and second 0–59, weekday 1–7 (Monday–Sunday). Time zone identifiers should match those offered by the console. Invalid zones are logged as errors. Exact identifier set and ordering will be verified during implementation.
+
+### 7.3 Time zone lists
+
+`LISTTIMEZONES` populates an existing list identified by `ID` with console-supported time zone names. The application uses GETLISTTEXT to obtain the selected name, and may use it in DATETIME. No unsolicited ACTION during population.
+
+```json
+{"REQ":"ADDLIST","ID":"30"}
+{"REQ":"LISTTIMEZONES","ID":"30"}
+{"REQ":"GETLISTTEXT","ID":"30"}
+{"REP":"ACTION","ID":"30","TEXT":"America/Chicago"}
+{"REQ":"DATETIME","TIMEZONE":"America/Chicago"}
+```
+
+Whether population replaces existing items or appends to them remains to be confirmed (proposed: replace).
+
+## 8. Diagnostics and error handling
+
+### 8.1 Errors
+
+| Code | Meaning |
+|---|---|
+| `INVALIDJSON` | Malformed JSON message |
+| `UNKNOWNREQ` | Unrecognized request |
+| `MISSINGPARAM` | Required parameter missing |
+| `INVALIDPARAM` | Invalid parameter value |
+| `UNKNOWNID` | Referenced control does not exist |
+| `DUPLICATEID` | ID already exists |
+| `INVALIDCONTROL` | Command incompatible with control type |
+
+The console logs errors locally rather than sending unsolicited error messages back to the embedded application. Discard a malformed message and resume at the next LF; no restart or reset should be required. Invalid commands should not corrupt the application screen. A failed GET does not produce a successful ACTION response; applications that depend on GET must tolerate a missing response.
+
+Example console log:
 
 ```text
-C → A  {"EXE":"SCREEN"}
-A → C  {"EXE":"BLANK"}
-A → C  {"EXE":"ADDTEXT","TEXT":"Blink rate","SIZE":"LARGE"}
-A → C  {"EXE":"NEWLINE"}
-A → C  {"EXE":"ADDSEEK","ID":"5","WEIGHT":"1.0","LEVEL":"16","MAX":"50"}
-A → C  {"EXE":"ADDTEXT","ID":"100","TEXT":"16"}
-C → A  {"EXE":"ACTION","ID":"5","LEVEL":"20"}
-A → C  {"EXE":"SETTEXT","ID":"100","TEXT":"20"}
+RX: {"REQ":"SETSWITCH","ID":"99","STATE":"ON"}
+ERROR: UNKNOWNID — Control 99 does not exist.
 ```
 
-The application changes its own blink rate upon receiving the slider event and separately tells the console to update the displayed number. The console has no built-in knowledge of that relationship.
+### 8.2 Communications log
 
-## 9. Command inventory
+The console provides a developer-accessible log with incoming and outgoing messages, highlighted protocol errors, enable/disable logging, clear, save to file and bounded storage. REQ and REP identify direction independently of log annotations. Logging must not compromise normal console operation. Password fields may contain sensitive plaintext; log handling and redaction policy remain an implementation consideration.
 
-31 recognized application-to-console command names: 25 dispatched in native C and 6 handled in Java. Four console-to-application message names, two of which are also application commands.
+### 8.3 Running error counter
 
-| Group | Count | Commands |
-|---|---:|---|
-| Screen and text | 7 | BLANK, NEWLINE, ADDSPACE, ADDLINE, TOAST, ADDTEXT, SETTEXT |
-| Switch | 3 | ADDSWITCH, GETSWITCH, SETSWITCH |
-| Checkbox | 3 | ADDCHECK, GETCHECK, SETCHECK |
-| Edit | 3 | ADDEDIT, GETEDIT, SETEDIT |
-| Button | 3 | ADDBUTTON, GETBUTTON, SETBUTTON |
-| Slider | 3 | ADDSEEK, GETSEEK, SETSEEK |
-| Radio | 2 | RADIOGROUP, ADDRADIOBUTTON |
-| Selection list | 6 | ADDSPINNER, ADDSPINNERTEXT, SELECTSPINNERINDEX, SELECTSPINNERTEXT, SPINNERGETTEXT, SPINNERGETTIMEZONES |
-| Host services | 1 | DATETIME |
+The console displays a running protocol error count in a corner of its own interface, visible even when the communications log is hidden or disabled.
 
-## 10. Original implementation discrepancies and defects
+- Green when zero; red when nonzero. Always show the numeric count, not color alone.
+- Increment for every detected protocol error, regardless of logging state.
+- Double-click (desktop) or double-tap (touch) to reset to zero.
+- Resetting the counter does not clear the log.
+- `BLANK` does not reset the counter.
+- Counter is outside the application-defined screen and requires no embedded commands, storage or processing.
 
-| Area | Recovered evidence | JAC 2.0 disposition |
+## 9. Future considerations (not initial implementation)
+
+- Native JSON numeric and Boolean types; measure parser and library memory costs before adopting.
+- Additional text formatting: foreground/background color, bold, italic and additional sizes.
+- Button long-press and separate press/release events.
+- Fractional slider positions.
+- Optional application-enabled error reporting.
+- Protocol version negotiation, if a practical need emerges.
+
+## 10. Remaining implementation details and validation
+
+The design review establishes the initial protocol, but implementation and testing are still pending. The following are open details, not additional approved requirements:
+
+- Character encoding (proposed UTF-8), receive/message limits, behavior for overlong frames and embedded buffer sizing; consider escaped text and long time zone names.
+- Numeric ranges, invalid input policies, unknown or duplicate JSON fields, and optional-field validation.
+- Exact relative-width allocation and console layout behavior across displays.
+- Radio group termination and empty selections; empty list responses and time zone population behavior, as noted above.
+- Console scheduling under load, slider rate limiting and handling disconnected or slow transports.
+- Memory measurements on the Uno and testing against the updated original AVR demo.
+- License notices for preserved third-party legacy code must be retained; the new project license does not automatically relicense historical third-party components.
+
+## 11. Source reference and revision history
+
+Historical source in `legacy/JAC-1.0/` includes:
+
+- `AVR/libNoter/JSON_utility.h`
+- `AVR/JACdemo/` and `AVR/BT_Thermostat/`
+- `Android/JSONGUIConsole/jni/jsonGUI.c` and Android Java sources
+
+These provide implementation reference, not a normative JAC 2.0 specification. Git history retains draft 0.1 and its original protocol inventory.
+
+| Revision | Date | Description |
 |---|---|---|
-| Button event | Header says `CLICKED: YES`; native handler sends `STATE: CLICKED` | Review compatibility |
-| Slider event | Header example says `CLICKED: YES`; native handler sends `LEVEL` | Use actual behavior as baseline |
-| Radio event | Header example says `CHECKED`; native sends `SELECTED` | Use actual behavior as baseline |
-| Spinner event | Header says `POSITION`; native sends `INDEX` | Use actual behavior as baseline |
-| GETSEEK | Dispatcher invokes `exeSetSeek` rather than `exeGetSeek` | Correct in new implementation, subject to review |
-| GETSWITCH / GETCHECK | Native getters delete incoming JSON reference before extracting ID; GETCHECK also deletes a view reference twice | Do not copy defect; test getters |
-| DATETIME | Header and Java return formats differ; timezone argument unused | Decide canonical representation |
-| Edit types | `TEXT_UPPER` has no explicit handler; `PASSWORD` exists only in Java | Decide supported types |
-| SET events | Switch/check and spinner can emit callbacks for programmatic updates; slider suppresses them | Define consistent event policy |
-| Weight | Header describes a percentage; native implementation uses Android layout weights | Specify portable layout semantics |
-| Additional commands | Switch/check/button getters and setters exist in Android but are absent in AVR utility header | Include in library review |
-| Response identity | Spinner text response omits ID; ACTION does not distinguish read response from user event | Review correlation requirements |
-
-The original code also contains application-signature/package checks and platform-specific JNI reference management. These are implementation details, not protocol features, and need not be carried into the portable console.
-
-## 11. Decisions pending for JAC 2.0
-
-- Retain original command names or make deliberate naming changes before implementation.
-- Keep string-valued fields or permit native JSON numbers and booleans.
-- Define encoding, LF/CRLF acceptance, maximum message length, malformed-message handling and escaping.
-- Specify required fields, defaults, valid ranges, duplicate/unknown IDs, and unknown commands.
-- Specify portable layout behavior, especially weight, spacer units and font sizes.
-- Decide whether programmatic updates send events and whether read responses need explicit correlation.
-- Define date/time format, timezone support and supported edit types.
-- Define connection/reconnection and screen-redraw lifecycle, and whether screen construction needs an explicit completion command.
-- Decide whether a version/capability exchange, error messages or acknowledgments are necessary.
-- Address transport security separately, particularly for TCP/IP and sensitive text fields.
-
-These are discussion items, not approved changes. Original source remains unchanged.
-
-## 12. Source references and verification status
-
-Source archive: `JAC-Archive.zip`, recovered November 2026. Paths are relative to its `JAC-Archive/` root.
-
-- `AVR/libNoter/JSON_utility.h` — AVR message definitions, examples, construction/parsing and serial utilities.
-- `Android/JSONGUIConsole/jni/jsonGUI.c` — native command dispatcher, control implementations, event handlers and date/time response.
-- `Android/JSONGUIConsole/src/app/QaR5SWZFLJ/jsonguiconsole/ControlActivity.java` — spinner commands, callbacks, edit input types, date/time formatting and newline termination.
-- `Android/JSONGUIConsole/src/app/QaR5SWZFLJ/jsonguiconsole/MainActivity.java` — console SCREEN request.
-- `AVR/JACdemo/JACdemo.c` and `AVR/BT_Thermostat/BT_Thermostat.c` — application examples for subsequent cross-check and regression testing.
-
-This draft is based on static source inspection. The original Android application has not been built or executed for this analysis. The application examples have not yet been exhaustively cross-checked against every command. Intended behavior and known source discrepancies are explicitly identified. No JAC 2.0 implementation or compatibility tests have been completed.
+| 0.1 | 2026-11-29 | Recovered original protocol inventory and source discrepancies |
+| 0.2 | 2026-11-30 | Consolidated JAC 2.0 design review: REQ/REP, common defaults, relative/numeric heights, unified states, simplified button events, edit completion, slider options, group-based radio selection, lists and console services, asynchronous events, diagnostics and error counter |
