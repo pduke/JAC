@@ -1,7 +1,7 @@
 # JAC Protocol
 
 **JSON Automation Console (JAC 2.0)**  
-Working draft 0.2 — November 30, 2026  
+Working draft 0.3 — November 30, 2026  
 Original JAC design: Paul Duke, 2012–2013
 
 ## 1. Purpose and design requirements
@@ -160,7 +160,7 @@ A button is momentary and has no persistent state. A press reports only the ID; 
 
 | Request | Required fields | Optional fields |
 |---|---|---|
-| `ADDEDIT` | `ID` | `TEXT`, `TYPE`, `LENGTH`, `GRAVITY`, `WEIGHT`, `SIZE` |
+| `ADDEDIT` | `ID` | `TEXT`, `TYPE`, `LENGTH`, `GRAVITY`, `WEIGHT`, `SIZE`, `LOG` |
 | `SETEDIT` | `ID`, `TEXT` | None |
 | `GETEDIT` | `ID` | None |
 
@@ -174,7 +174,7 @@ A button is momentary and has no persistent state. A press reports only the ID; 
 | `SIGNED_DECIMAL` | Signed decimal |
 | `PASSWORD` | Masked text |
 
-`LENGTH` specifies the maximum character count. Omitting it imposes no application-specified limit; implementation safety limits still apply. Applications on small devices should supply a practical limit. The console enforces input type and length, and the application validates received values before use. Masking is visual only, not encryption.
+`LENGTH` specifies the maximum character count. Omitting it imposes no application-specified limit; implementation safety limits still apply. Applications on small devices should supply a practical limit. The console enforces input type and length, and the application validates received values before use. Password masking and diagnostic log suppression are independently configurable; neither encrypts communications between JAC and the AVR.
 
 Send an ACTION only when editing is completed (Enter or leaving the field) and the value has changed. Do not send individual keystrokes or duplicate completion events. GET retrieves current contents even while editing. Returned values always use `TEXT`, including numbers.
 
@@ -185,6 +185,25 @@ Send an ACTION only when editing is completed (Enter or leaving the field) and t
 {"REQ":"GETEDIT","ID":"7"}
 {"REP":"ACTION","ID":"7","TEXT":"600"}
 ```
+
+#### 5.4.1 Password masking and diagnostic logging
+
+`TYPE` and `LOG` are independent creation-time parameters. `TYPE: PASSWORD` masks characters displayed during entry; the actual unmasked value is returned to the application in `TEXT` on an ACTION or GETEDIT reply. `LOG` controls diagnostic visibility of the actual edit-field contents, not transmission or display behavior. It is available for every edit-field type.
+
+| TYPE | LOG omitted | LOG explicitly YES | LOG explicitly NO |
+|---|---|---|---|
+| PASSWORD | Redact | Show actual value | Redact |
+| All other input types | Show actual value | Show actual value | Redact |
+
+Only `YES` and `NO` are valid LOG values. Explicit LOG overrides the default. The console maintains the effective policy with the control; SETEDIT does not change it. The AVR need not maintain a separate logging state.
+
+```json
+{"REQ":"ADDEDIT","ID":"7","TYPE":"PASSWORD","LOG":"NO"}
+{"REQ":"ADDEDIT","ID":"8","TYPE":"INTEGER","LENGTH":"6","LOG":"NO"}
+{"REQ":"ADDEDIT","ID":"9","TYPE":"PASSWORD","LOG":"YES"}
+```
+
+The third example intentionally enables plaintext diagnostic logging while retaining visual masking; applications should use this override only when appropriate. LOG is a console diagnostic policy, not a transport security mechanism. See Section 8.2 for mandatory redaction behavior.
 
 ### 5.5 Sliders
 
@@ -345,7 +364,27 @@ ERROR: UNKNOWNID — Control 99 does not exist.
 
 ### 8.2 Communications log
 
-The console provides a developer-accessible log with incoming and outgoing messages, highlighted protocol errors, enable/disable logging, clear, save to file and bounded storage. REQ and REP identify direction independently of log annotations. Logging must not compromise normal console operation. Password fields may contain sensitive plaintext; log handling and redaction policy remain an implementation consideration.
+The console provides a developer-accessible log with incoming and outgoing messages, highlighted protocol errors, enable/disable logging, clear, save to file and bounded storage. REQ and REP identify direction independently of log annotations. Logging must not compromise normal console operation. 
+
+#### 8.2.1 Edit-field log redaction (mandatory)
+
+- Resolve the effective LOG policy before logging an ADDEDIT request, including any initial TEXT value. Do not log the raw request first.
+- For an edit field with LOG:NO, replace its TEXT value with `[REDACTED]` in diagnostic copies of ADDEDIT, SETEDIT and all outgoing ACTION messages carrying its contents (both user events and GETEDIT replies). GETEDIT requests contain no field value and can be logged normally.
+- Preserve direction, command, ID and other nonsensitive parameters. Redact only the diagnostic copy; the actual wire message and control contents remain unchanged.
+- Apply redaction before storing, displaying, exporting or printing diagnostics, including error details and debug traces. Do not retain an unredacted diagnostic copy. For malformed or ambiguous messages where sensitive contents cannot be reliably identified, log a safe error summary rather than the raw payload.
+- Maintain the policy for the control's lifetime; clear it when BLANK removes the control or the console discards the application screen. A newly created control receives its own policy. LOG:YES does not override global logging being disabled.
+
+Example diagnostic log (not wire traffic):
+
+```text
+RX: {"REQ":"ADDEDIT","ID":"7","TYPE":"PASSWORD","LOG":"NO","TEXT":"[REDACTED]"}
+RX: {"REQ":"SETEDIT","ID":"7","TEXT":"[REDACTED]"}
+TX: {"REP":"ACTION","ID":"7","TEXT":"[REDACTED]"}
+RX: {"REQ":"GETEDIT","ID":"7"}
+TX: {"REP":"ACTION","ID":"7","TEXT":"[REDACTED]"}
+```
+
+Password masking and log redaction do not encrypt serial, Bluetooth or TCP/IP communications. Sensitive values remain plaintext at the JAC protocol layer; transport security is separate.
 
 ### 8.3 Running error counter
 
@@ -376,6 +415,7 @@ The design review establishes the initial protocol, but implementation and testi
 - Exact relative-width allocation and console layout behavior across displays.
 - Radio group termination and empty selections; empty list responses and time zone population behavior, as noted above.
 - Console scheduling under load, slider rate limiting and handling disconnected or slow transports.
+- Verify edit-field masking and LOG defaults/overrides for every input type, initial values, SETEDIT, user ACTION and GETEDIT replies; verify that saved logs and error diagnostics contain no protected values and wire messages remain unchanged. Test malformed messages, BLANK/ID reuse, and global logging disabled.
 - Memory measurements on the Uno and testing against the updated original AVR demo.
 - License notices for preserved third-party legacy code must be retained; the new project license does not automatically relicense historical third-party components.
 
@@ -393,3 +433,4 @@ These provide implementation reference, not a normative JAC 2.0 specification. G
 |---|---|---|
 | 0.1 | 2026-11-29 | Recovered original protocol inventory and source discrepancies |
 | 0.2 | 2026-11-30 | Consolidated JAC 2.0 design review: REQ/REP, common defaults, relative/numeric heights, unified states, simplified button events, edit completion, slider options, group-based radio selection, lists and console services, asynchronous events, diagnostics and error counter |
+| 0.3 | 2026-11-30 | Independent edit-field password masking and LOG policy; mandatory diagnostic redaction and validation requirements |
