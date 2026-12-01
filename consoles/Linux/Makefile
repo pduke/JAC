@@ -1,0 +1,15 @@
+CC = gcc
+CFLAGS = -Wall -Wextra -O2 $(shell pkg-config --cflags gtk4)
+LDLIBS = $(shell pkg-config --libs gtk4)
+
+TARGET = jac
+
+all: $(TARGET)
+
+$(TARGET): main.o
+	$(CC) $(LDFLAGS) -o $@ $^ $(LDLIBS)
+
+clean:
+	rm -f $(TARGET) *.o
+
+.PHONY: all clean
