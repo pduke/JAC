@@ -1,3 +1,17 @@
+/*
+ * JAC - JSON Automation Console
+ *
+ * File:        diagnostics.c
+ * Description: Communications log, diagnostic controls, and error counter.
+ *
+ * Author:      Paul Duke
+ * Created:     2026-11-30
+ * Project:     https://github.com/pduke/JAC
+ * License:     MIT
+ *
+ * SPDX-License-Identifier: MIT
+ */
+
 #include "diagnostics.h"
 #include <string.h>
 #define MAX_LINES 1000

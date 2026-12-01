@@ -1,3 +1,17 @@
+/*
+ * JAC - JSON Automation Console
+ *
+ * File:        main.c
+ * Description: GTK application entry point, tabs, and module integration.
+ *
+ * Author:      Paul Duke
+ * Created:     2026-11-30
+ * Project:     https://github.com/pduke/JAC
+ * License:     MIT
+ *
+ * SPDX-License-Identifier: MIT
+ */
+
 #include <gtk/gtk.h>
 #include "diagnostics.h"
 #include "application.h"

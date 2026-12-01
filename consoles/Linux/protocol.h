@@ -1,3 +1,17 @@
+/*
+ * JAC - JSON Automation Console
+ *
+ * File:        protocol.h
+ * Description: Public interface and limits for JSON request parsing.
+ *
+ * Author:      Paul Duke
+ * Created:     2026-11-30
+ * Project:     https://github.com/pduke/JAC
+ * License:     MIT
+ *
+ * SPDX-License-Identifier: MIT
+ */
+
 #ifndef JAC_PROTOCOL_H
 #define JAC_PROTOCOL_H
 #include <cjson/cJSON.h>

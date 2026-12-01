@@ -1,7 +1,7 @@
 # JAC Protocol
 
 **JSON Automation Console (JAC 1.0)**  
-Working draft 0.4 — November 30, 2026  
+Working draft 0.5 — November 30, 2026  
 Original JAC design: Paul Duke, 2012–2013
 
 ## 1. Purpose and design requirements
@@ -364,7 +364,9 @@ ERROR: UNKNOWNID — Control 99 does not exist.
 
 ### 8.2 Communications log
 
-The console provides a developer-accessible log with incoming and outgoing messages, highlighted protocol errors, enable/disable logging, clear, save to file and bounded storage. REQ and REP identify direction independently of log annotations. Logging must not compromise normal console operation. 
+The console provides a developer-accessible log with incoming and outgoing messages, highlighted protocol errors, a Log communications toggle, clear, save to file and bounded storage. REQ and REP identify direction independently of log annotations. Logging must not compromise normal console operation.
+
+The Log communications toggle controls routine incoming REQ and outgoing REP traffic only. Protocol errors, connection errors, connect/disconnect events and internal console errors are always logged, even with communications logging disabled. The same bounded storage and mandatory redaction rules apply to all entries. The Linux console increments its running error count for each logged error (not informational connection events). 
 
 #### 8.2.1 Edit-field log redaction (mandatory)
 
@@ -372,7 +374,7 @@ The console provides a developer-accessible log with incoming and outgoing messa
 - For an edit field with LOG:NO, replace its TEXT value with `[REDACTED]` in diagnostic copies of ADDEDIT, SETEDIT and all outgoing ACTION messages carrying its contents (both user events and GETEDIT replies). GETEDIT requests contain no field value and can be logged normally.
 - Preserve direction, command, ID and other nonsensitive parameters. Redact only the diagnostic copy; the actual wire message and control contents remain unchanged.
 - Apply redaction before storing, displaying, exporting or printing diagnostics, including error details and debug traces. Do not retain an unredacted diagnostic copy. For malformed or ambiguous messages where sensitive contents cannot be reliably identified, log a safe error summary rather than the raw payload.
-- Maintain the policy for the control's lifetime; clear it when BLANK removes the control or the console discards the application screen. A newly created control receives its own policy. LOG:YES does not override global logging being disabled.
+- Maintain the policy for the control's lifetime; clear it when BLANK removes the control or the console discards the application screen. A newly created control receives its own policy. LOG:YES does not override communications logging being disabled. Mandatory redaction still applies to always-logged errors and informational events.
 
 Example diagnostic log (not wire traffic):
 
@@ -388,10 +390,10 @@ Password masking and log redaction do not encrypt serial, Bluetooth or TCP/IP co
 
 ### 8.3 Running error counter
 
-The console displays a running protocol error count in a corner of its own interface, visible even when the communications log is hidden or disabled.
+The console displays a running error count in a corner of its own interface, visible even when the communications log is hidden or routine communications logging is disabled.
 
 - Green when zero; red when nonzero. Always show the numeric count, not color alone.
-- Increment for every detected protocol error, regardless of logging state.
+- Increment for every detected protocol, connection or internal console error, regardless of communications logging state.
 - Double-click (desktop) or double-tap (touch) to reset to zero.
 - Resetting the counter does not clear the log.
 - `BLANK` does not reset the counter.
@@ -415,7 +417,7 @@ The design review establishes the initial protocol, but implementation and testi
 - Exact relative-width allocation and console layout behavior across displays.
 - Radio group termination and empty selections; empty list responses and time zone population behavior, as noted above.
 - Console scheduling under load, slider rate limiting and handling disconnected or slow transports.
-- Verify edit-field masking and LOG defaults/overrides for every input type, initial values, SETEDIT, user ACTION and GETEDIT replies; verify that saved logs and error diagnostics contain no protected values and wire messages remain unchanged. Test malformed messages, BLANK/ID reuse, and global logging disabled.
+- Verify edit-field masking and LOG defaults/overrides for every input type, initial values, SETEDIT, user ACTION and GETEDIT replies; verify that saved logs and error diagnostics contain no protected values and wire messages remain unchanged. Test malformed messages, BLANK/ID reuse, and communications logging disabled. Verify RX/TX suppression while errors and connection events continue to be recorded.
 - Memory measurements on the Uno and testing against the updated original AVR demo.
 - License notices for preserved third-party legacy code must be retained; the new project license does not automatically relicense historical third-party components.
 
@@ -435,3 +437,4 @@ These provide implementation reference, not a normative JAC 1.0 specification. G
 | 0.2 | 2026-11-30 | Consolidated JAC 2.0 design review: REQ/REP, common defaults, relative/numeric heights, unified states, simplified button events, edit completion, slider options, group-based radio selection, lists and console services, asynchronous events, diagnostics and error counter |
 | 0.3 | 2026-11-30 | Independent edit-field password masking and LOG policy; mandatory diagnostic redaction and validation requirements |
 | 0.4 | 2026-11-30 | Designated the first official release JAC 1.0; original 2012–2013 implementation designated the JAC prototype; no protocol changes |
+| 0.5 | 2026-11-30 | Communications-only logging toggle; always log errors and connection events |

@@ -1,4 +1,16 @@
 #!/usr/bin/env bash
+# JAC - JSON Automation Console
+#
+# File:        install-launcher.sh
+# Description: Install per-user desktop launcher and application icons.
+#
+# Author:      Paul Duke
+# Created:     2026-11-30
+# Project:     https://github.com/pduke/JAC
+# License:     MIT
+#
+# SPDX-License-Identifier: MIT
+
 set -euo pipefail
 here=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)
 linux=$(cd -- "$here/.." && pwd)

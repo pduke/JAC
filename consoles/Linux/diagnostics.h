@@ -1,3 +1,17 @@
+/*
+ * JAC - JSON Automation Console
+ *
+ * File:        diagnostics.h
+ * Description: Public interface for console diagnostics and logging.
+ *
+ * Author:      Paul Duke
+ * Created:     2026-11-30
+ * Project:     https://github.com/pduke/JAC
+ * License:     MIT
+ *
+ * SPDX-License-Identifier: MIT
+ */
+
 #ifndef JAC_DIAGNOSTICS_H
 #define JAC_DIAGNOSTICS_H
 #include <gtk/gtk.h>

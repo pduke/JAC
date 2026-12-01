@@ -1,3 +1,15 @@
+# JAC - JSON Automation Console
+#
+# File:        Makefile
+# Description: Build and clean targets for the Linux GTK console.
+#
+# Author:      Paul Duke
+# Created:     2026-11-30
+# Project:     https://github.com/pduke/JAC
+# License:     MIT
+#
+# SPDX-License-Identifier: MIT
+
 CC = gcc
 CFLAGS = -Wall -Wextra -O2 $(shell pkg-config --cflags gtk4 libcjson)
 LDLIBS = $(shell pkg-config --libs gtk4 libcjson)

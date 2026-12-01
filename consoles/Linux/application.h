@@ -1,3 +1,17 @@
+/*
+ * JAC - JSON Automation Console
+ *
+ * File:        application.h
+ * Description: Public interface for the dynamic application page.
+ *
+ * Author:      Paul Duke
+ * Created:     2026-11-30
+ * Project:     https://github.com/pduke/JAC
+ * License:     MIT
+ *
+ * SPDX-License-Identifier: MIT
+ */
+
 #ifndef JAC_APPLICATION_H
 #define JAC_APPLICATION_H
 #include "diagnostics.h"
