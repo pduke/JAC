@@ -1,0 +1,10 @@
+[Desktop Entry]
+Type=Application
+Name=JAC
+Comment=JSON Automation Console
+Exec=jac
+Icon=org.jac.console
+Terminal=false
+Categories=Development;Electronics;
+StartupNotify=true
+StartupWMClass=org.jac.console
