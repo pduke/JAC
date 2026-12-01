@@ -1,0 +1,179 @@
+#include "diagnostics.h"
+#include <string.h>
+#define MAX_LINES 1000
+#define MAX_CHARS 2048
+struct JacDiagnostics {
+    GtkWindow *window;
+    GtkWidget *page, *view, *counter, *enabled, *notice;
+    GtkTextBuffer *buffer;
+    guint64 errors;
+    GtkFileChooserNative *chooser;
+};
+static void update_counter(JacDiagnostics *d)
+{
+    char *s = g_strdup_printf("Errors: %" G_GUINT64_FORMAT, d->errors);
+    gtk_label_set_text(GTK_LABEL(d->counter), s);
+    g_free(s);
+    gtk_widget_remove_css_class(d->counter, "error-zero");
+    gtk_widget_remove_css_class(d->counter, "error-nonzero");
+    gtk_widget_add_css_class(d->counter, d->errors ? "error-nonzero" : "error-zero");
+}
+void jac_diagnostics_log_safe(JacDiagnostics *d, JacLogKind kind, const char *text)
+{
+    static const char *prefix[] = {"RX", "TX", "INFO", "ERROR"};
+    if (kind == JAC_ERROR) {
+        if (d->errors < G_MAXUINT64) ++d->errors;
+        update_counter(d);
+    }
+    /* Only routine AVR/JAC traffic is subject to the logging toggle. */
+    if ((kind == JAC_RX || kind == JAC_TX) &&
+        !gtk_check_button_get_active(GTK_CHECK_BUTTON(d->enabled))) return;
+    char *valid = g_utf8_make_valid(text, -1);
+    char *short_text = g_utf8_substring(valid, 0, MIN((glong)MAX_CHARS, g_utf8_strlen(valid, -1)));
+    for (char *p = short_text; *p; ++p) if (*p == '\n' || *p == '\r') *p = ' ';
+    GDateTime *now = g_date_time_new_now_local();
+    char *stamp = g_date_time_format(now, "%H:%M:%S");
+    char *line = g_strdup_printf("%s %s: %s%s\n", stamp, prefix[kind], short_text,
+                                g_utf8_strlen(valid, -1) > MAX_CHARS ? " [truncated]" : "");
+    GtkTextIter end;
+    gtk_text_buffer_get_end_iter(d->buffer, &end);
+    if (kind == JAC_ERROR)
+        gtk_text_buffer_insert_with_tags_by_name(d->buffer, &end, line, -1, "error", NULL);
+    else gtk_text_buffer_insert(d->buffer, &end, line, -1);
+    int excess = gtk_text_buffer_get_line_count(d->buffer) - 1 - MAX_LINES;
+    if (excess > 0) {
+        GtkTextIter start, cut;
+        gtk_text_buffer_get_start_iter(d->buffer, &start);
+        gtk_text_buffer_get_iter_at_line(d->buffer, &cut, excess);
+        gtk_text_buffer_delete(d->buffer, &start, &cut);
+    }
+    gtk_text_buffer_get_end_iter(d->buffer, &end);
+    gtk_text_view_scroll_to_iter(GTK_TEXT_VIEW(d->view), &end, 0.0, FALSE, 0, 0);
+    g_free(line); g_free(stamp); g_date_time_unref(now); g_free(short_text); g_free(valid);
+}
+static void reset_counter(GtkGestureClick *gesture, int n, double x, double y, gpointer data)
+{
+    (void)gesture; (void)x; (void)y;
+    JacDiagnostics *d = data;
+    if (n == 2) { d->errors = 0; update_counter(d); }
+}
+static void clear_log(GtkButton *button, gpointer data)
+{
+    (void)button; JacDiagnostics *d = data;
+    gtk_text_buffer_set_text(d->buffer, "", -1);
+    gtk_label_set_text(GTK_LABEL(d->notice), "Log cleared.");
+}
+static void save_response(GtkNativeDialog *dialog, int response, gpointer data)
+{
+    JacDiagnostics *d = data;
+    if (response == GTK_RESPONSE_ACCEPT) {
+        GFile *file = gtk_file_chooser_get_file(GTK_FILE_CHOOSER(dialog));
+        if (file) {
+            GtkTextIter start, end;
+            gtk_text_buffer_get_bounds(d->buffer, &start, &end);
+            char *contents = gtk_text_buffer_get_text(d->buffer, &start, &end, FALSE);
+            GError *error = NULL;
+            gboolean ok = g_file_replace_contents(file, contents, strlen(contents), NULL, FALSE,
+                G_FILE_CREATE_PRIVATE, NULL, NULL, &error);
+            gtk_label_set_text(GTK_LABEL(d->notice), ok ? "Log saved." : "Unable to save log.");
+            if (!ok) jac_diagnostics_log_safe(d, JAC_ERROR, "Unable to save log.");
+            g_clear_error(&error); g_free(contents); g_object_unref(file);
+        }
+    }
+    d->chooser = NULL;
+    g_object_unref(dialog);
+}
+static void save_log(GtkButton *button, gpointer data)
+{
+    (void)button; JacDiagnostics *d = data;
+    if (d->chooser) return;
+    d->chooser = gtk_file_chooser_native_new("Save communications log", d->window,
+        GTK_FILE_CHOOSER_ACTION_SAVE, "Save", "Cancel");
+    gtk_file_chooser_set_current_name(GTK_FILE_CHOOSER(d->chooser), "jac-log.txt");
+    g_signal_connect(d->chooser, "response", G_CALLBACK(save_response), d);
+    gtk_native_dialog_show(GTK_NATIVE_DIALOG(d->chooser));
+}
+static void test_messages(GtkButton *button, gpointer data)
+{
+    (void)button; JacDiagnostics *d = data;
+    jac_diagnostics_log_safe(d, JAC_RX, "{\"REQ\":\"GETSWITCH\",\"ID\":\"1\"}");
+    jac_diagnostics_log_safe(d, JAC_TX, "{\"REP\":\"ACTION\",\"ID\":\"1\",\"STATE\":\"ON\"}");
+    jac_diagnostics_log_safe(d, JAC_RX, "{\"REQ\":\"SETEDIT\",\"ID\":\"7\",\"TEXT\":\"[REDACTED]\"}");
+}
+static void test_info(GtkButton *button, gpointer data)
+{
+    (void)button;
+    jac_diagnostics_log_safe(data, JAC_INFO, "TEST: Connected (simulated)");
+    jac_diagnostics_log_safe(data, JAC_INFO, "TEST: Disconnected (simulated)");
+}
+static void test_error(GtkButton *button, gpointer data)
+{
+    (void)button;
+    jac_diagnostics_log_safe(data, JAC_ERROR, "TEST: UNKNOWNID (simulated protocol error)");
+}
+static GtkWidget *add_button(GtkWidget *row, const char *name, GCallback callback, JacDiagnostics *d)
+{
+    GtkWidget *b = gtk_button_new_with_label(name);
+    gtk_box_append(GTK_BOX(row), b);
+    g_signal_connect(b, "clicked", callback, d);
+    return b;
+}
+JacDiagnostics *jac_diagnostics_new(GtkWindow *window)
+{
+    JacDiagnostics *d = g_new0(JacDiagnostics, 1);
+    d->window = window;
+    d->page = gtk_box_new(GTK_ORIENTATION_VERTICAL, 8);
+    gtk_widget_set_margin_start(d->page, 8); gtk_widget_set_margin_end(d->page, 8);
+    gtk_widget_set_margin_top(d->page, 8); gtk_widget_set_margin_bottom(d->page, 8);
+    GtkWidget *row = gtk_box_new(GTK_ORIENTATION_HORIZONTAL, 8);
+    gtk_box_append(GTK_BOX(d->page), row);
+    d->enabled = gtk_check_button_new_with_label("Log communications");
+    gtk_check_button_set_active(GTK_CHECK_BUTTON(d->enabled), TRUE);
+    gtk_widget_set_tooltip_text(d->enabled, "Toggle RX/TX messages. Errors and connection events are always logged.");
+    gtk_box_append(GTK_BOX(row), d->enabled);
+    add_button(row, "Clear", G_CALLBACK(clear_log), d);
+    add_button(row, "Save…", G_CALLBACK(save_log), d);
+    GtkWidget *scroll = gtk_scrolled_window_new();
+    gtk_widget_set_vexpand(scroll, TRUE);
+    gtk_box_append(GTK_BOX(d->page), scroll);
+    d->view = gtk_text_view_new();
+    gtk_text_view_set_editable(GTK_TEXT_VIEW(d->view), FALSE);
+    gtk_text_view_set_cursor_visible(GTK_TEXT_VIEW(d->view), FALSE);
+    gtk_text_view_set_monospace(GTK_TEXT_VIEW(d->view), TRUE);
+    gtk_text_view_set_wrap_mode(GTK_TEXT_VIEW(d->view), GTK_WRAP_CHAR);
+    gtk_scrolled_window_set_child(GTK_SCROLLED_WINDOW(scroll), d->view);
+    d->buffer = gtk_text_view_get_buffer(GTK_TEXT_VIEW(d->view));
+    gtk_text_buffer_create_tag(d->buffer, "error", "foreground", "#c01c28", "weight", PANGO_WEIGHT_BOLD, NULL);
+    row = gtk_box_new(GTK_ORIENTATION_HORIZONTAL, 8);
+    gtk_box_append(GTK_BOX(d->page), row);
+    add_button(row, "Test messages", G_CALLBACK(test_messages), d);
+    add_button(row, "Test error", G_CALLBACK(test_error), d);
+    add_button(row, "Test info", G_CALLBACK(test_info), d);
+    d->notice = gtk_label_new("Diagnostic test mode — no transport or parser yet.");
+    gtk_label_set_wrap(GTK_LABEL(d->notice), TRUE);
+    gtk_label_set_xalign(GTK_LABEL(d->notice), 0);
+    gtk_box_append(GTK_BOX(d->page), d->notice);
+    d->counter = gtk_label_new(NULL);
+    gtk_widget_set_tooltip_text(d->counter, "Double-click to reset error count");
+    GtkGesture *click = gtk_gesture_click_new();
+    gtk_gesture_single_set_button(GTK_GESTURE_SINGLE(click), GDK_BUTTON_PRIMARY);
+    g_signal_connect(click, "pressed", G_CALLBACK(reset_counter), d);
+    gtk_widget_add_controller(d->counter, GTK_EVENT_CONTROLLER(click));
+    GtkCssProvider *css = gtk_css_provider_new();
+    gtk_css_provider_load_from_data(css, ".error-zero { color: #26a269; font-weight: bold; } .error-nonzero { color: #c01c28; font-weight: bold; }", -1);
+    gtk_style_context_add_provider_for_display(gtk_widget_get_display(GTK_WIDGET(window)), GTK_STYLE_PROVIDER(css), GTK_STYLE_PROVIDER_PRIORITY_APPLICATION);
+    g_object_unref(css);
+    update_counter(d);
+    return d;
+}
+GtkWidget *jac_diagnostics_page(JacDiagnostics *d) { return d->page; }
+GtkWidget *jac_diagnostics_counter(JacDiagnostics *d) { return d->counter; }
+void jac_diagnostics_free(JacDiagnostics *d)
+{
+    if (d->chooser) {
+        g_signal_handlers_disconnect_by_data(d->chooser, d);
+        gtk_native_dialog_hide(GTK_NATIVE_DIALOG(d->chooser));
+        g_object_unref(d->chooser);
+    }
+    g_free(d);
+}
