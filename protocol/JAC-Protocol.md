@@ -1,14 +1,14 @@
 # JAC Protocol
 
 **JSON Automation Console (JAC 1.0)**  
-Working draft 0.5 — November 30, 2026  
+Working draft 0.6 — November 30, 2026  
 Original JAC design: Paul Duke, 2012–2013
 
 ## 1. Purpose and design requirements
 
 JAC is a general-purpose graphical user interface for embedded applications. The embedded application defines and manages its interface by sending JSON messages to JAC. JAC renders the interface and returns user actions and requested information. All application-specific logic remains in the embedded application.
 
-- Develop JAC 1.0 as the first official open-source release. Backward compatibility with the original 2012–2013 JAC prototype is not required. The original source remains in `legacy/JAC-Prototype/` for reference.
+- Develop JAC 1.0 as the first official open-source release. Backward compatibility with the original 2012–2013 JAC prototype is not required. The original source remains in `legacy/JAC-0.1/` for reference.
 - Target memory-constrained devices, particularly the ATmega328P (32 KB flash, 2 KB SRAM). Leave resources available for the application itself.
 - Keep layout, control state, list management, diagnostics and other console responsibilities on the console.
 - Favor flash-resident constants, incremental transmission, small receive buffers and optional library functionality. Avoid unnecessary dynamic allocation on small devices. Measure actual memory consumption during development.
@@ -423,7 +423,7 @@ The design review establishes the initial protocol, but implementation and testi
 
 ## 11. Source reference and revision history
 
-Historical prototype source in `legacy/JAC-Prototype/` includes:
+Historical prototype source in `legacy/JAC-0.1/` includes:
 
 - `AVR/libNoter/JSON_utility.h`
 - `AVR/JACdemo/` and `AVR/BT_Thermostat/`
@@ -438,3 +438,4 @@ These provide implementation reference, not a normative JAC 1.0 specification. G
 | 0.3 | 2026-11-30 | Independent edit-field password masking and LOG policy; mandatory diagnostic redaction and validation requirements |
 | 0.4 | 2026-11-30 | Designated the first official release JAC 1.0; original 2012–2013 implementation designated the JAC prototype; no protocol changes |
 | 0.5 | 2026-11-30 | Communications-only logging toggle; always log errors and connection events |
+| 0.6 | 2026-11-30 | Rename historical prototype directory to JAC-0.1; no wire protocol changes |
