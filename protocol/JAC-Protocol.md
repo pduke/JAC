@@ -1,18 +1,18 @@
 # JAC Protocol
 
-**JSON Automation Console (JAC 2.0)**  
-Working draft 0.3 — November 30, 2026  
+**JSON Automation Console (JAC 1.0)**  
+Working draft 0.4 — November 30, 2026  
 Original JAC design: Paul Duke, 2012–2013
 
 ## 1. Purpose and design requirements
 
 JAC is a general-purpose graphical user interface for embedded applications. The embedded application defines and manages its interface by sending JSON messages to JAC. JAC renders the interface and returns user actions and requested information. All application-specific logic remains in the embedded application.
 
-- Develop exclusively for JAC 2.0. Backward compatibility with 1.0 is not required. The original source remains in `legacy/JAC-1.0/` for reference.
+- Develop JAC 1.0 as the first official open-source release. Backward compatibility with the original 2012–2013 JAC prototype is not required. The original source remains in `legacy/JAC-Prototype/` for reference.
 - Target memory-constrained devices, particularly the ATmega328P (32 KB flash, 2 KB SRAM). Leave resources available for the application itself.
 - Keep layout, control state, list management, diagnostics and other console responsibilities on the console.
 - Favor flash-resident constants, incremental transmission, small receive buffers and optional library functionality. Avoid unnecessary dynamic allocation on small devices. Measure actual memory consumption during development.
-- Develop the Linux console and Arduino library first. Adapt the original AVR blink demonstration to 2.0 and develop multiple Uno demonstrations.
+- Develop the Linux console and Arduino library first. Adapt the original AVR blink demonstration to the JAC 1.0 protocol and develop multiple Uno demonstrations.
 - Support transport-independent messaging over USB serial, Bluetooth and TCP/IP.
 
 ## 2. Message format and framing
@@ -421,16 +421,17 @@ The design review establishes the initial protocol, but implementation and testi
 
 ## 11. Source reference and revision history
 
-Historical source in `legacy/JAC-1.0/` includes:
+Historical prototype source in `legacy/JAC-Prototype/` includes:
 
 - `AVR/libNoter/JSON_utility.h`
 - `AVR/JACdemo/` and `AVR/BT_Thermostat/`
 - `Android/JSONGUIConsole/jni/jsonGUI.c` and Android Java sources
 
-These provide implementation reference, not a normative JAC 2.0 specification. Git history retains draft 0.1 and its original protocol inventory.
+These provide implementation reference, not a normative JAC 1.0 specification. Git history retains draft 0.1 and its original protocol inventory.
 
 | Revision | Date | Description |
 |---|---|---|
 | 0.1 | 2026-11-29 | Recovered original protocol inventory and source discrepancies |
 | 0.2 | 2026-11-30 | Consolidated JAC 2.0 design review: REQ/REP, common defaults, relative/numeric heights, unified states, simplified button events, edit completion, slider options, group-based radio selection, lists and console services, asynchronous events, diagnostics and error counter |
 | 0.3 | 2026-11-30 | Independent edit-field password masking and LOG policy; mandatory diagnostic redaction and validation requirements |
+| 0.4 | 2026-11-30 | Designated the first official release JAC 1.0; original 2012–2013 implementation designated the JAC prototype; no protocol changes |

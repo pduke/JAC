@@ -4,7 +4,7 @@ static void activate(GtkApplication *app, gpointer data)
 {
     (void)data;
     GtkWidget *window = gtk_application_window_new(app);
-    gtk_window_set_title(GTK_WINDOW(window), "JAC 2.0");
+    gtk_window_set_title(GTK_WINDOW(window), "JAC 1.0");
     gtk_window_set_default_size(GTK_WINDOW(window), 640, 480);
 
     GtkWidget *layout = gtk_box_new(GTK_ORIENTATION_VERTICAL, 0);
