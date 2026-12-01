@@ -9,5 +9,7 @@ GtkWidget *jac_diagnostics_counter(JacDiagnostics *d);
 /* Only pass already-redacted diagnostic text, never raw wire messages.
  * RX/TX honor the communications toggle; INFO/ERROR are always logged. */
 void jac_diagnostics_log_safe(JacDiagnostics *d, JacLogKind kind, const char *text);
+typedef void (*JacReceive)(gpointer data, const char *line);
+void jac_diagnostics_set_receiver(JacDiagnostics *d, JacReceive receive, gpointer data);
 void jac_diagnostics_free(JacDiagnostics *d);
 #endif

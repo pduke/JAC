@@ -1,5 +1,11 @@
 #include <gtk/gtk.h>
 #include "diagnostics.h"
+#include "application.h"
+
+static void receive_line(gpointer data, const char *line)
+{
+    jac_application_receive(data, line);
+}
 
 static void activate(GtkApplication *app, gpointer data)
 {
@@ -20,10 +26,18 @@ static void activate(GtkApplication *app, gpointer data)
     JacDiagnostics *diagnostics = jac_diagnostics_new(GTK_WINDOW(window));
     g_object_set_data_full(G_OBJECT(window), "jac-diagnostics", diagnostics, (GDestroyNotify)jac_diagnostics_free);
 
+    JacApplication *application = jac_application_new(diagnostics);
+    g_object_set_data_full(G_OBJECT(window), "jac-application", application, (GDestroyNotify)jac_application_free);
+    jac_diagnostics_set_receiver(diagnostics, receive_line, application);
+    GtkCssProvider *css = gtk_css_provider_new();
+    gtk_css_provider_load_from_data(css, ".jac-divider { background-color: @theme_fg_color; }", -1);
+    gtk_style_context_add_provider_for_display(gtk_widget_get_display(window), GTK_STYLE_PROVIDER(css), GTK_STYLE_PROVIDER_PRIORITY_APPLICATION);
+    g_object_unref(css);
+
     const char *tabs[] = {"Application", "Configuration", "Communications"};
     for (unsigned int i = 0; i < G_N_ELEMENTS(tabs); ++i) {
         GtkWidget *page = i == 2 ? jac_diagnostics_page(diagnostics) :
-            gtk_box_new(GTK_ORIENTATION_VERTICAL, 0);
+            (i == 0 ? jac_application_page(application) : gtk_box_new(GTK_ORIENTATION_VERTICAL, 0));
         gtk_notebook_append_page(GTK_NOTEBOOK(notebook), page,
                                  gtk_label_new(tabs[i]));
     }

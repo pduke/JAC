@@ -8,6 +8,9 @@ struct JacDiagnostics {
     GtkTextBuffer *buffer;
     guint64 errors;
     GtkFileChooserNative *chooser;
+    GtkWidget *entry;
+    JacReceive receive;
+    gpointer receive_data;
 };
 static void update_counter(JacDiagnostics *d)
 {
@@ -93,12 +96,19 @@ static void save_log(GtkButton *button, gpointer data)
     g_signal_connect(d->chooser, "response", G_CALLBACK(save_response), d);
     gtk_native_dialog_show(GTK_NATIVE_DIALOG(d->chooser));
 }
-static void test_messages(GtkButton *button, gpointer data)
+static void submit_line(GtkWidget *widget, gpointer data)
 {
-    (void)button; JacDiagnostics *d = data;
-    jac_diagnostics_log_safe(d, JAC_RX, "{\"REQ\":\"GETSWITCH\",\"ID\":\"1\"}");
-    jac_diagnostics_log_safe(d, JAC_TX, "{\"REP\":\"ACTION\",\"ID\":\"1\",\"STATE\":\"ON\"}");
-    jac_diagnostics_log_safe(d, JAC_RX, "{\"REQ\":\"SETEDIT\",\"ID\":\"7\",\"TEXT\":\"[REDACTED]\"}");
+    (void)widget;
+    JacDiagnostics *d = data;
+    char *line = g_strdup(gtk_editable_get_text(GTK_EDITABLE(d->entry)));
+    gtk_editable_set_text(GTK_EDITABLE(d->entry), "");
+    if (d->receive && *line) d->receive(d->receive_data, line);
+    g_free(line);
+}
+void jac_diagnostics_set_receiver(JacDiagnostics *d, JacReceive receive, gpointer data)
+{
+    d->receive = receive;
+    d->receive_data = data;
 }
 static void test_info(GtkButton *button, gpointer data)
 {
@@ -146,10 +156,17 @@ JacDiagnostics *jac_diagnostics_new(GtkWindow *window)
     gtk_text_buffer_create_tag(d->buffer, "error", "foreground", "#c01c28", "weight", PANGO_WEIGHT_BOLD, NULL);
     row = gtk_box_new(GTK_ORIENTATION_HORIZONTAL, 8);
     gtk_box_append(GTK_BOX(d->page), row);
-    add_button(row, "Test messages", G_CALLBACK(test_messages), d);
+    d->entry = gtk_entry_new();
+    gtk_entry_set_placeholder_text(GTK_ENTRY(d->entry), "Enter one REQ JSON object");
+    gtk_widget_set_hexpand(d->entry, TRUE);
+    gtk_box_append(GTK_BOX(row), d->entry);
+    g_signal_connect(d->entry, "activate", G_CALLBACK(submit_line), d);
+    add_button(row, "Send REQ", G_CALLBACK(submit_line), d);
+    row = gtk_box_new(GTK_ORIENTATION_HORIZONTAL, 8);
+    gtk_box_append(GTK_BOX(d->page), row);
     add_button(row, "Test error", G_CALLBACK(test_error), d);
     add_button(row, "Test info", G_CALLBACK(test_info), d);
-    d->notice = gtk_label_new("Diagnostic test mode — no transport or parser yet.");
+    d->notice = gtk_label_new("Manual test mode — commands are processed locally; no AVR connection.");
     gtk_label_set_wrap(GTK_LABEL(d->notice), TRUE);
     gtk_label_set_xalign(GTK_LABEL(d->notice), 0);
     gtk_box_append(GTK_BOX(d->page), d->notice);

@@ -1,0 +1,9 @@
+#ifndef JAC_APPLICATION_H
+#define JAC_APPLICATION_H
+#include "diagnostics.h"
+typedef struct JacApplication JacApplication;
+JacApplication *jac_application_new(JacDiagnostics *diagnostics);
+GtkWidget *jac_application_page(JacApplication *a);
+void jac_application_receive(JacApplication *a, const char *line);
+void jac_application_free(JacApplication *a);
+#endif
