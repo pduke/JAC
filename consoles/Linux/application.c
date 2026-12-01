@@ -103,6 +103,24 @@ static gboolean allowed(const cJSON *o, const char *const *keys)
 }
 /* All registered widgets share one ID namespace.  A switch stores its
  * label and switch in a container; the other controls are direct widgets. */
+/* Only diagnostic copies are redacted; the actual reply remains intact. */
+static char *diagnostic_json(JacApplication *a, const cJSON *o)
+{
+    const char *id = jac_field(o, "ID");
+    GtkWidget *w = id ? g_hash_table_lookup(a->controls, id) : NULL;
+    if (w && g_object_get_data(G_OBJECT(w), "jac-redact") && jac_field(o, "TEXT")) {
+        cJSON *copy = cJSON_Duplicate(o, 1);
+        if (!copy) return NULL;
+        cJSON *replacement = cJSON_CreateString("[REDACTED]");
+        if (!replacement || !cJSON_ReplaceItemInObjectCaseSensitive(copy, "TEXT", replacement)) {
+            cJSON_Delete(replacement); cJSON_Delete(copy); return NULL;
+        }
+        char *safe = cJSON_PrintUnformatted(copy);
+        cJSON_Delete(copy);
+        return safe;
+    }
+    return cJSON_PrintUnformatted(o);
+}
 static void send_action(JacApplication *a, const char *id,
                         const char *key, const char *val)
 {
@@ -114,10 +132,15 @@ static void send_action(JacApplication *a, const char *id,
         wire = cJSON_PrintUnformatted(o);
     /* Transport is not connected yet. This is the outgoing-message boundary. */
     if (wire) {
-        if (a->receiving) {
+        /* Future transport must send wire, never the diagnostic copy. */
+        char *safe = diagnostic_json(a, o);
+        if (!safe) {
+            jac_diagnostics_log_safe(a->diagnostics, JAC_ERROR, "INTERNAL: unable to prepare safe reply log");
+        } else if (a->receiving) {
             g_free(a->pending_reply);
-            a->pending_reply = g_strdup(wire);
-        } else jac_diagnostics_log_safe(a->diagnostics, JAC_TX, wire);
+            a->pending_reply = g_strdup(safe);
+        } else jac_diagnostics_log_safe(a->diagnostics, JAC_TX, safe);
+        if (safe) cJSON_free(safe);
         cJSON_free(wire);
     } else jac_diagnostics_log_safe(a->diagnostics, JAC_ERROR,
                                     "INTERNAL: unable to construct ACTION");
@@ -260,6 +283,182 @@ static gboolean is_interactive(const char *cmd)
     for (int i = 0; commands[i]; ++i) if (!strcmp(cmd, commands[i])) return TRUE;
     return FALSE;
 }
+/* Entry state belongs to the widget, not the embedded application. */
+typedef enum { EDIT_NORMAL, EDIT_UPPER, EDIT_INTEGER, EDIT_SIGNED_INTEGER,
+               EDIT_DECIMAL, EDIT_SIGNED_DECIMAL, EDIT_PASSWORD } EditType;
+typedef struct {
+    EditType type;
+    guint limit;
+    gboolean updating;
+    char *accepted, *committed;
+} EditState;
+static void edit_free(gpointer data)
+{
+    EditState *e = data;
+    g_free(e->accepted); g_free(e->committed); g_free(e);
+}
+static gboolean edit_valid(EditType type, const char *text, gboolean partial)
+{
+    if (!g_utf8_validate(text, -1, NULL) || strpbrk(text, "\r\n")) return FALSE;
+    if (type == EDIT_NORMAL || type == EDIT_UPPER || type == EDIT_PASSWORD) return TRUE;
+    if (!*text) return TRUE;
+    const char *p = text;
+    if ((type == EDIT_SIGNED_INTEGER || type == EDIT_SIGNED_DECIMAL) && (*p == '-' || *p == '+')) ++p;
+    gboolean dot = FALSE, digit = FALSE;
+    for (; *p; ++p) {
+        if (*p >= '0' && *p <= '9') digit = TRUE;
+        else if (*p == '.' && !dot && (type == EDIT_DECIMAL || type == EDIT_SIGNED_DECIMAL)) dot = TRUE;
+        else return FALSE;
+    }
+    return partial || digit;
+}
+static char *edit_normalize(EditType type, const char *text)
+{
+    return type == EDIT_UPPER ? g_utf8_strup(text, -1) : g_strdup(text);
+}
+static void edit_replace(GtkEditable *w, EditState *e, const char *text, gboolean commit)
+{
+    char *copy = g_strdup(text);
+    e->updating = TRUE;
+    gtk_editable_set_text(w, copy);
+    e->updating = FALSE;
+    g_free(e->accepted); e->accepted = g_strdup(copy);
+    if (commit) { g_free(e->committed); e->committed = g_strdup(copy); }
+    g_free(copy);
+}
+static void edit_changed(GtkEditable *w, gpointer data)
+{
+    EditState *e = data;
+    if (e->updating) return;
+    const char *raw = gtk_editable_get_text(w);
+    char *normalized = edit_normalize(e->type, raw);
+    if (!edit_valid(e->type, normalized, TRUE) || g_utf8_strlen(normalized, -1) > (glong)e->limit) {
+        int position = gtk_editable_get_position(w);
+        edit_replace(w, e, e->accepted, FALSE);
+        gtk_editable_set_position(w, position);
+    } else if (strcmp(raw, normalized)) {
+        int position = gtk_editable_get_position(w);
+        edit_replace(w, e, normalized, FALSE);
+        gtk_editable_set_position(w, position);
+    } else {
+        g_free(e->accepted); e->accepted = g_strdup(normalized);
+    }
+    g_free(normalized);
+}
+static void edit_complete(GtkWidget *w, JacApplication *a)
+{
+    if (a->receiving || !gtk_widget_get_root(w) ||
+        g_hash_table_lookup(a->controls, g_object_get_data(G_OBJECT(w), "jac-id")) != w) return;
+    EditState *e = g_object_get_data(G_OBJECT(w), "jac-edit");
+    const char *text = gtk_editable_get_text(GTK_EDITABLE(w));
+    if (!edit_valid(e->type, text, FALSE)) {
+        edit_replace(GTK_EDITABLE(w), e, e->committed, FALSE);
+        return;
+    }
+    if (strcmp(text, e->committed)) {
+        g_free(e->committed); e->committed = g_strdup(text);
+        send_action(a, g_object_get_data(G_OBJECT(w), "jac-id"), "TEXT", text);
+    }
+}
+static void edit_activate(GtkEntry *w, gpointer data)
+{
+    edit_complete(GTK_WIDGET(w), data);
+}
+static void edit_leave(GtkEventControllerFocus *focus, gpointer data)
+{
+    GtkWidget *w = gtk_event_controller_get_widget(GTK_EVENT_CONTROLLER(focus));
+    if (w) edit_complete(w, data);
+}
+static const char *edit_command(JacApplication *a, const cJSON *o, const char *cmd)
+{
+    gboolean add = !strcmp(cmd, "ADDEDIT"), set = !strcmp(cmd, "SETEDIT");
+    const char *add_keys[] = {"ID", "TEXT", "TYPE", "LENGTH", "GRAVITY", "WEIGHT", "SIZE", "LOG", NULL};
+    const char *set_keys[] = {"ID", "TEXT", NULL};
+    const char *get_keys[] = {"ID", NULL};
+    if (!allowed(o, add ? add_keys : set ? set_keys : get_keys)) return "INVALIDPARAM: unexpected field";
+    const char *id = jac_field(o, "ID");
+    if (!id) return "MISSINGPARAM: ID required";
+    if (!valid_id(id)) return "INVALIDPARAM: invalid ID";
+    GtkWidget *w = g_hash_table_lookup(a->controls, id);
+    if (!add) {
+        if (!w) return "UNKNOWNID: control not found";
+        EditState *e = g_object_get_data(G_OBJECT(w), "jac-edit");
+        if (!e) return "INVALIDCONTROL: incompatible control type";
+        if (!set) { send_action(a, id, "TEXT", gtk_editable_get_text(GTK_EDITABLE(w))); return NULL; }
+        const char *text = jac_field(o, "TEXT");
+        if (!text) return "MISSINGPARAM: TEXT required";
+        char *normalized = edit_normalize(e->type, text);
+        if (!edit_valid(e->type, normalized, FALSE) || g_utf8_strlen(normalized, -1) > (glong)e->limit) {
+            g_free(normalized); return "INVALIDPARAM: invalid edit value or length";
+        }
+        edit_replace(GTK_EDITABLE(w), e, normalized, TRUE);
+        g_free(normalized); return NULL;
+    }
+    if (w) return "DUPLICATEID: ID already exists";
+    const char *types[] = {"TEXT_NORMAL", "TEXT_UPPER", "INTEGER", "SIGNED_INTEGER", "DECIMAL", "SIGNED_DECIMAL", "PASSWORD", NULL};
+    const char *type_name = value(o, "TYPE", "TEXT_NORMAL");
+    int type = 0;
+    while (types[type] && strcmp(types[type], type_name)) ++type;
+    if (!types[type]) return "INVALIDPARAM: invalid TYPE";
+    const char *log = value(o, "LOG", type == EDIT_PASSWORD ? "NO" : "YES");
+    if (strcmp(log, "YES") && strcmp(log, "NO")) return "INVALIDPARAM: invalid LOG";
+    guint limit = 8192;
+    const char *length = jac_field(o, "LENGTH");
+    if (length) {
+        if (!*length || strspn(length, "0123456789") != strlen(length)) return "INVALIDPARAM: invalid LENGTH";
+        guint64 n = g_ascii_strtoull(length, NULL, 10);
+        if (!n || n > 8192) return "INVALIDPARAM: LENGTH outside 1..8192";
+        limit = (guint)n;
+    }
+    int percent = size_percent(value(o, "SIZE", "MEDIUM"));
+    if (!percent) return "INVALIDPARAM: invalid SIZE";
+    const char *gravity = value(o, "GRAVITY", "LEFT");
+    float align;
+    if (!strcmp(gravity, "LEFT")) align = 0;
+    else if (!strcmp(gravity, "CENTER")) align = 0.5;
+    else if (!strcmp(gravity, "RIGHT")) align = 1;
+    else return "INVALIDPARAM: invalid GRAVITY";
+    const char *weight = jac_field(o, "WEIGHT");
+    double weight_value = 0;
+    if (weight) {
+        char *end; errno = 0; weight_value = g_ascii_strtod(weight, &end);
+        if (errno || end == weight || *end || !isfinite(weight_value) || weight_value < 0 || weight_value > 1)
+            return "INVALIDPARAM: invalid WEIGHT";
+    }
+    char *initial = edit_normalize(type, value(o, "TEXT", ""));
+    if (!edit_valid(type, initial, FALSE) || g_utf8_strlen(initial, -1) > (glong)limit) {
+        g_free(initial); return "INVALIDPARAM: invalid edit value or length";
+    }
+    w = gtk_entry_new();
+    gtk_entry_set_visibility(GTK_ENTRY(w), type != EDIT_PASSWORD);
+    if (type == EDIT_PASSWORD) gtk_entry_set_input_purpose(GTK_ENTRY(w), GTK_INPUT_PURPOSE_PASSWORD);
+    else if (type == EDIT_INTEGER) gtk_entry_set_input_purpose(GTK_ENTRY(w), GTK_INPUT_PURPOSE_DIGITS);
+    else if (type >= EDIT_SIGNED_INTEGER && type <= EDIT_SIGNED_DECIMAL)
+        gtk_entry_set_input_purpose(GTK_ENTRY(w), GTK_INPUT_PURPOSE_NUMBER);
+    gtk_entry_set_alignment(GTK_ENTRY(w), align);
+    PangoAttrList *attrs = pango_attr_list_new();
+    pango_attr_list_insert(attrs, pango_attr_scale_new(percent / 100.0));
+    gtk_entry_set_attributes(GTK_ENTRY(w), attrs);
+    pango_attr_list_unref(attrs);
+    gtk_widget_set_hexpand(w, weight_value > 0);
+    gtk_widget_set_valign(w, GTK_ALIGN_CENTER);
+    gtk_editable_set_width_chars(GTK_EDITABLE(w), MIN(limit, 12));
+    EditState *e = g_new0(EditState, 1);
+    e->type = type; e->limit = limit;
+    g_object_set_data_full(G_OBJECT(w), "jac-edit", e, edit_free);
+    g_object_set_data_full(G_OBJECT(w), "jac-id", g_strdup(id), g_free);
+    if (!strcmp(log, "NO")) g_object_set_data(G_OBJECT(w), "jac-redact", GINT_TO_POINTER(1));
+    edit_replace(GTK_EDITABLE(w), e, initial, TRUE);
+    g_free(initial);
+    g_signal_connect(w, "changed", G_CALLBACK(edit_changed), e);
+    g_signal_connect(w, "activate", G_CALLBACK(edit_activate), a);
+    GtkEventController *focus = gtk_event_controller_focus_new();
+    g_signal_connect(focus, "leave", G_CALLBACK(edit_leave), a);
+    gtk_widget_add_controller(w, focus);
+    gtk_box_append(GTK_BOX(a->row), w);
+    g_hash_table_insert(a->controls, g_strdup(id), w);
+    return NULL;
+}
 static const char *dispatch(JacApplication *a, const cJSON *o)
 {
     const char *cmd = jac_field(o, "REQ");
@@ -324,7 +523,8 @@ static const char *dispatch(JacApplication *a, const cJSON *o)
         if (!label) return "UNKNOWNID: text control not found";
         if (!GTK_IS_LABEL(label)) return "INVALIDCONTROL: incompatible control type";
         gtk_label_set_text(GTK_LABEL(label), text);
-    } else if (is_interactive(cmd)) return interactive(a, o, cmd);
+    } else if (!strcmp(cmd, "ADDEDIT") || !strcmp(cmd, "SETEDIT") || !strcmp(cmd, "GETEDIT")) return edit_command(a, o, cmd);
+    else if (is_interactive(cmd)) return interactive(a, o, cmd);
     else return "UNKNOWNREQ: command not implemented or unrecognized";
     return NULL;
 }
@@ -342,7 +542,7 @@ void jac_application_receive(JacApplication *a, const char *line)
         /* Only successful, implemented commands are logged as RX.
          * Invalid and unsupported messages may contain secrets: never log them raw. */
         if (!error) {
-            char *safe = cJSON_PrintUnformatted(o);
+            char *safe = diagnostic_json(a, o);
             if (safe) { jac_diagnostics_log_safe(a->diagnostics, JAC_RX, safe); cJSON_free(safe); }
         }
         if (!error && a->pending_reply)
