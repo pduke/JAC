@@ -20,6 +20,7 @@ $(TARGET): main.o diagnostics.o protocol.o application.o
 main.o diagnostics.o application.o: diagnostics.h
 main.o application.o: application.h
 protocol.o application.o: protocol.h
+diagnostics.o: test-cases.h
 clean:
 	rm -f $(TARGET) *.o
 .PHONY: all clean

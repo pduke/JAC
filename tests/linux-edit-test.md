@@ -66,7 +66,7 @@ The RX ADDEDIT and SETEDIT TEXT values for protected fields are also redacted. T
 {"REQ":"GETSWITCH","ID":"7"}
 ```
 
-Expect safe error summaries and increments to the error counter. No rejected payload is logged. Existing controls remain unchanged. Disable Log communications and repeat a GET and an invalid SET; only the error appears. Finally BLANK and recreate ID 7 as normal text; its old redaction policy must not carry over.
+Expect error descriptions with complete original request JSON and increments to the error counter. Error entries intentionally include protected or ambiguous values; use dummy secrets only. Successful protected requests and replies remain redacted. Existing controls remain unchanged. Disable Log communications and repeat a GET and an invalid SET; only the error appears. Finally BLANK and recreate ID 7 as normal text; its old redaction policy must not carry over.
 
 ```json
 {"REQ":"BLANK"}

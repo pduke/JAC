@@ -1,7 +1,7 @@
 # JAC Protocol
 
 **JSON Automation Console (JAC 1.0)**  
-Working draft 0.6 — November 30, 2026  
+Working draft 0.8 — November 30, 2026  
 Original JAC design: Paul Duke, 2012–2013
 
 ## 1. Purpose and design requirements
@@ -174,7 +174,7 @@ A button is momentary and has no persistent state. A press reports only the ID; 
 | `SIGNED_DECIMAL` | Signed decimal |
 | `PASSWORD` | Masked text |
 
-`LENGTH` specifies the maximum character count. Omitting it imposes no application-specified limit; implementation safety limits still apply. Applications on small devices should supply a practical limit. The console enforces input type and length, and the application validates received values before use. Password masking and diagnostic log suppression are independently configurable; neither encrypts communications between JAC and the AVR.
+`LENGTH` specifies the maximum character count, including signs, decimal points, and all other characters (Unicode characters, not bytes). Omitting it imposes no application-specified limit; implementation safety limits still apply. Applications on small devices should supply a practical limit. The console enforces input type and length, and the application validates received values before use. Password masking and diagnostic log suppression are independently configurable; neither encrypts communications between JAC and the AVR.
 
 Send an ACTION only when editing is completed (Enter or leaving the field) and the value has changed. Do not send individual keystrokes or duplicate completion events. GET retrieves current contents even while editing. Returned values always use `TEXT`, including numbers.
 
@@ -188,7 +188,7 @@ Send an ACTION only when editing is completed (Enter or leaving the field) and t
 
 #### 5.4.1 Password masking and diagnostic logging
 
-`TYPE` and `LOG` are independent creation-time parameters. `TYPE: PASSWORD` masks characters displayed during entry; the actual unmasked value is returned to the application in `TEXT` on an ACTION or GETEDIT reply. `LOG` controls diagnostic visibility of the actual edit-field contents, not transmission or display behavior. It is available for every edit-field type.
+`TYPE` and `LOG` are independent creation-time parameters. `TYPE: PASSWORD` masks characters displayed during entry; the actual unmasked value is returned to the application in `TEXT` on an ACTION or GETEDIT reply. `LOG` controls routine communications diagnostic visibility of the actual edit-field contents, not transmission or display behavior. It is available for every edit-field type.
 
 | TYPE | LOG omitted | LOG explicitly YES | LOG explicitly NO |
 |---|---|---|---|
@@ -209,7 +209,7 @@ The third example intentionally enables plaintext diagnostic logging while retai
 
 | Request | Required fields | Optional fields |
 |---|---|---|
-| `ADDSEEK` | `ID` | `MIN`, `MAX`, `LEVEL`, `LIVE`, `GRAVITY`, `WEIGHT` |
+| `ADDSEEK` | `ID` | `MIN`, `MAX`, `LEVEL`, `LIVE`, `RATE`, `GRAVITY`, `WEIGHT` |
 | `SETSEEK` | `ID`, `LEVEL` | None |
 | `GETSEEK` | `ID` | None |
 
@@ -219,8 +219,9 @@ The third example intentionally enables plaintext diagnostic logging while retai
 | `MAX` | `100` | Maximum signed integer position |
 | `LEVEL` | MIN | Current signed integer position |
 | `LIVE` | `ON` | ON sends changes during movement; OFF sends final change on release |
+| `RATE` | `10` | Maximum continuous updates per second |
 
-The console limits continuous event transmission to a reasonable rate (initial target: approximately 10 messages per second per slider), coalesces intermediate changes as necessary, and ensures the final changed position is transmitted. No fractional positions initially. GET reports the current position. SET produces no unsolicited event.
+The console coalesces intermediate changes to honor RATE and always transmits the final changed position (final release may bypass the rate limit). Keyboard adjustments are discrete completed changes when LIVE is OFF. Linux initial implementation limits RATE to 1–1000 and signed slider positions to -2147483647 through 2147483647, with MIN strictly less than MAX. No fractional positions initially. GET reports the current position. SET produces no unsolicited event.
 
 ```json
 {"REQ":"ADDSEEK","ID":"8","MIN":"100","MAX":"1000","LEVEL":"500","LIVE":"ON"}
@@ -228,6 +229,38 @@ The console limits continuous event transmission to a reasonable rate (initial t
 {"REQ":"SETSEEK","ID":"8","LEVEL":"600"}
 {"REQ":"GETSEEK","ID":"8"}
 {"REP":"ACTION","ID":"8","LEVEL":"600"}
+```
+
+### 5.5.1 Color picker (approved; implementation pending)
+
+| Request | Required fields | Optional fields |
+|---|---|---|
+| `ADDCOLOR` | `ID` | `COLOR`, `LIVE`, `RATE`, `SIZE`, `GRAVITY`, `WEIGHT` |
+| `SETCOLOR` | `ID`, `COLOR` | None |
+| `GETCOLOR` | `ID` | None |
+
+COLOR is six hexadecimal RGB digits (canonical uppercase, no prefix); default `000000`. Use the platform's native color selection interface where practical. LIVE defaults to OFF; RATE defaults to 10 updates per second. With LIVE OFF, acceptance reports changed color once; cancel produces no event. With LIVE ON, report changed colors while adjusting, coalesce intermediate values and send the final changed value. If canceled, restore the original color and report that restoration if a different color was sent. GET reports the current value. SET changes color without an unsolicited ACTION. Transparency is deferred.
+
+```json
+{"REQ":"ADDCOLOR","ID":"15","COLOR":"FF0000","LIVE":"ON","RATE":"20"}
+{"REP":"ACTION","ID":"15","COLOR":"FF6600"}
+{"REQ":"SETCOLOR","ID":"15","COLOR":"00FF00"}
+{"REQ":"GETCOLOR","ID":"15"}
+{"REP":"ACTION","ID":"15","COLOR":"00FF00"}
+```
+
+### 5.5.2 Color display (approved; implementation pending)
+
+| Request | Required fields | Optional fields |
+|---|---|---|
+| `ADDCOLORDISPLAY` | None | `ID`, `COLOR`, `SHAPE`, `SIZE`, `GRAVITY`, `WEIGHT` |
+| `SETCOLORDISPLAY` | `ID`, `COLOR` | None |
+
+Noninteractive filled indicator; ID is optional for static displays. COLOR defaults to `000000`. SHAPE is `CIRCLE` (default) or `BOX`. Standard SMALL/MEDIUM/LARGE sizes (default MEDIUM), alignment and weight apply. No ACTION on creation or update.
+
+```json
+{"REQ":"ADDCOLORDISPLAY","ID":"16","COLOR":"00FF00","SHAPE":"CIRCLE","SIZE":"MEDIUM"}
+{"REQ":"SETCOLORDISPLAY","ID":"16","COLOR":"FF0000"}
 ```
 
 ### 5.6 Radio groups
@@ -358,23 +391,22 @@ The console logs errors locally rather than sending unsolicited error messages b
 Example console log:
 
 ```text
-RX: {"REQ":"SETSWITCH","ID":"99","STATE":"ON"}
-ERROR: UNKNOWNID — Control 99 does not exist.
+ERROR: UNKNOWNID — Control 99 does not exist. | Request: {"REQ":"SETSWITCH","ID":"99","STATE":"ON"}
 ```
 
 ### 8.2 Communications log
 
 The console provides a developer-accessible log with incoming and outgoing messages, highlighted protocol errors, a Log communications toggle, clear, save to file and bounded storage. REQ and REP identify direction independently of log annotations. Logging must not compromise normal console operation.
 
-The Log communications toggle controls routine incoming REQ and outgoing REP traffic only. Protocol errors, connection errors, connect/disconnect events and internal console errors are always logged, even with communications logging disabled. The same bounded storage and mandatory redaction rules apply to all entries. The Linux console increments its running error count for each logged error (not informational connection events). 
+The Log communications toggle controls routine incoming REQ and outgoing REP traffic only. Connect/disconnect and informational events are always logged. Errors are logged independently of routine communications unless Ignore errors is checked (default unchecked). Include the complete original offending request with every request-related error, including malformed syntax, trailing characters, unknown fields and protected edit-field values. Do not redact, normalize or truncate the request in an error entry. Invalid UTF-8 bytes may be represented as hexadecimal byte escapes for display. Ignore errors suppresses error entries and their JSON, not error counting, recovery, or informational entries. Bounded log retention still applies. Errors not associated with a request do not require a JSON payload. **Error logs can contain plaintext secrets, including in saved logs. Enable Ignore errors when this is unacceptable; it does not remove entries already recorded.** The Linux console increments its running error count for every detected error, including suppressed errors. 
 
 #### 8.2.1 Edit-field log redaction (mandatory)
 
 - Resolve the effective LOG policy before logging an ADDEDIT request, including any initial TEXT value. Do not log the raw request first.
 - For an edit field with LOG:NO, replace its TEXT value with `[REDACTED]` in diagnostic copies of ADDEDIT, SETEDIT and all outgoing ACTION messages carrying its contents (both user events and GETEDIT replies). GETEDIT requests contain no field value and can be logged normally.
 - Preserve direction, command, ID and other nonsensitive parameters. Redact only the diagnostic copy; the actual wire message and control contents remain unchanged.
-- Apply redaction before storing, displaying, exporting or printing diagnostics, including error details and debug traces. Do not retain an unredacted diagnostic copy. For malformed or ambiguous messages where sensitive contents cannot be reliably identified, log a safe error summary rather than the raw payload.
-- Maintain the policy for the control's lifetime; clear it when BLANK removes the control or the console discards the application screen. A newly created control receives its own policy. LOG:YES does not override communications logging being disabled. Mandatory redaction still applies to always-logged errors and informational events.
+- Apply redaction before storing, displaying, exporting or printing routine communications diagnostics and debug traces. Error entries are an explicit exception: preserve the entire rejected request as described in Section 8.2.
+- Maintain the policy for the control's lifetime; clear it when BLANK removes the control or the console discards the application screen. A newly created control receives its own policy. LOG:YES does not override communications logging being disabled. Informational events must not disclose sensitive field values. Error entries explicitly bypass redaction.
 
 Example diagnostic log (not wire traffic):
 
@@ -406,6 +438,8 @@ The console displays a running error count in a corner of its own interface, vis
 - Button long-press and separate press/release events.
 - Fractional slider positions.
 - Optional application-enabled error reporting.
+- Image upload in small chunks, console-side image caching and SHOWIMAGE for logos or graphics.
+- Color picker transparency.
 - Protocol version negotiation, if a practical need emerges.
 
 ## 10. Remaining implementation details and validation
@@ -416,8 +450,9 @@ The design review establishes the initial protocol, but implementation and testi
 - Numeric ranges, invalid input policies, unknown or duplicate JSON fields, and optional-field validation.
 - Exact relative-width allocation and console layout behavior across displays.
 - Radio group termination and empty selections; empty list responses and time zone population behavior, as noted above.
-- Console scheduling under load, slider rate limiting and handling disconnected or slow transports.
-- Verify edit-field masking and LOG defaults/overrides for every input type, initial values, SETEDIT, user ACTION and GETEDIT replies; verify that saved logs and error diagnostics contain no protected values and wire messages remain unchanged. Test malformed messages, BLANK/ID reuse, and communications logging disabled. Verify RX/TX suppression while errors and connection events continue to be recorded.
+- Console scheduling under load, slider/color rate limiting and handling disconnected or slow transports.
+- Manual development test entry is editable with predefined requests and bounded session history; sensitive edit values are not retained in history.
+- Verify edit-field masking and LOG defaults/overrides for every input type, initial values, SETEDIT, user ACTION and GETEDIT replies; verify that routine communications entries in displayed and saved logs contain no protected values and wire messages remain unchanged; verify that rejected requests appear in full in error entries. Test malformed messages, BLANK/ID reuse, and communications logging disabled. Verify RX/TX suppression while errors and connection events continue to be recorded; verify Ignore errors suppresses error entries but not counting.
 - Memory measurements on the Uno and testing against the updated original AVR demo.
 - License notices for preserved third-party legacy code must be retained; the new project license does not automatically relicense historical third-party components.
 
@@ -439,3 +474,6 @@ These provide implementation reference, not a normative JAC 1.0 specification. G
 | 0.4 | 2026-11-30 | Designated the first official release JAC 1.0; original 2012–2013 implementation designated the JAC prototype; no protocol changes |
 | 0.5 | 2026-11-30 | Communications-only logging toggle; always log errors and connection events |
 | 0.6 | 2026-11-30 | Rename historical prototype directory to JAC-0.1; no wire protocol changes |
+| 0.7 | 2026-11-30 | Offending JSON in safe error diagnostics; Ignore errors; LENGTH clarification; slider RATE; approved color picker/display and live behavior; future image support |
+
+| 0.8 | 2026-11-30 | Complete unredacted offending requests in error entries; routine communications redaction unchanged |

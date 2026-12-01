@@ -14,15 +14,20 @@
 
 #include "diagnostics.h"
 #include <string.h>
+#include "test-cases.h"
 #define MAX_LINES 1000
 #define MAX_CHARS 2048
 struct JacDiagnostics {
     GtkWindow *window;
-    GtkWidget *page, *view, *counter, *enabled, *notice;
+    GtkWidget *page, *view, *counter, *enabled, *ignore_errors, *notice;
     GtkTextBuffer *buffer;
     guint64 errors;
     GtkFileChooserNative *chooser;
-    GtkWidget *entry;
+    GtkWidget *entry, *combo, *suite;
+    guint predefined_count;
+    gboolean painting;
+    GHashTable *history;
+    GQueue manual_history;
     JacReceive receive;
     gpointer receive_data;
 };
@@ -41,17 +46,36 @@ void jac_diagnostics_log_safe(JacDiagnostics *d, JacLogKind kind, const char *te
     if (kind == JAC_ERROR) {
         if (d->errors < G_MAXUINT64) ++d->errors;
         update_counter(d);
+        if (gtk_check_button_get_active(GTK_CHECK_BUTTON(d->ignore_errors))) return;
     }
     /* Only routine AVR/JAC traffic is subject to the logging toggle. */
     if ((kind == JAC_RX || kind == JAC_TX) &&
         !gtk_check_button_get_active(GTK_CHECK_BUTTON(d->enabled))) return;
-    char *valid = g_utf8_make_valid(text, -1);
-    char *short_text = g_utf8_substring(valid, 0, MIN((glong)MAX_CHARS, g_utf8_strlen(valid, -1)));
-    for (char *p = short_text; *p; ++p) if (*p == '\n' || *p == '\r') *p = ' ';
+    /* Errors retain the complete request. GTK requires valid UTF-8;
+     * represent invalid input bytes explicitly rather than dropping them. */
+    GString *escaped = g_string_new(NULL);
+    if (kind == JAC_ERROR) {
+        for (const char *p = text; *p;) {
+            gunichar ch = g_utf8_get_char_validated(p, -1);
+            if (ch == (gunichar)-1 || ch == (gunichar)-2) {
+                g_string_append_printf(escaped, "\\x%02X", (unsigned)(unsigned char)*p++);
+            } else {
+                const char *next = g_utf8_next_char(p);
+                g_string_append_len(escaped, p, next - p);
+                p = next;
+            }
+        }
+    } else {
+        char *valid = g_utf8_make_valid(text, -1);
+        char *short_text = g_utf8_substring(valid, 0, MIN((glong)MAX_CHARS, g_utf8_strlen(valid, -1)));
+        for (char *p = short_text; *p; ++p) if (*p == '\n' || *p == '\r') *p = ' ';
+        g_string_append(escaped, short_text);
+        if (g_utf8_strlen(valid, -1) > MAX_CHARS) g_string_append(escaped, " [truncated]");
+        g_free(short_text); g_free(valid);
+    }
     GDateTime *now = g_date_time_new_now_local();
     char *stamp = g_date_time_format(now, "%H:%M:%S");
-    char *line = g_strdup_printf("%s %s: %s%s\n", stamp, prefix[kind], short_text,
-                                g_utf8_strlen(valid, -1) > MAX_CHARS ? " [truncated]" : "");
+    char *line = g_strdup_printf("%s %s: %s\n", stamp, prefix[kind], escaped->str);
     GtkTextIter end;
     gtk_text_buffer_get_end_iter(d->buffer, &end);
     if (kind == JAC_ERROR)
@@ -66,7 +90,7 @@ void jac_diagnostics_log_safe(JacDiagnostics *d, JacLogKind kind, const char *te
     }
     gtk_text_buffer_get_end_iter(d->buffer, &end);
     gtk_text_view_scroll_to_iter(GTK_TEXT_VIEW(d->view), &end, 0.0, FALSE, 0, 0);
-    g_free(line); g_free(stamp); g_date_time_unref(now); g_free(short_text); g_free(valid);
+    g_free(line); g_free(stamp); g_date_time_unref(now); g_string_free(escaped, TRUE);
 }
 static void reset_counter(GtkGestureClick *gesture, int n, double x, double y, gpointer data)
 {
@@ -115,10 +139,64 @@ static void submit_line(GtkWidget *widget, gpointer data)
     (void)widget;
     JacDiagnostics *d = data;
     char *line = g_strdup(gtk_editable_get_text(GTK_EDITABLE(d->entry)));
+    gtk_combo_box_set_active(GTK_COMBO_BOX(d->combo), -1);
     gtk_editable_set_text(GTK_EDITABLE(d->entry), "");
     if (d->receive && *line) d->receive(d->receive_data, line);
     g_free(line);
 }
+/* Called only with validated, non-sensitive requests from manual mode. */
+void jac_diagnostics_remember(JacDiagnostics *d, const char *line)
+{
+    if (d->painting || g_hash_table_contains(d->history, line)) return;
+    if (g_queue_get_length(&d->manual_history) >= 100) {
+        char *old = g_queue_pop_head(&d->manual_history);
+        gtk_combo_box_text_remove(GTK_COMBO_BOX_TEXT(d->combo), (int)d->predefined_count);
+        g_hash_table_remove(d->history, old);
+        g_free(old);
+    }
+    gtk_combo_box_text_append_text(GTK_COMBO_BOX_TEXT(d->combo), line);
+    g_hash_table_add(d->history, g_strdup(line));
+    g_queue_push_tail(&d->manual_history, g_strdup(line));
+}
+/* Changing suites only changes the manual test menu, not the application. */
+static void select_suite(GtkComboBox *combo, gpointer data)
+{
+    JacDiagnostics *d = data;
+    int index = gtk_combo_box_get_active(combo);
+    if (index < 0 || (guint)index >= G_N_ELEMENTS(jac_test_suites)) return;
+    gtk_combo_box_text_remove_all(GTK_COMBO_BOX_TEXT(d->combo));
+    g_hash_table_remove_all(d->history);
+    g_queue_clear_full(&d->manual_history, g_free);
+    d->predefined_count = 0;
+    const char *const *requests = jac_test_suites[index].requests;
+    for (; *requests; ++requests) {
+        gtk_combo_box_text_append_text(GTK_COMBO_BOX_TEXT(d->combo), *requests);
+        g_hash_table_add(d->history, g_strdup(*requests));
+        ++d->predefined_count;
+    }
+    gtk_combo_box_set_active(GTK_COMBO_BOX(d->combo), -1);
+    gtk_editable_set_text(GTK_EDITABLE(d->entry), "");
+}
+
+static void paint_screen(GtkButton *button, gpointer data)
+{
+    (void)button;
+    JacDiagnostics *d = data;
+    int index = gtk_combo_box_get_active(GTK_COMBO_BOX(d->suite));
+    if (!d->receive || d->painting || index < 0 ||
+        (guint)index >= G_N_ELEMENTS(jac_test_suites)) return;
+    d->painting = TRUE;
+    const JacTestSuite *suite = &jac_test_suites[index];
+    guint64 before = d->errors;
+    for (const char *const *line = suite->paint; *line; ++line)
+        d->receive(d->receive_data, *line);
+    d->painting = FALSE;
+    char *notice = g_strdup_printf("%s: %s. Open Application to test.", suite->name,
+        d->errors == before ? "screen painted" : "paint completed with errors");
+    gtk_label_set_text(GTK_LABEL(d->notice), notice);
+    g_free(notice);
+}
+
 void jac_diagnostics_set_receiver(JacDiagnostics *d, JacReceive receive, gpointer data)
 {
     d->receive = receive;
@@ -133,7 +211,7 @@ static void test_info(GtkButton *button, gpointer data)
 static void test_error(GtkButton *button, gpointer data)
 {
     (void)button;
-    jac_diagnostics_log_safe(data, JAC_ERROR, "TEST: UNKNOWNID (simulated protocol error)");
+    jac_diagnostics_log_safe(data, JAC_ERROR, "TEST: UNKNOWNID (simulated protocol error) | Request: {\"REQ\":\"GETSWITCH\",\"ID\":\"999\"}");
 }
 static GtkWidget *add_button(GtkWidget *row, const char *name, GCallback callback, JacDiagnostics *d)
 {
@@ -153,8 +231,11 @@ JacDiagnostics *jac_diagnostics_new(GtkWindow *window)
     gtk_box_append(GTK_BOX(d->page), row);
     d->enabled = gtk_check_button_new_with_label("Log communications");
     gtk_check_button_set_active(GTK_CHECK_BUTTON(d->enabled), TRUE);
-    gtk_widget_set_tooltip_text(d->enabled, "Toggle RX/TX messages. Errors and connection events are always logged.");
+    gtk_widget_set_tooltip_text(d->enabled, "Toggle RX/TX messages. Connection events are always logged.");
     gtk_box_append(GTK_BOX(row), d->enabled);
+    d->ignore_errors = gtk_check_button_new_with_label("Ignore errors");
+    gtk_widget_set_tooltip_text(d->ignore_errors, "Hide error entries, which may contain sensitive values; the error counter still increments.");
+    gtk_box_append(GTK_BOX(row), d->ignore_errors);
     add_button(row, "Clear", G_CALLBACK(clear_log), d);
     add_button(row, "Save…", G_CALLBACK(save_log), d);
     GtkWidget *scroll = gtk_scrolled_window_new();
@@ -170,10 +251,26 @@ JacDiagnostics *jac_diagnostics_new(GtkWindow *window)
     gtk_text_buffer_create_tag(d->buffer, "error", "foreground", "#c01c28", "weight", PANGO_WEIGHT_BOLD, NULL);
     row = gtk_box_new(GTK_ORIENTATION_HORIZONTAL, 8);
     gtk_box_append(GTK_BOX(d->page), row);
-    d->entry = gtk_entry_new();
+    gtk_box_append(GTK_BOX(row), gtk_label_new("Test suite:"));
+    d->suite = gtk_combo_box_text_new();
+    gtk_widget_set_hexpand(d->suite, TRUE);
+    for (guint i = 0; i < G_N_ELEMENTS(jac_test_suites); ++i)
+        gtk_combo_box_text_append_text(GTK_COMBO_BOX_TEXT(d->suite), jac_test_suites[i].name);
+    gtk_box_append(GTK_BOX(row), d->suite);
+    add_button(row, "Paint screen", G_CALLBACK(paint_screen), d);
+    row = gtk_box_new(GTK_ORIENTATION_HORIZONTAL, 8);
+    gtk_box_append(GTK_BOX(d->page), row);
+    d->history = g_hash_table_new_full(g_str_hash, g_str_equal, g_free, NULL);
+    g_queue_init(&d->manual_history);
+    d->combo = gtk_combo_box_text_new_with_entry();
+    d->entry = gtk_combo_box_get_child(GTK_COMBO_BOX(d->combo));
+    gtk_editable_set_enable_undo(GTK_EDITABLE(d->entry), FALSE);
+    gtk_editable_set_width_chars(GTK_EDITABLE(d->entry), 20);
+    gtk_editable_set_max_width_chars(GTK_EDITABLE(d->entry), 60);
+    gtk_widget_set_hexpand(d->combo, TRUE);
     gtk_entry_set_placeholder_text(GTK_ENTRY(d->entry), "Enter one REQ JSON object");
     gtk_widget_set_hexpand(d->entry, TRUE);
-    gtk_box_append(GTK_BOX(row), d->entry);
+    gtk_box_append(GTK_BOX(row), d->combo);
     g_signal_connect(d->entry, "activate", G_CALLBACK(submit_line), d);
     add_button(row, "Send REQ", G_CALLBACK(submit_line), d);
     row = gtk_box_new(GTK_ORIENTATION_HORIZONTAL, 8);
@@ -184,6 +281,8 @@ JacDiagnostics *jac_diagnostics_new(GtkWindow *window)
     gtk_label_set_wrap(GTK_LABEL(d->notice), TRUE);
     gtk_label_set_xalign(GTK_LABEL(d->notice), 0);
     gtk_box_append(GTK_BOX(d->page), d->notice);
+    g_signal_connect(d->suite, "changed", G_CALLBACK(select_suite), d);
+    gtk_combo_box_set_active(GTK_COMBO_BOX(d->suite), JAC_DEFAULT_SUITE);
     d->counter = gtk_label_new(NULL);
     gtk_widget_set_tooltip_text(d->counter, "Double-click to reset error count");
     GtkGesture *click = gtk_gesture_click_new();
@@ -206,5 +305,7 @@ void jac_diagnostics_free(JacDiagnostics *d)
         gtk_native_dialog_hide(GTK_NATIVE_DIALOG(d->chooser));
         g_object_unref(d->chooser);
     }
+    g_hash_table_destroy(d->history);
+    g_queue_clear_full(&d->manual_history, g_free);
     g_free(d);
 }

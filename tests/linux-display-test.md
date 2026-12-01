@@ -24,9 +24,9 @@ Negative tests (each adds one error without changing the application):
 {"REQ":"ADDTEXT","SIZE":"HUGE"}
 {"REQ":"ADDTEXT","ID":10}
 {"REQ":"BLANK","REQ":"NEWLINE"}
-{"REQ":"ADDEDIT","ID":"7","TYPE":"PASSWORD","TEXT":"secret-test-value"}
+{"REQ":"ADDEDIT","ID":"7","TYPE":"PASSWORD","TEXT":"secret-test-value","LENGTH":"1"}
 ```
 
-Also submit malformed JSON (e.g. `{"REQ":"ADDTEXT"`), then a valid command. Confirm the next message works. The unsupported ADDEDIT must not expose secret-test-value in the log. Disable Log communications and repeat a successful and a failed request: only the error should appear. Double-click the error count to reset. BLANK clears controls and IDs, not logs/errors.
+Also submit malformed JSON (e.g. `{"REQ":"ADDTEXT"`), then a valid command. Confirm the next message works. The rejected ADDEDIT must not expose secret-test-value in the log. Disable Log communications and repeat a successful and a failed request: only the error should appear. Double-click the error count to reset. BLANK clears controls and IDs, not logs/errors.
 
-Current limits: manual single-line input, 8192-byte requests, HEIGHT numeric range 0–4096, equal extra-width sharing for positive WEIGHT until proportional layout is implemented. No transport or interactive controls yet.
+Current limits: manual single-line input, 8192-byte requests, HEIGHT numeric range 0–4096, equal extra-width sharing for positive WEIGHT until proportional layout is implemented. No physical transport yet.

@@ -30,8 +30,10 @@ static void new_row(JacApplication *a)
     a->row = gtk_box_new(GTK_ORIENTATION_HORIZONTAL, 0);
     gtk_box_append(GTK_BOX(a->content), a->row);
 }
+static void cancel_all_seek(JacApplication *a);
 static void blank(JacApplication *a)
 {
+    cancel_all_seek(a);
     g_hash_table_remove_all(a->controls);
     GtkWidget *child;
     while ((child = gtk_widget_get_first_child(a->content)))
@@ -42,7 +44,7 @@ JacApplication *jac_application_new(JacDiagnostics *d)
 {
     JacApplication *a = g_new0(JacApplication, 1);
     a->diagnostics = d;
-    a->controls = g_hash_table_new_full(g_str_hash, g_str_equal, g_free, NULL);
+    a->controls = g_hash_table_new_full(g_str_hash, g_str_equal, g_free, g_object_unref);
     a->page = gtk_scrolled_window_new();
     a->content = gtk_box_new(GTK_ORIENTATION_VERTICAL, 0);
     gtk_widget_set_valign(a->content, GTK_ALIGN_START);
@@ -51,7 +53,7 @@ JacApplication *jac_application_new(JacDiagnostics *d)
     return a;
 }
 GtkWidget *jac_application_page(JacApplication *a) { return a->page; }
-void jac_application_free(JacApplication *a) { g_hash_table_destroy(a->controls); g_free(a->pending_reply); g_free(a); }
+void jac_application_free(JacApplication *a) { cancel_all_seek(a); g_hash_table_destroy(a->controls); g_free(a->pending_reply); g_free(a); }
 static const char *value(const cJSON *o, const char *key, const char *fallback)
 {
     const char *s = jac_field(o, key);
@@ -245,7 +247,7 @@ static const char *interactive(JacApplication *a, const cJSON *o,
         gtk_widget_set_valign(widget, GTK_ALIGN_CENTER);
         gtk_box_append(GTK_BOX(inner), widget);
         gtk_box_append(GTK_BOX(a->row), outer);
-        g_hash_table_insert(a->controls, g_strdup(id), widget);
+        g_hash_table_insert(a->controls, g_strdup(id), g_object_ref(widget));
         return NULL;
     }
     if (!widget) return "UNKNOWNID: control not found";
@@ -456,9 +458,183 @@ static const char *edit_command(JacApplication *a, const cJSON *o, const char *c
     g_signal_connect(focus, "leave", G_CALLBACK(edit_leave), a);
     gtk_widget_add_controller(w, focus);
     gtk_box_append(GTK_BOX(a->row), w);
-    g_hash_table_insert(a->controls, g_strdup(id), w);
+    g_hash_table_insert(a->controls, g_strdup(id), g_object_ref(w));
     return NULL;
 }
+/* The console owns the current position and coalesces live events. */
+typedef struct {
+    JacApplication *a;
+    GtkWidget *widget;
+    gboolean live, dragging, updating;
+    guint timer, rate;
+    gint64 last_time;
+    int sent;
+} SeekState;
+static int seek_level(SeekState *s)
+{
+    return (int)gtk_range_get_value(GTK_RANGE(s->widget));
+}
+static void seek_cancel_timer(SeekState *s)
+{
+    if (s->timer) { g_source_remove(s->timer); s->timer = 0; }
+}
+static void cancel_all_seek(JacApplication *a)
+{
+    GHashTableIter iter; gpointer widget;
+    g_hash_table_iter_init(&iter, a->controls);
+    while (g_hash_table_iter_next(&iter, NULL, &widget)) {
+        SeekState *s = g_object_get_data(G_OBJECT(widget), "jac-seek");
+        if (s) seek_cancel_timer(s);
+    }
+}
+static void seek_free(gpointer data)
+{
+    SeekState *s = data;
+    seek_cancel_timer(s);
+    g_free(s);
+}
+static void seek_emit(SeekState *s)
+{
+    int n = seek_level(s);
+    if (n == s->sent || !gtk_widget_get_root(s->widget)) return;
+    char text[32];
+    g_snprintf(text, sizeof text, "%d", n);
+    s->sent = n;
+    s->last_time = g_get_monotonic_time();
+    send_action(s->a, g_object_get_data(G_OBJECT(s->widget), "jac-id"), "LEVEL", text);
+}
+static gboolean seek_timeout(gpointer data)
+{
+    SeekState *s = data;
+    s->timer = 0;
+    seek_emit(s);
+    return G_SOURCE_REMOVE;
+}
+static void seek_unrealize(GtkWidget *widget, gpointer data)
+{
+    (void)widget; SeekState *s = data; seek_cancel_timer(s); s->dragging = FALSE;
+}
+static void seek_changed(GtkRange *range, gpointer data)
+{
+    SeekState *s = data;
+    if (s->updating) return;
+    double v = gtk_range_get_value(range);
+    int n = (int)(v < 0 ? v - 0.5 : v + 0.5);
+    if (v != n) {
+        s->updating = TRUE;
+        gtk_range_set_value(range, n);
+        s->updating = FALSE;
+    }
+    if (!s->live && s->dragging) return;
+    if (!s->live) { seek_emit(s); return; }
+    gint64 remaining = (1000000 + s->rate - 1) / s->rate - (g_get_monotonic_time() - s->last_time);
+    if (remaining <= 0) { seek_cancel_timer(s); seek_emit(s); }
+    else if (!s->timer) s->timer = g_timeout_add((guint)((remaining + 999) / 1000), seek_timeout, s);
+}
+/* Capture pointer/touch boundaries without claiming GTK's own slider gesture. */
+static gboolean seek_event(GtkEventControllerLegacy *controller, GdkEvent *event, gpointer data)
+{
+    (void)controller;
+    SeekState *s = data;
+    GdkEventType type = gdk_event_get_event_type(event);
+    if ((type == GDK_BUTTON_PRESS && gdk_button_event_get_button(event) == GDK_BUTTON_PRIMARY) || type == GDK_TOUCH_BEGIN)
+        s->dragging = TRUE;
+    else if ((type == GDK_BUTTON_RELEASE && gdk_button_event_get_button(event) == GDK_BUTTON_PRIMARY) || type == GDK_TOUCH_END || type == GDK_TOUCH_CANCEL || type == GDK_GRAB_BROKEN) {
+        s->dragging = FALSE;
+        seek_cancel_timer(s);
+        /* Run after GTK finishes processing the release. */
+        s->timer = g_idle_add(seek_timeout, s);
+    }
+    return FALSE;
+}
+static gboolean seek_integer(const char *text, int *out)
+{
+    if (!text || !*text) return FALSE;
+    const char *digits = text + (*text == '-' || *text == '+');
+    if (!*digits || strspn(digits, "0123456789") != strlen(digits)) return FALSE;
+    errno = 0;
+    gint64 n = g_ascii_strtoll(text, NULL, 10);
+    if (errno || n < -2147483647LL || n > 2147483647LL) return FALSE;
+    *out = (int)n;
+    return TRUE;
+}
+static const char *seek_command(JacApplication *a, const cJSON *o, const char *cmd)
+{
+    gboolean add = !strcmp(cmd, "ADDSEEK"), set = !strcmp(cmd, "SETSEEK");
+    const char *add_keys[] = {"ID", "MIN", "MAX", "LEVEL", "LIVE", "RATE", "GRAVITY", "WEIGHT", NULL};
+    const char *set_keys[] = {"ID", "LEVEL", NULL};
+    const char *get_keys[] = {"ID", NULL};
+    if (!allowed(o, add ? add_keys : set ? set_keys : get_keys)) return "INVALIDPARAM: unexpected field";
+    const char *id = jac_field(o, "ID");
+    if (!id) return "MISSINGPARAM: ID required";
+    if (!valid_id(id)) return "INVALIDPARAM: invalid ID";
+    GtkWidget *w = g_hash_table_lookup(a->controls, id);
+    int n;
+    if (!add) {
+        if (!w) return "UNKNOWNID: control not found";
+        SeekState *s = g_object_get_data(G_OBJECT(w), "jac-seek");
+        if (!s) return "INVALIDCONTROL: incompatible control type";
+        if (!set) {
+            char text[32]; g_snprintf(text, sizeof text, "%d", seek_level(s));
+            send_action(a, id, "LEVEL", text); return NULL;
+        }
+        if (!jac_field(o, "LEVEL")) return "MISSINGPARAM: LEVEL required";
+        GtkAdjustment *adj = gtk_range_get_adjustment(GTK_RANGE(w));
+        if (!seek_integer(jac_field(o, "LEVEL"), &n) || n < gtk_adjustment_get_lower(adj) || n > gtk_adjustment_get_upper(adj))
+            return "INVALIDPARAM: LEVEL outside slider range";
+        seek_cancel_timer(s);
+        s->updating = TRUE;
+        gtk_range_set_value(GTK_RANGE(w), n);
+        s->updating = FALSE;
+        s->sent = n;
+        return NULL;
+    }
+    if (w) return "DUPLICATEID: ID already exists";
+    int min, max, rate;
+    if (!seek_integer(value(o, "MIN", "0"), &min) || !seek_integer(value(o, "MAX", "100"), &max) || min >= max)
+        return "INVALIDPARAM: MIN must be less than MAX";
+    n = min;
+    if ((jac_field(o, "LEVEL") && !seek_integer(jac_field(o, "LEVEL"), &n)) || n < min || n > max)
+        return "INVALIDPARAM: LEVEL outside slider range";
+    if (!seek_integer(value(o, "RATE", "10"), &rate) || rate < 1 || rate > 1000)
+        return "INVALIDPARAM: RATE outside 1..1000";
+    const char *live = value(o, "LIVE", "ON");
+    if (!valid_state(live)) return "INVALIDPARAM: invalid LIVE";
+    const char *gravity = value(o, "GRAVITY", "LEFT");
+    GtkAlign align;
+    if (!strcmp(gravity, "LEFT")) align = GTK_ALIGN_START;
+    else if (!strcmp(gravity, "CENTER")) align = GTK_ALIGN_CENTER;
+    else if (!strcmp(gravity, "RIGHT")) align = GTK_ALIGN_END;
+    else return "INVALIDPARAM: invalid GRAVITY";
+    double weight = 0;
+    const char *ws = jac_field(o, "WEIGHT");
+    if (ws) {
+        char *end; errno = 0; weight = g_ascii_strtod(ws, &end);
+        if (errno || end == ws || *end || !isfinite(weight) || weight < 0 || weight > 1)
+            return "INVALIDPARAM: invalid WEIGHT";
+    }
+    w = gtk_scale_new_with_range(GTK_ORIENTATION_HORIZONTAL, min, max, 1);
+    gtk_scale_set_digits(GTK_SCALE(w), 0);
+    gtk_scale_set_draw_value(GTK_SCALE(w), FALSE);
+    gtk_range_set_value(GTK_RANGE(w), n);
+    gtk_widget_set_size_request(w, 120, -1);
+    gtk_widget_set_hexpand(w, weight > 0);
+    gtk_widget_set_halign(w, weight > 0 ? GTK_ALIGN_FILL : align);
+    SeekState *s = g_new0(SeekState, 1);
+    s->a = a; s->widget = w; s->live = !strcmp(live, "ON"); s->rate = rate; s->sent = n;
+    g_object_set_data_full(G_OBJECT(w), "jac-id", g_strdup(id), g_free);
+    g_object_set_data_full(G_OBJECT(w), "jac-seek", s, seek_free);
+    g_signal_connect(w, "value-changed", G_CALLBACK(seek_changed), s);
+    g_signal_connect(w, "unrealize", G_CALLBACK(seek_unrealize), s);
+    GtkEventController *events = gtk_event_controller_legacy_new();
+    gtk_event_controller_set_propagation_phase(events, GTK_PHASE_CAPTURE);
+    g_signal_connect(events, "event", G_CALLBACK(seek_event), s);
+    gtk_widget_add_controller(w, events);
+    gtk_box_append(GTK_BOX(a->row), w);
+    g_hash_table_insert(a->controls, g_strdup(id), g_object_ref(w));
+    return NULL;
+}
+
 static const char *dispatch(JacApplication *a, const cJSON *o)
 {
     const char *cmd = jac_field(o, "REQ");
@@ -514,7 +690,7 @@ static const char *dispatch(JacApplication *a, const cJSON *o)
         /* Initial GtkBox implementation: nonzero weights share extra width equally. */
         gtk_widget_set_hexpand(label, w > 0);
         gtk_box_append(GTK_BOX(a->row), label);
-        if (id) g_hash_table_insert(a->controls, g_strdup(id), label);
+        if (id) g_hash_table_insert(a->controls, g_strdup(id), g_object_ref(label));
     } else if (!strcmp(cmd, "SETTEXT")) {
         if (!allowed(o, set)) return "INVALIDPARAM: unexpected field";
         if (!id || !jac_field(o, "TEXT")) return "MISSINGPARAM: ID and TEXT required";
@@ -524,31 +700,47 @@ static const char *dispatch(JacApplication *a, const cJSON *o)
         if (!GTK_IS_LABEL(label)) return "INVALIDCONTROL: incompatible control type";
         gtk_label_set_text(GTK_LABEL(label), text);
     } else if (!strcmp(cmd, "ADDEDIT") || !strcmp(cmd, "SETEDIT") || !strcmp(cmd, "GETEDIT")) return edit_command(a, o, cmd);
+    else if (!strcmp(cmd, "ADDSEEK") || !strcmp(cmd, "SETSEEK") || !strcmp(cmd, "GETSEEK")) return seek_command(a, o, cmd);
     else if (is_interactive(cmd)) return interactive(a, o, cmd);
     else return "UNKNOWNREQ: command not implemented or unrecognized";
     return NULL;
+}
+/* Error diagnostics intentionally preserve the original request, even when
+ * it contains sensitive values. Ignore errors suppresses the entire entry. */
+static void report_request_error(JacApplication *a, const char *error, const char *line)
+{
+    char *msg = g_strdup_printf("%s | Request: %s", error, line);
+    jac_diagnostics_log_safe(a->diagnostics, JAC_ERROR, msg);
+    g_free(msg);
 }
 void jac_application_receive(JacApplication *a, const char *line)
 {
     const char *error;
     if (!g_utf8_validate(line, -1, NULL)) {
-        jac_diagnostics_log_safe(a->diagnostics, JAC_ERROR, "INVALIDJSON: invalid UTF-8"); return;
+        report_request_error(a, "INVALIDJSON: invalid UTF-8", line); return;
     }
     cJSON *o = jac_parse_request(line, &error);
-    if (o) {
-        a->receiving = TRUE;
-        error = dispatch(a, o);
-        a->receiving = FALSE;
-        /* Only successful, implemented commands are logged as RX.
-         * Invalid and unsupported messages may contain secrets: never log them raw. */
-        if (!error) {
-            char *safe = diagnostic_json(a, o);
-            if (safe) { jac_diagnostics_log_safe(a->diagnostics, JAC_RX, safe); cJSON_free(safe); }
-        }
-        if (!error && a->pending_reply)
-            jac_diagnostics_log_safe(a->diagnostics, JAC_TX, a->pending_reply);
-        g_clear_pointer(&a->pending_reply, g_free);
-        cJSON_Delete(o);
+    if (!o) {
+        report_request_error(a, error, line);
+        return;
     }
-    if (error) jac_diagnostics_log_safe(a->diagnostics, JAC_ERROR, error);
+    a->receiving = TRUE;
+    error = dispatch(a, o);
+    a->receiving = FALSE;
+    if (!error) {
+        char *safe = diagnostic_json(a, o);
+        if (safe) {
+            jac_diagnostics_log_safe(a->diagnostics, JAC_RX, safe);
+            /* Never retain manually entered edit contents in command history. */
+            const char *cmd = jac_field(o, "REQ");
+            if (!jac_field(o, "TEXT") || (strcmp(cmd, "ADDEDIT") && strcmp(cmd, "SETEDIT")))
+                jac_diagnostics_remember(a->diagnostics, line);
+            cJSON_free(safe);
+        }
+        if (a->pending_reply) jac_diagnostics_log_safe(a->diagnostics, JAC_TX, a->pending_reply);
+    } else {
+        report_request_error(a, error, line);
+    }
+    g_clear_pointer(&a->pending_reply, g_free);
+    cJSON_Delete(o);
 }
