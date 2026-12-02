@@ -24,6 +24,8 @@ struct JacApplication {
     GHashTable *controls;
     gboolean receiving;
     char *pending_reply;
+    GtkWidget *toast;
+    guint toast_timer;
 };
 static void new_row(JacApplication *a)
 {
@@ -43,7 +45,7 @@ static void blank(JacApplication *a)
         gtk_box_remove(GTK_BOX(a->content), child);
     new_row(a);
 }
-JacApplication *jac_application_new(JacDiagnostics *d)
+JacApplication *jac_application_new(JacDiagnostics *d, GtkOverlay *overlay)
 {
     JacApplication *a = g_new0(JacApplication, 1);
     a->diagnostics = d;
@@ -53,10 +55,23 @@ JacApplication *jac_application_new(JacDiagnostics *d)
     gtk_widget_set_valign(a->content, GTK_ALIGN_START);
     gtk_scrolled_window_set_child(GTK_SCROLLED_WINDOW(a->page), a->content);
     new_row(a);
+    a->toast = gtk_label_new(NULL);
+    gtk_widget_add_css_class(a->toast, "jac-toast");
+    gtk_widget_set_halign(a->toast, GTK_ALIGN_CENTER);
+    gtk_widget_set_valign(a->toast, GTK_ALIGN_END);
+    gtk_widget_set_margin_bottom(a->toast, 42);
+    gtk_widget_set_margin_start(a->toast, 12);
+    gtk_widget_set_margin_end(a->toast, 12);
+    gtk_label_set_wrap(GTK_LABEL(a->toast), TRUE);
+    gtk_label_set_max_width_chars(GTK_LABEL(a->toast), 60);
+    gtk_widget_set_can_target(a->toast, FALSE);
+    gtk_widget_set_visible(a->toast, FALSE);
+    gtk_overlay_add_overlay(overlay, a->toast);
+    g_object_ref(a->toast);
     return a;
 }
 GtkWidget *jac_application_page(JacApplication *a) { return a->page; }
-void jac_application_free(JacApplication *a) { cancel_all_seek(a); cancel_all_color(a); g_hash_table_destroy(a->controls); g_free(a->pending_reply); g_free(a); }
+void jac_application_free(JacApplication *a) { if (a->toast_timer) g_source_remove(a->toast_timer); g_object_unref(a->toast); cancel_all_seek(a); cancel_all_color(a); g_hash_table_destroy(a->controls); g_free(a->pending_reply); g_free(a); }
 static const char *value(const cJSON *o, const char *key, const char *fallback)
 {
     const char *s = jac_field(o, key);
@@ -126,28 +141,30 @@ static char *diagnostic_json(JacApplication *a, const cJSON *o)
     }
     return cJSON_PrintUnformatted(o);
 }
+/* Common outgoing-message boundary; owns no reference to the object. */
+static gboolean send_reply(JacApplication *a, const cJSON *o)
+{
+    char *wire = cJSON_PrintUnformatted(o);
+    if (!wire) return FALSE;
+    /* Future transport must send wire, never the diagnostic copy. */
+    char *safe = diagnostic_json(a, o);
+    cJSON_free(wire);
+    if (!safe) return FALSE;
+    if (a->receiving) {
+        g_free(a->pending_reply);
+        a->pending_reply = g_strdup(safe);
+    } else jac_diagnostics_log_safe(a->diagnostics, JAC_TX, safe);
+    cJSON_free(safe);
+    return TRUE;
+}
 static void send_action(JacApplication *a, const char *id,
                         const char *key, const char *val)
 {
     cJSON *o = cJSON_CreateObject();
-    char *wire = NULL;
-    if (o && cJSON_AddStringToObject(o, "REP", "ACTION") &&
+    if (!(o && cJSON_AddStringToObject(o, "REP", "ACTION") &&
         cJSON_AddStringToObject(o, "ID", id) &&
-        (!key || cJSON_AddStringToObject(o, key, val)))
-        wire = cJSON_PrintUnformatted(o);
-    /* Transport is not connected yet. This is the outgoing-message boundary. */
-    if (wire) {
-        /* Future transport must send wire, never the diagnostic copy. */
-        char *safe = diagnostic_json(a, o);
-        if (!safe) {
-            jac_diagnostics_log_safe(a->diagnostics, JAC_ERROR, "INTERNAL: unable to prepare safe reply log");
-        } else if (a->receiving) {
-            g_free(a->pending_reply);
-            a->pending_reply = g_strdup(safe);
-        } else jac_diagnostics_log_safe(a->diagnostics, JAC_TX, safe);
-        if (safe) cJSON_free(safe);
-        cJSON_free(wire);
-    } else jac_diagnostics_log_safe(a->diagnostics, JAC_ERROR,
+        (!key || cJSON_AddStringToObject(o, key, val)) && send_reply(a, o)))
+        jac_diagnostics_log_safe(a->diagnostics, JAC_ERROR,
                                     "INTERNAL: unable to construct ACTION");
     cJSON_Delete(o);
 }
@@ -1068,6 +1085,110 @@ static const char *list_command(JacApplication *a, const cJSON *o, const char *c
     return NULL;
 }
 
+/* Console services keep host resources and time zone data off the AVR. */
+static gboolean hide_toast(gpointer data)
+{
+    JacApplication *a = data;
+    a->toast_timer = 0;
+    gtk_widget_set_visible(a->toast, FALSE);
+    return G_SOURCE_REMOVE;
+}
+static const char *toast_command(JacApplication *a, const cJSON *o)
+{
+    const char *keys[] = {"TEXT", "DURATION", NULL};
+    if (!allowed(o, keys)) return "INVALIDPARAM: unexpected field";
+    const char *text = jac_field(o, "TEXT");
+    if (!text) return "MISSINGPARAM: TEXT required";
+    const char *duration = value(o, "DURATION", "2000");
+    if (!*duration || strspn(duration, "0123456789") != strlen(duration))
+        return "INVALIDPARAM: invalid DURATION";
+    errno = 0;
+    guint64 ms = g_ascii_strtoull(duration, NULL, 10);
+    if (errno || ms < 1 || ms > 60000) return "INVALIDPARAM: DURATION must be 1 through 60000";
+    if (a->toast_timer) g_source_remove(a->toast_timer);
+    gtk_label_set_text(GTK_LABEL(a->toast), text);
+    gtk_widget_set_visible(a->toast, TRUE);
+    a->toast_timer = g_timeout_add((guint)ms, hide_toast, a);
+    return NULL;
+}
+static const char *datetime_command(JacApplication *a, const cJSON *o)
+{
+    const char *keys[] = {"TIMEZONE", NULL};
+    if (!allowed(o, keys)) return "INVALIDPARAM: unexpected field";
+    const char *name = jac_field(o, "TIMEZONE");
+    GTimeZone *zone = name ? (*name ? g_time_zone_new_identifier(name) : NULL) : g_time_zone_new_local();
+    if (!zone) return "INVALIDPARAM: invalid TIMEZONE";
+    GDateTime *dt = g_date_time_new_now(zone);
+    g_time_zone_unref(zone);
+    if (!dt) return "INTERNAL: unable to obtain date and time";
+    const char *fields[] = {"YEAR", "MONTH", "DAY", "HOUR", "MINUTE", "SECOND", "WEEKDAY"};
+    int vals[] = {g_date_time_get_year(dt), g_date_time_get_month(dt),
+        g_date_time_get_day_of_month(dt), g_date_time_get_hour(dt),
+        g_date_time_get_minute(dt), g_date_time_get_second(dt), g_date_time_get_day_of_week(dt)};
+    cJSON *reply = cJSON_CreateObject();
+    gboolean ok = reply && cJSON_AddStringToObject(reply, "REP", "DATETIME");
+    for (guint i = 0; ok && i < G_N_ELEMENTS(fields); ++i) {
+        char buf[16];
+        g_snprintf(buf, sizeof buf, i == 0 ? "%04d" : "%d", vals[i]);
+        ok = cJSON_AddStringToObject(reply, fields[i], buf) != NULL;
+    }
+    if (ok) ok = send_reply(a, reply);
+    cJSON_Delete(reply);
+    g_date_time_unref(dt);
+    return ok ? NULL : "INTERNAL: unable to construct DATETIME reply";
+}
+static gint compare_zone_names(gconstpointer a, gconstpointer b)
+{
+    return strcmp(*(const char *const *)a, *(const char *const *)b);
+}
+static const char *timezones_command(JacApplication *a, const cJSON *o)
+{
+    const char *keys[] = {"ID", NULL};
+    if (!allowed(o, keys)) return "INVALIDPARAM: unexpected field";
+    const char *id = jac_field(o, "ID");
+    if (!id) return "MISSINGPARAM: ID required";
+    if (!valid_id(id)) return "INVALIDPARAM: invalid ID";
+    GtkWidget *w = g_hash_table_lookup(a->controls, id);
+    if (!w) return "UNKNOWNID: list not found";
+    if (!GTK_IS_DROP_DOWN(w)) return "INVALIDCONTROL: incompatible control type";
+    char *data = NULL;
+    if (!g_file_get_contents("/usr/share/zoneinfo/zone.tab", &data, NULL, NULL) &&
+        !g_file_get_contents("/usr/share/zoneinfo/zone1970.tab", &data, NULL, NULL))
+        return "INTERNAL: system time zone table unavailable";
+    GPtrArray *names = g_ptr_array_new_with_free_func(g_free);
+    GHashTable *seen = g_hash_table_new(g_str_hash, g_str_equal);
+    char *utc = g_strdup("UTC");
+    g_ptr_array_add(names, utc);
+    g_hash_table_add(seen, utc);
+    char **lines = g_strsplit(data, "\n", -1);
+    for (char **line = lines; *line; ++line) {
+        if (!**line || **line == '#') continue;
+        char **parts = g_strsplit(*line, "\t", 4);
+        if (g_strv_length(parts) >= 3 && *parts[2] && !g_hash_table_contains(seen, parts[2])) {
+            GTimeZone *zone = g_time_zone_new_identifier(parts[2]);
+            if (zone) {
+                char *copy = g_strdup(parts[2]);
+                g_ptr_array_add(names, copy);
+                g_hash_table_add(seen, copy);
+                g_time_zone_unref(zone);
+            }
+        }
+        g_strfreev(parts);
+    }
+    g_strfreev(lines);
+    g_free(data);
+    g_hash_table_destroy(seen);
+    g_ptr_array_sort(names, compare_zone_names);
+    g_ptr_array_add(names, NULL);
+    GtkDropDown *drop = GTK_DROP_DOWN(w);
+    GtkStringList *model = GTK_STRING_LIST(gtk_drop_down_get_model(drop));
+    gtk_string_list_splice(model, 0, g_list_model_get_n_items(G_LIST_MODEL(model)),
+                           (const char *const *)names->pdata);
+    gtk_drop_down_set_selected(drop, 0);
+    g_ptr_array_unref(names);
+    return NULL;
+}
+
 static const char *dispatch(JacApplication *a, const cJSON *o)
 {
     const char *cmd = jac_field(o, "REQ");
@@ -1140,6 +1261,9 @@ static const char *dispatch(JacApplication *a, const cJSON *o)
              !strcmp(cmd, "GETRADIOGROUP") || !strcmp(cmd, "SETRADIOGROUP")) return radio_command(a, o, cmd);
     else if (!strcmp(cmd, "ADDLIST") || !strcmp(cmd, "ADDLISTITEM") ||
              !strcmp(cmd, "SETLIST") || !strcmp(cmd, "GETLIST") || !strcmp(cmd, "GETLISTTEXT")) return list_command(a, o, cmd);
+    else if (!strcmp(cmd, "TOAST")) return toast_command(a, o);
+    else if (!strcmp(cmd, "DATETIME")) return datetime_command(a, o);
+    else if (!strcmp(cmd, "LISTTIMEZONES")) return timezones_command(a, o);
     else if (is_interactive(cmd)) return interactive(a, o, cmd);
     else return "UNKNOWNREQ: command not implemented or unrecognized";
     return NULL;

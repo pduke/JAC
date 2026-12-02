@@ -1,7 +1,7 @@
 # JAC Protocol
 
 **JSON Automation Console (JAC 1.0)**  
-Working draft 0.11 — December 1, 2026  
+Working draft 0.12 — December 1, 2026  
 Original JAC design: Paul Duke, 2012–2013
 
 ## 1. Purpose and design requirements
@@ -340,7 +340,7 @@ The Linux implementation returns `INDEX` of `-1` and empty `TEXT` for an empty l
 
 ### 7.1 Temporary notification
 
-`TOAST` shows a transient message outside normal application layout. Required `TEXT`; optional `DURATION` in milliseconds, default `2000`. No response.
+`TOAST` shows a transient message outside normal application layout. Required `TEXT`; optional `DURATION` in milliseconds, default `2000`. No response. Linux accepts durations of 1–60000 milliseconds; a new notification replaces the current one and restarts its timer. Notifications appear over the console, independent of the selected tab.
 
 ```json
 {"REQ":"TOAST","TEXT":"Settings saved","DURATION":"3000"}
@@ -356,7 +356,7 @@ The Linux implementation returns `INDEX` of `-1` and empty `TEXT` for an empty l
 {"REQ":"DATETIME","TIMEZONE":"America/Chicago"}
 ```
 
-Year is four digits, month 1–12, day 1–31 as valid for the month, hour 0–23, minute and second 0–59, weekday 1–7 (Monday–Sunday). Time zone identifiers should match those offered by the console. Invalid zones are logged as errors. Exact identifier set and ordering will be verified during implementation.
+Year is four digits, month 1–12, day 1–31 as valid for the month, hour 0–23, minute and second 0–59, weekday 1–7 (Monday–Sunday). Time zone identifiers should match those offered by the console. Invalid zones are logged as errors. Linux accepts valid GLib time zone identifiers, including the offered names.
 
 ### 7.3 Time zone lists
 
@@ -370,7 +370,7 @@ Year is four digits, month 1–12, day 1–31 as valid for the month, hour 0–2
 {"REQ":"DATETIME","TIMEZONE":"America/Chicago"}
 ```
 
-Whether population replaces existing items or appends to them remains to be confirmed (proposed: replace).
+Linux replaces existing items, selects the first entry without an ACTION, and sorts unique names alphabetically. Names come from the installed system time zone table (`zone.tab`, falling back to `zone1970.tab`), plus UTC. If neither table is available the request fails without modifying the list.
 
 ## 8. Diagnostics and error handling
 
@@ -483,3 +483,5 @@ These provide implementation reference, not a normative JAC 1.0 specification. G
 | 0.10 | 2026-12-01 | Implement group-based radio controls and document provisional selection and group closure behavior |
 
 | 0.11 | 2026-12-01 | Implement selection lists; document provisional empty-list and index validation behavior |
+
+| 0.12 | 2026-12-01 | Implement console services; document Linux notification limits and time zone population behavior |

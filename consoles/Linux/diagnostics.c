@@ -21,6 +21,7 @@ struct JacDiagnostics {
     GtkWindow *window;
     GtkWidget *page, *view, *counter, *enabled, *ignore_errors, *notice;
     GtkTextBuffer *buffer;
+    GtkTextMark *log_end; /* Owned by the text buffer; follows appended text. */
     guint64 errors;
     GtkFileChooserNative *chooser;
     GtkWidget *entry, *combo, *suite;
@@ -75,21 +76,25 @@ void jac_diagnostics_log_safe(JacDiagnostics *d, JacLogKind kind, const char *te
     }
     GDateTime *now = g_date_time_new_now_local();
     char *stamp = g_date_time_format(now, "%H:%M:%S");
-    char *line = g_strdup_printf("%s %s: %s\n", stamp, prefix[kind], escaped->str);
+    char *line = g_strdup_printf("%s %s: %s", stamp, prefix[kind], escaped->str);
     GtkTextIter end;
     gtk_text_buffer_get_end_iter(d->buffer, &end);
+    /* Separate entries without leaving a trailing empty display line. */
+    if (gtk_text_buffer_get_char_count(d->buffer) > 0)
+        gtk_text_buffer_insert(d->buffer, &end, "\n", 1);
     if (kind == JAC_ERROR)
         gtk_text_buffer_insert_with_tags_by_name(d->buffer, &end, line, -1, "error", NULL);
     else gtk_text_buffer_insert(d->buffer, &end, line, -1);
-    int excess = gtk_text_buffer_get_line_count(d->buffer) - 1 - MAX_LINES;
+    int excess = gtk_text_buffer_get_line_count(d->buffer) - MAX_LINES;
     if (excess > 0) {
         GtkTextIter start, cut;
         gtk_text_buffer_get_start_iter(d->buffer, &start);
         gtk_text_buffer_get_iter_at_line(d->buffer, &cut, excess);
         gtk_text_buffer_delete(d->buffer, &start, &cut);
     }
-    gtk_text_buffer_get_end_iter(d->buffer, &end);
-    gtk_text_view_scroll_to_iter(GTK_TEXT_VIEW(d->view), &end, 0.0, FALSE, 0, 0);
+    /* Scroll after GTK validates the new (possibly wrapped) lines. */
+    gtk_text_view_scroll_to_mark(GTK_TEXT_VIEW(d->view), d->log_end,
+                                 0.0, TRUE, 0.0, 1.0);
     g_free(line); g_free(stamp); g_date_time_unref(now); g_string_free(escaped, TRUE);
 }
 static void reset_counter(GtkGestureClick *gesture, int n, double x, double y, gpointer data)
@@ -248,6 +253,10 @@ JacDiagnostics *jac_diagnostics_new(GtkWindow *window)
     gtk_text_view_set_wrap_mode(GTK_TEXT_VIEW(d->view), GTK_WRAP_CHAR);
     gtk_scrolled_window_set_child(GTK_SCROLLED_WINDOW(scroll), d->view);
     d->buffer = gtk_text_view_get_buffer(GTK_TEXT_VIEW(d->view));
+    GtkTextIter log_end;
+    gtk_text_buffer_get_end_iter(d->buffer, &log_end);
+    /* Right gravity keeps the mark at the end when text is appended. */
+    d->log_end = gtk_text_buffer_create_mark(d->buffer, NULL, &log_end, FALSE);
     gtk_text_buffer_create_tag(d->buffer, "error", "foreground", "#c01c28", "weight", PANGO_WEIGHT_BOLD, NULL);
     row = gtk_box_new(GTK_ORIENTATION_HORIZONTAL, 8);
     gtk_box_append(GTK_BOX(d->page), row);

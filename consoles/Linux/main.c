@@ -31,7 +31,9 @@ static void activate(GtkApplication *app, gpointer data)
     gtk_window_set_default_size(GTK_WINDOW(window), 640, 480);
 
     GtkWidget *layout = gtk_box_new(GTK_ORIENTATION_VERTICAL, 0);
-    gtk_window_set_child(GTK_WINDOW(window), layout);
+    GtkWidget *overlay = gtk_overlay_new();
+    gtk_window_set_child(GTK_WINDOW(window), overlay);
+    gtk_overlay_set_child(GTK_OVERLAY(overlay), layout);
 
     GtkWidget *notebook = gtk_notebook_new();
     gtk_widget_set_vexpand(notebook, TRUE);
@@ -40,11 +42,12 @@ static void activate(GtkApplication *app, gpointer data)
     JacDiagnostics *diagnostics = jac_diagnostics_new(GTK_WINDOW(window));
     g_object_set_data_full(G_OBJECT(window), "jac-diagnostics", diagnostics, (GDestroyNotify)jac_diagnostics_free);
 
-    JacApplication *application = jac_application_new(diagnostics);
+    JacApplication *application = jac_application_new(diagnostics, GTK_OVERLAY(overlay));
     g_object_set_data_full(G_OBJECT(window), "jac-application", application, (GDestroyNotify)jac_application_free);
     jac_diagnostics_set_receiver(diagnostics, receive_line, application);
     GtkCssProvider *css = gtk_css_provider_new();
-    gtk_css_provider_load_from_data(css, ".jac-divider { background-color: @theme_fg_color; }", -1);
+    gtk_css_provider_load_from_data(css, ".jac-divider { background-color: @theme_fg_color; } "
+        ".jac-toast { background-color: #263238; color: #ffffff; border-radius: 8px; padding: 10px 16px; }", -1);
     gtk_style_context_add_provider_for_display(gtk_widget_get_display(window), GTK_STYLE_PROVIDER(css), GTK_STYLE_PROVIDER_PRIORITY_APPLICATION);
     g_object_unref(css);
 

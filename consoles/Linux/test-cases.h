@@ -298,6 +298,10 @@ static const char *const suite_6_paint[] = {
     "{\"REQ\":\"ADDTEXT\",\"TEXT\":\"Empty list: \"}",
     "{\"REQ\":\"ADDLIST\",\"ID\":\"73\"}",
     "{\"REQ\":\"NEWLINE\"}",
+    "{\"REQ\":\"ADDTEXT\",\"TEXT\":\"Time zone: \"}",
+    "{\"REQ\":\"ADDLIST\",\"ID\":\"81\"}",
+    "{\"REQ\":\"LISTTIMEZONES\",\"ID\":\"81\"}",
+    "{\"REQ\":\"NEWLINE\"}",
     NULL
 };
 static const char *const suite_6_requests[] = {
@@ -349,6 +353,19 @@ static const char *const suite_6_requests[] = {
     "{\"REQ\":\"GETLISTTEXT\",\"ID\":\"73\"}",
     "{\"REQ\":\"ADDLISTITEM\",\"ID\":\"73\",\"TEXT\":\"First item\"}",
     "{\"REQ\":\"ADDLISTITEM\",\"ID\":\"71\",\"TEXT\":\"Every week\"}",
+    "{\"REQ\":\"TOAST\",\"TEXT\":\"Settings saved\"}",
+    "{\"REQ\":\"TOAST\",\"TEXT\":\"Five second notification\",\"DURATION\":\"5000\"}",
+    "{\"REQ\":\"DATETIME\"}",
+    "{\"REQ\":\"DATETIME\",\"TIMEZONE\":\"UTC\"}",
+    "{\"REQ\":\"DATETIME\",\"TIMEZONE\":\"America/Chicago\"}",
+    "{\"REQ\":\"DATETIME\",\"TIMEZONE\":\"Asia/Tokyo\"}",
+    "{\"REQ\":\"GETLIST\",\"ID\":\"81\"}",
+    "{\"REQ\":\"GETLISTTEXT\",\"ID\":\"81\"}",
+    "{\"REQ\":\"LISTTIMEZONES\",\"ID\":\"81\"}",
+    "{\"REQ\":\"TOAST\",\"TEXT\":\"Invalid duration\",\"DURATION\":\"0\"}",
+    "{\"REQ\":\"TOAST\"}",
+    "{\"REQ\":\"DATETIME\",\"TIMEZONE\":\"Invalid/Zone\"}",
+    "{\"REQ\":\"LISTTIMEZONES\",\"ID\":\"999\"}",
     NULL
 };
 static const char *const suite_7_paint[] = {
@@ -504,6 +521,41 @@ static const char *const suite_9_requests[] = {
     "{\"REQ\":\"NEWLINE\"}",
     NULL
 };
+static const char *const suite_10_paint[] = {
+    "{\"REQ\":\"BLANK\"}",
+    "{\"REQ\":\"ADDTEXT\",\"TEXT\":\"Console Services Test\",\"SIZE\":\"LARGE\"}",
+    "{\"REQ\":\"NEWLINE\"}",
+    "{\"REQ\":\"ADDTEXT\",\"TEXT\":\"Time zone: \"}",
+    "{\"REQ\":\"ADDLIST\",\"ID\":\"81\"}",
+    "{\"REQ\":\"LISTTIMEZONES\",\"ID\":\"81\"}",
+    "{\"REQ\":\"NEWLINE\"}",
+    "{\"REQ\":\"ADDTEXT\",\"TEXT\":\"Select a zone; use Communications to test TOAST and DATETIME.\"}",
+    NULL
+};
+static const char *const suite_10_requests[] = {
+    "{\"REQ\":\"TOAST\",\"TEXT\":\"Settings saved\"}",
+    "{\"REQ\":\"TOAST\",\"TEXT\":\"Five second notification\",\"DURATION\":\"5000\"}",
+    "{\"REQ\":\"DATETIME\"}",
+    "{\"REQ\":\"DATETIME\",\"TIMEZONE\":\"UTC\"}",
+    "{\"REQ\":\"DATETIME\",\"TIMEZONE\":\"America/Chicago\"}",
+    "{\"REQ\":\"DATETIME\",\"TIMEZONE\":\"Asia/Tokyo\"}",
+    "{\"REQ\":\"GETLIST\",\"ID\":\"81\"}",
+    "{\"REQ\":\"GETLISTTEXT\",\"ID\":\"81\"}",
+    "{\"REQ\":\"LISTTIMEZONES\",\"ID\":\"81\"}",
+    "{\"REQ\":\"TOAST\",\"TEXT\":\"Invalid duration\",\"DURATION\":\"0\"}",
+    "{\"REQ\":\"TOAST\"}",
+    "{\"REQ\":\"DATETIME\",\"TIMEZONE\":\"Invalid/Zone\"}",
+    "{\"REQ\":\"LISTTIMEZONES\",\"ID\":\"999\"}",
+    "{\"REQ\":\"BLANK\"}",
+    "{\"REQ\":\"ADDTEXT\",\"TEXT\":\"Console Services Test\",\"SIZE\":\"LARGE\"}",
+    "{\"REQ\":\"NEWLINE\"}",
+    "{\"REQ\":\"ADDTEXT\",\"TEXT\":\"Time zone: \"}",
+    "{\"REQ\":\"ADDLIST\",\"ID\":\"81\"}",
+    "{\"REQ\":\"LISTTIMEZONES\",\"ID\":\"81\"}",
+    "{\"REQ\":\"NEWLINE\"}",
+    "{\"REQ\":\"ADDTEXT\",\"TEXT\":\"Select a zone; use Communications to test TOAST and DATETIME.\"}",
+    NULL
+};
 static const JacTestSuite jac_test_suites[] = {
     {"Display elements", suite_0_paint, suite_0_requests},
     {"Switches and checkboxes", suite_1_paint, suite_1_requests},
@@ -514,7 +566,8 @@ static const JacTestSuite jac_test_suites[] = {
     {"Color controls", suite_7_paint, suite_7_requests},
     {"Radio groups", suite_8_paint, suite_8_requests},
     {"Selection lists", suite_9_paint, suite_9_requests},
+    {"Console services", suite_10_paint, suite_10_requests},
     {"All controls", suite_6_paint, suite_6_requests},
 };
-#define JAC_DEFAULT_SUITE 8
+#define JAC_DEFAULT_SUITE 9
 #endif

@@ -1,0 +1,14 @@
+# Linux console services test
+
+Select **Console services**, click **Paint screen**, and inspect the Application tab. The time zone list (ID 81) should contain sorted zone names, including UTC. Population must not generate TX.
+
+On Communications, choose each request from the dropdown and send it:
+
+- TOAST: visible without switching tabs; disappears after two seconds by default. Five-second test lasts about five seconds. A second toast replaces the first. No TX.
+- DATETIME: check local time, then UTC, Chicago and Tokyo against the system clock. Replies have REP DATETIME and seven string fields; weekday is Monday=1 through Sunday=7.
+- Select a zone on Application; check ACTION INDEX, GETLIST and GETLISTTEXT. Copy the returned zone into a DATETIME request.
+- LISTTIMEZONES again: replaces items and selects index zero, no duplicate list entries or unsolicited TX.
+- Error cases: zero duration, missing TEXT, invalid zone and unknown list ID. Check full offending JSON, counter, and Ignore errors.
+- All controls regression: repaint and check previous controls.
+
+Transport is still simulated; TX is displayed in the local log.
