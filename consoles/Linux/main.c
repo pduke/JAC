@@ -2,7 +2,7 @@
  * JAC - JSON Automation Console
  *
  * File:        main.c
- * Description: GTK application entry point, tabs, and module integration.
+ * Description: GTK application entry point, presentation, and module integration.
  *
  * Author:      Paul Duke
  * Created:     2026-11-30
@@ -21,6 +21,34 @@ static void receive_line(gpointer data, const char *line)
     jac_application_receive(data, line);
 }
 
+typedef struct {
+    GtkWindow *window;
+    GtkWidget *stack, *navigation, *status;
+} JacHost;
+static void host_mode(gpointer data, gboolean application_mode, const char *title)
+{
+    JacHost *host = data;
+    if (title) gtk_window_set_title(host->window, title);
+    if (application_mode) gtk_stack_set_visible_child_name(GTK_STACK(host->stack), "application");
+    gtk_widget_set_visible(host->navigation, !application_mode);
+    gtk_widget_set_visible(host->status, !application_mode);
+}
+static void navigate(GtkButton *button, gpointer data)
+{
+    JacHost *host = data;
+    gtk_stack_set_visible_child_name(GTK_STACK(host->stack), g_object_get_data(G_OBJECT(button), "jac-page"));
+}
+static gboolean restore_development(GtkEventControllerKey *controller, guint keyval,
+    guint keycode, GdkModifierType state, gpointer data)
+{
+    (void)controller; (void)keycode;
+    GdkModifierType mods = state & (GDK_CONTROL_MASK | GDK_ALT_MASK | GDK_SHIFT_MASK | GDK_SUPER_MASK);
+    if (gdk_keyval_to_lower(keyval) == GDK_KEY_j && mods == (GDK_CONTROL_MASK | GDK_ALT_MASK)) {
+        host_mode(data, FALSE, NULL);
+        return TRUE;
+    }
+    return FALSE;
+}
 static void activate(GtkApplication *app, gpointer data)
 {
     (void)data;
@@ -35,9 +63,33 @@ static void activate(GtkApplication *app, gpointer data)
     gtk_window_set_child(GTK_WINDOW(window), overlay);
     gtk_overlay_set_child(GTK_OVERLAY(overlay), layout);
 
-    GtkWidget *notebook = gtk_notebook_new();
-    gtk_widget_set_vexpand(notebook, TRUE);
-    gtk_box_append(GTK_BOX(layout), notebook);
+    JacHost *host = g_new0(JacHost, 1);
+    host->window = GTK_WINDOW(window);
+    g_object_set_data_full(G_OBJECT(window), "jac-host", host, g_free);
+    host->stack = gtk_stack_new();
+    gtk_stack_set_hhomogeneous(GTK_STACK(host->stack), FALSE);
+    gtk_stack_set_vhomogeneous(GTK_STACK(host->stack), FALSE);
+    gtk_widget_set_vexpand(host->stack, TRUE);
+    gtk_box_append(GTK_BOX(layout), host->stack);
+    GtkWidget *header = gtk_header_bar_new();
+    gtk_window_set_titlebar(GTK_WINDOW(window), header);
+    host->navigation = gtk_box_new(GTK_ORIENTATION_HORIZONTAL, 2);
+    gtk_header_bar_pack_end(GTK_HEADER_BAR(header), host->navigation);
+    const char *names[] = {"application", "diagnostics", "configuration"};
+    const char *labels[] = {"Application", "Diagnostics", "Configuration"};
+    const char *icons[] = {"video-display-symbolic", "utilities-terminal-symbolic", "preferences-system-symbolic"};
+    for (guint i = 0; i < G_N_ELEMENTS(names); ++i) {
+        GtkWidget *button = gtk_button_new_from_icon_name(icons[i]);
+        gtk_widget_set_tooltip_text(button, labels[i]);
+        gtk_accessible_update_property(GTK_ACCESSIBLE(button), GTK_ACCESSIBLE_PROPERTY_LABEL, labels[i], -1);
+        g_object_set_data(G_OBJECT(button), "jac-page", (gpointer)names[i]);
+        g_signal_connect(button, "clicked", G_CALLBACK(navigate), host);
+        gtk_box_append(GTK_BOX(host->navigation), button);
+    }
+    GtkEventController *keys = gtk_event_controller_key_new();
+    gtk_event_controller_set_propagation_phase(keys, GTK_PHASE_CAPTURE);
+    g_signal_connect(keys, "key-pressed", G_CALLBACK(restore_development), host);
+    gtk_widget_add_controller(window, keys);
 
     JacDiagnostics *diagnostics = jac_diagnostics_new(GTK_WINDOW(window));
     g_object_set_data_full(G_OBJECT(window), "jac-diagnostics", diagnostics, (GDestroyNotify)jac_diagnostics_free);
@@ -51,15 +103,14 @@ static void activate(GtkApplication *app, gpointer data)
     gtk_style_context_add_provider_for_display(gtk_widget_get_display(window), GTK_STYLE_PROVIDER(css), GTK_STYLE_PROVIDER_PRIORITY_APPLICATION);
     g_object_unref(css);
 
-    const char *tabs[] = {"Application", "Configuration", "Communications"};
-    for (unsigned int i = 0; i < G_N_ELEMENTS(tabs); ++i) {
-        GtkWidget *page = i == 2 ? jac_diagnostics_page(diagnostics) :
-            (i == 0 ? jac_application_page(application) : gtk_box_new(GTK_ORIENTATION_VERTICAL, 0));
-        gtk_notebook_append_page(GTK_NOTEBOOK(notebook), page,
-                                 gtk_label_new(tabs[i]));
-    }
+    gtk_stack_add_named(GTK_STACK(host->stack), jac_application_page(application), "application");
+    gtk_stack_add_named(GTK_STACK(host->stack), jac_diagnostics_page(diagnostics), "diagnostics");
+    gtk_stack_add_named(GTK_STACK(host->stack), gtk_box_new(GTK_ORIENTATION_VERTICAL, 0), "configuration");
+    gtk_stack_set_visible_child_name(GTK_STACK(host->stack), "application");
+    jac_application_set_host(application, host->stack, host_mode, host);
 
     GtkWidget *status = gtk_box_new(GTK_ORIENTATION_HORIZONTAL, 10);
+    host->status = status;
     gtk_widget_set_margin_start(status, 8);
     gtk_widget_set_margin_end(status, 8);
     gtk_widget_set_margin_top(status, 4);

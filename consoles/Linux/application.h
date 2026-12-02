@@ -17,6 +17,8 @@
 #include "diagnostics.h"
 typedef struct JacApplication JacApplication;
 JacApplication *jac_application_new(JacDiagnostics *diagnostics, GtkOverlay *overlay);
+typedef void (*JacModeHandler)(gpointer data, gboolean application_mode, const char *title);
+void jac_application_set_host(JacApplication *a, GtkWidget *display, JacModeHandler handler, gpointer data);
 GtkWidget *jac_application_page(JacApplication *a);
 void jac_application_receive(JacApplication *a, const char *line);
 void jac_application_free(JacApplication *a);

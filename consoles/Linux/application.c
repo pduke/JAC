@@ -18,6 +18,157 @@
 #include <math.h>
 #include <errno.h>
 
+/* A small console-side proportional container. No layout state is sent back
+ * to the embedded application. Each child owns its relative weight. */
+typedef struct { GtkWidget parent; GtkOrientation orientation; } JacLayout;
+typedef GtkWidgetClass JacLayoutClass;
+G_DEFINE_TYPE(JacLayout, jac_layout, GTK_TYPE_WIDGET)
+
+static double layout_weight(GtkWidget *child)
+{
+    const double *w = g_object_get_data(G_OBJECT(child), "jac-layout-weight");
+    return w ? *w : 0;
+}
+static void layout_set_weight(GtkWidget *child, double w)
+{
+    double *p = g_new(double, 1);
+    *p = w;
+    g_object_set_data_full(G_OBJECT(child), "jac-layout-weight", p, g_free);
+    gtk_widget_queue_resize(child);
+}
+static gboolean parse_weight(const char *s, double *w)
+{
+    *w = 0;
+    if (!s) return TRUE;
+    char *end;
+    errno = 0;
+    *w = g_ascii_strtod(s, &end);
+    return !errno && end != s && !*end && isfinite(*w) && *w >= 0;
+}
+static GtkAlign layout_valign(const cJSON *o)
+{
+    const char *s = jac_field(o, "VALIGN");
+    if (!s || !strcmp(s, "CENTER")) return GTK_ALIGN_CENTER;
+    if (!strcmp(s, "TOP")) return GTK_ALIGN_START;
+    if (!strcmp(s, "BOTTOM")) return GTK_ALIGN_END;
+    if (!strcmp(s, "FILL")) return GTK_ALIGN_FILL;
+    return (GtkAlign)-1;
+}
+static void layout_measure(GtkWidget *widget, GtkOrientation orientation,
+                           int for_size, int *minimum, int *natural,
+                           int *min_baseline, int *nat_baseline)
+{
+    JacLayout *self = (JacLayout *)widget;
+    (void)for_size;
+    *minimum = *natural = 0;
+    if (min_baseline) *min_baseline = -1;
+    if (nat_baseline) *nat_baseline = -1;
+    for (GtkWidget *c = gtk_widget_get_first_child(widget); c;
+         c = gtk_widget_get_next_sibling(c)) {
+        if (!gtk_widget_should_layout(c)) continue;
+        int mn, nt;
+        gtk_widget_measure(c, orientation, -1, &mn, &nt, NULL, NULL);
+        if (orientation == self->orientation) {
+            *minimum += layout_weight(c) > 0 ? mn : nt;
+            *natural += nt;
+        } else {
+            /* No automatic wrapping: preserve the natural cross-axis size. */
+            *minimum = MAX(*minimum, self->orientation == GTK_ORIENTATION_VERTICAL ? mn : nt);
+            *natural = MAX(*natural, nt);
+        }
+    }
+}
+typedef struct { GtkWidget *widget; int minimum, size; double weight; } JacSlot;
+static void layout_allocate(GtkWidget *widget, int width, int height, int baseline)
+{
+    JacLayout *self = (JacLayout *)widget;
+    gboolean horizontal = self->orientation == GTK_ORIENTATION_HORIZONTAL;
+    int available = horizontal ? width : height;
+    GArray *slots = g_array_new(FALSE, FALSE, sizeof(JacSlot));
+    double largest = 0;
+    (void)baseline;
+    for (GtkWidget *c = gtk_widget_get_first_child(widget); c;
+         c = gtk_widget_get_next_sibling(c)) {
+        if (!gtk_widget_should_layout(c)) continue;
+        int mn, nt;
+        gtk_widget_measure(c, self->orientation, -1, &mn, &nt, NULL, NULL);
+        JacSlot s = {c, mn, nt, layout_weight(c)};
+        if (s.weight == 0) available -= nt;
+        else { largest = MAX(largest, s.weight); s.size = -1; }
+        g_array_append_val(slots, s);
+    }
+    /* Freeze any weighted item whose proportional share is below its minimum.
+     * Normalize weights to avoid overflow when summing large finite doubles. */
+    double total = 0;
+    for (guint i = 0; i < slots->len; ++i) {
+        JacSlot *s = &g_array_index(slots, JacSlot, i);
+        if (s->size < 0) { s->weight /= largest; total += s->weight; }
+    }
+    gboolean changed;
+    do {
+        changed = FALSE;
+        for (guint i = 0; i < slots->len; ++i) {
+            JacSlot *s = &g_array_index(slots, JacSlot, i);
+            if (s->size >= 0) continue;
+            if (total <= 0 || available <= 0 ||
+                (double)available * s->weight / total < s->minimum) {
+                s->size = s->minimum;
+                available -= s->size;
+                total -= s->weight;
+                changed = TRUE;
+            }
+        }
+    } while (changed);
+    int position = 0;
+    for (guint i = 0; i < slots->len; ++i) {
+        JacSlot *s = &g_array_index(slots, JacSlot, i);
+        if (s->size < 0) {
+            s->size = total > 0 ? MAX(s->minimum, (int)(MAX(0, available) * (s->weight / total) + 0.5)) : s->minimum;
+            available -= s->size;
+            total -= s->weight;
+        }
+        GtkAllocation allocation = horizontal ? (GtkAllocation){position, 0, s->size, height}
+                                               : (GtkAllocation){0, position, width, s->size};
+        gtk_widget_size_allocate(s->widget, &allocation, -1);
+        position += s->size;
+    }
+    g_array_free(slots, TRUE);
+}
+static void layout_snapshot(GtkWidget *widget, GtkSnapshot *snapshot)
+{
+    for (GtkWidget *c = gtk_widget_get_first_child(widget); c;
+         c = gtk_widget_get_next_sibling(c))
+        if (gtk_widget_should_layout(c)) gtk_widget_snapshot_child(widget, c, snapshot);
+}
+static void layout_dispose(GObject *object)
+{
+    GtkWidget *child;
+    while ((child = gtk_widget_get_first_child(GTK_WIDGET(object))))
+        gtk_widget_unparent(child);
+    G_OBJECT_CLASS(jac_layout_parent_class)->dispose(object);
+}
+static void jac_layout_class_init(JacLayoutClass *klass)
+{
+    G_OBJECT_CLASS(klass)->dispose = layout_dispose;
+    klass->measure = layout_measure;
+    klass->size_allocate = layout_allocate;
+    klass->snapshot = layout_snapshot;
+}
+static void jac_layout_init(JacLayout *self) { (void)self; }
+static GtkWidget *layout_new(GtkOrientation orientation)
+{
+    JacLayout *self = g_object_new(jac_layout_get_type(), NULL);
+    self->orientation = orientation;
+    return GTK_WIDGET(self);
+}
+static void layout_append(GtkWidget *parent, GtkWidget *child, double weight, GtkAlign align)
+{
+    layout_set_weight(child, weight);
+    gtk_widget_set_valign(child, align);
+    gtk_widget_set_parent(child, parent);
+    gtk_widget_queue_resize(parent);
+}
+
 struct JacApplication {
     JacDiagnostics *diagnostics;
     GtkWidget *page, *content, *row, *radio_group;
@@ -26,11 +177,14 @@ struct JacApplication {
     char *pending_reply;
     GtkWidget *toast;
     guint toast_timer;
+    GtkWidget *host_display;
+    JacModeHandler mode_handler;
+    gpointer host_data;
 };
 static void new_row(JacApplication *a)
 {
-    a->row = gtk_box_new(GTK_ORIENTATION_HORIZONTAL, 0);
-    gtk_box_append(GTK_BOX(a->content), a->row);
+    a->row = layout_new(GTK_ORIENTATION_HORIZONTAL);
+    layout_append(a->content, a->row, 0, GTK_ALIGN_FILL);
 }
 static void cancel_all_seek(JacApplication *a);
 static void cancel_all_color(JacApplication *a);
@@ -42,7 +196,7 @@ static void blank(JacApplication *a)
     g_hash_table_remove_all(a->controls);
     GtkWidget *child;
     while ((child = gtk_widget_get_first_child(a->content)))
-        gtk_box_remove(GTK_BOX(a->content), child);
+        gtk_widget_unparent(child);
     new_row(a);
 }
 JacApplication *jac_application_new(JacDiagnostics *d, GtkOverlay *overlay)
@@ -51,9 +205,24 @@ JacApplication *jac_application_new(JacDiagnostics *d, GtkOverlay *overlay)
     a->diagnostics = d;
     a->controls = g_hash_table_new_full(g_str_hash, g_str_equal, g_free, g_object_unref);
     a->page = gtk_scrolled_window_new();
-    a->content = gtk_box_new(GTK_ORIENTATION_VERTICAL, 0);
-    gtk_widget_set_valign(a->content, GTK_ALIGN_START);
-    gtk_scrolled_window_set_child(GTK_SCROLLED_WINDOW(a->page), a->content);
+    a->content = layout_new(GTK_ORIENTATION_VERTICAL);
+    gtk_widget_set_valign(a->content, GTK_ALIGN_FILL);
+    gtk_widget_set_hexpand(a->content, TRUE);
+    gtk_widget_set_vexpand(a->content, TRUE);
+    GtkScrolledWindow *scroll = GTK_SCROLLED_WINDOW(a->page);
+    gtk_scrolled_window_set_policy(scroll, GTK_POLICY_AUTOMATIC, GTK_POLICY_AUTOMATIC);
+    /* Keep conventional scrollbars visible whenever content overflows. */
+    gtk_scrolled_window_set_overlay_scrolling(scroll, FALSE);
+    /* The viewport may shrink independently of the application content. */
+    gtk_scrolled_window_set_min_content_width(scroll, 0);
+    gtk_scrolled_window_set_min_content_height(scroll, 0);
+    gtk_scrolled_window_set_propagate_natural_width(scroll, FALSE);
+    gtk_scrolled_window_set_propagate_natural_height(scroll, FALSE);
+    GtkWidget *viewport = gtk_viewport_new(NULL, NULL);
+    gtk_scrollable_set_hscroll_policy(GTK_SCROLLABLE(viewport), GTK_SCROLL_MINIMUM);
+    gtk_scrollable_set_vscroll_policy(GTK_SCROLLABLE(viewport), GTK_SCROLL_MINIMUM);
+    gtk_viewport_set_child(GTK_VIEWPORT(viewport), a->content);
+    gtk_scrolled_window_set_child(scroll, viewport);
     new_row(a);
     a->toast = gtk_label_new(NULL);
     gtk_widget_add_css_class(a->toast, "jac-toast");
@@ -204,8 +373,8 @@ static const char *interactive(JacApplication *a, const cJSON *o,
     gboolean setting = g_str_has_prefix(cmd, "SET");
     gboolean sw = g_str_has_suffix(cmd, "SWITCH");
     gboolean check = g_str_has_suffix(cmd, "CHECK");
-    const char *add_state[] = {"ID", "TEXT", "STATE", "GRAVITY", "WEIGHT", "SIZE", NULL};
-    const char *add_button[] = {"ID", "TEXT", "GRAVITY", "WEIGHT", "SIZE", NULL};
+    const char *add_state[] = {"ID", "TEXT", "STATE", "GRAVITY", "WEIGHT", "VALIGN", "SIZE", NULL};
+    const char *add_button[] = {"ID", "TEXT", "GRAVITY", "WEIGHT", "VALIGN", "SIZE", NULL};
     const char *set_state[] = {"ID", "STATE", NULL};
     const char *set_text[] = {"ID", "TEXT", NULL};
     const char *get[] = {"ID", NULL};
@@ -229,7 +398,7 @@ static const char *interactive(JacApplication *a, const cJSON *o,
         double w = 0;
         if (weight) {
             char *end; errno = 0; w = g_ascii_strtod(weight, &end);
-            if (errno || end == weight || *end || !isfinite(w) || w < 0 || w > 1)
+            if (errno || end == weight || *end || !isfinite(w) || w < 0)
                 return "INVALIDPARAM: invalid WEIGHT";
         }
         const char *state = value(o, "STATE", "OFF");
@@ -238,8 +407,8 @@ static const char *interactive(JacApplication *a, const cJSON *o,
         GtkWidget *inner = gtk_box_new(GTK_ORIENTATION_HORIZONTAL, 6);
         gtk_widget_set_hexpand(outer, w > 0);
         gtk_widget_set_hexpand(inner, TRUE);
-        gtk_widget_set_halign(inner, align);
-        gtk_widget_set_valign(inner, GTK_ALIGN_CENTER);
+        gtk_widget_set_halign(inner, w > 0 && !sw && !check && !jac_field(o, "GRAVITY") ? GTK_ALIGN_FILL : align);
+        gtk_widget_set_valign(inner, layout_valign(o));
         gtk_box_append(GTK_BOX(outer), inner);
         if (sw) {
             if (*text) {
@@ -264,9 +433,10 @@ static const char *interactive(JacApplication *a, const cJSON *o,
             gtk_button_set_child(GTK_BUTTON(widget), label);
             bind_control(widget, id, "clicked", G_CALLBACK(button_clicked), a);
         }
-        gtk_widget_set_valign(widget, GTK_ALIGN_CENTER);
+        gtk_widget_set_valign(widget, layout_valign(o));
+        if (!sw && !check && w > 0 && !jac_field(o, "GRAVITY")) gtk_widget_set_hexpand(widget, TRUE);
         gtk_box_append(GTK_BOX(inner), widget);
-        gtk_box_append(GTK_BOX(a->row), outer);
+        layout_append(a->row, outer, w, layout_valign(o));
         g_hash_table_insert(a->controls, g_strdup(id), g_object_ref(widget));
         return NULL;
     }
@@ -394,7 +564,7 @@ static void edit_leave(GtkEventControllerFocus *focus, gpointer data)
 static const char *edit_command(JacApplication *a, const cJSON *o, const char *cmd)
 {
     gboolean add = !strcmp(cmd, "ADDEDIT"), set = !strcmp(cmd, "SETEDIT");
-    const char *add_keys[] = {"ID", "TEXT", "TYPE", "LENGTH", "GRAVITY", "WEIGHT", "SIZE", "LOG", NULL};
+    const char *add_keys[] = {"ID", "TEXT", "TYPE", "LENGTH", "GRAVITY", "WEIGHT", "VALIGN", "SIZE", "LOG", NULL};
     const char *set_keys[] = {"ID", "TEXT", NULL};
     const char *get_keys[] = {"ID", NULL};
     if (!allowed(o, add ? add_keys : set ? set_keys : get_keys)) return "INVALIDPARAM: unexpected field";
@@ -444,7 +614,7 @@ static const char *edit_command(JacApplication *a, const cJSON *o, const char *c
     double weight_value = 0;
     if (weight) {
         char *end; errno = 0; weight_value = g_ascii_strtod(weight, &end);
-        if (errno || end == weight || *end || !isfinite(weight_value) || weight_value < 0 || weight_value > 1)
+        if (errno || end == weight || *end || !isfinite(weight_value) || weight_value < 0)
             return "INVALIDPARAM: invalid WEIGHT";
     }
     char *initial = edit_normalize(type, value(o, "TEXT", ""));
@@ -463,7 +633,7 @@ static const char *edit_command(JacApplication *a, const cJSON *o, const char *c
     gtk_entry_set_attributes(GTK_ENTRY(w), attrs);
     pango_attr_list_unref(attrs);
     gtk_widget_set_hexpand(w, weight_value > 0);
-    gtk_widget_set_valign(w, GTK_ALIGN_CENTER);
+    gtk_widget_set_valign(w, layout_valign(o));
     gtk_editable_set_width_chars(GTK_EDITABLE(w), MIN(limit, 12));
     EditState *e = g_new0(EditState, 1);
     e->type = type; e->limit = limit;
@@ -477,7 +647,7 @@ static const char *edit_command(JacApplication *a, const cJSON *o, const char *c
     GtkEventController *focus = gtk_event_controller_focus_new();
     g_signal_connect(focus, "leave", G_CALLBACK(edit_leave), a);
     gtk_widget_add_controller(w, focus);
-    gtk_box_append(GTK_BOX(a->row), w);
+    layout_append(a->row, w, weight_value, layout_valign(o));
     g_hash_table_insert(a->controls, g_strdup(id), g_object_ref(w));
     return NULL;
 }
@@ -581,7 +751,7 @@ static gboolean seek_integer(const char *text, int *out)
 static const char *seek_command(JacApplication *a, const cJSON *o, const char *cmd)
 {
     gboolean add = !strcmp(cmd, "ADDSEEK"), set = !strcmp(cmd, "SETSEEK");
-    const char *add_keys[] = {"ID", "MIN", "MAX", "LEVEL", "LIVE", "RATE", "GRAVITY", "WEIGHT", NULL};
+    const char *add_keys[] = {"ID", "MIN", "MAX", "LEVEL", "LIVE", "RATE", "GRAVITY", "WEIGHT", "VALIGN", NULL};
     const char *set_keys[] = {"ID", "LEVEL", NULL};
     const char *get_keys[] = {"ID", NULL};
     if (!allowed(o, add ? add_keys : set ? set_keys : get_keys)) return "INVALIDPARAM: unexpected field";
@@ -630,7 +800,7 @@ static const char *seek_command(JacApplication *a, const cJSON *o, const char *c
     const char *ws = jac_field(o, "WEIGHT");
     if (ws) {
         char *end; errno = 0; weight = g_ascii_strtod(ws, &end);
-        if (errno || end == ws || *end || !isfinite(weight) || weight < 0 || weight > 1)
+        if (errno || end == ws || *end || !isfinite(weight) || weight < 0)
             return "INVALIDPARAM: invalid WEIGHT";
     }
     w = gtk_scale_new_with_range(GTK_ORIENTATION_HORIZONTAL, min, max, 1);
@@ -650,7 +820,7 @@ static const char *seek_command(JacApplication *a, const cJSON *o, const char *c
     gtk_event_controller_set_propagation_phase(events, GTK_PHASE_CAPTURE);
     g_signal_connect(events, "event", G_CALLBACK(seek_event), s);
     gtk_widget_add_controller(w, events);
-    gtk_box_append(GTK_BOX(a->row), w);
+    layout_append(a->row, w, weight, layout_valign(o));
     g_hash_table_insert(a->controls, g_strdup(id), g_object_ref(w));
     return NULL;
 }
@@ -809,8 +979,8 @@ static const char *color_command(JacApplication *a, const cJSON *o, const char *
 {
     gboolean add = g_str_has_prefix(cmd, "ADD"), set = g_str_has_prefix(cmd, "SET");
     gboolean picker = !g_str_has_suffix(cmd, "DISPLAY");
-    const char *pick_keys[] = {"ID", "COLOR", "LIVE", "RATE", "SIZE", "GRAVITY", "WEIGHT", NULL};
-    const char *display_keys[] = {"ID", "COLOR", "SHAPE", "SIZE", "GRAVITY", "WEIGHT", NULL};
+    const char *pick_keys[] = {"ID", "COLOR", "LIVE", "RATE", "SIZE", "GRAVITY", "WEIGHT", "VALIGN", NULL};
+    const char *display_keys[] = {"ID", "COLOR", "SHAPE", "SIZE", "GRAVITY", "WEIGHT", "VALIGN", NULL};
     const char *set_keys[] = {"ID", "COLOR", NULL};
     const char *get_keys[] = {"ID", NULL};
     if (!allowed(o, add ? (picker ? pick_keys : display_keys) : set ? set_keys : get_keys))
@@ -856,7 +1026,7 @@ static const char *color_command(JacApplication *a, const cJSON *o, const char *
     const char *ws = jac_field(o, "WEIGHT");
     if (ws) {
         char *end; errno = 0; weight = g_ascii_strtod(ws, &end);
-        if (errno || end == ws || *end || !isfinite(weight) || weight < 0 || weight > 1)
+        if (errno || end == ws || *end || !isfinite(weight) || weight < 0)
             return "INVALIDPARAM: invalid WEIGHT";
     }
     ColorState *s = g_new0(ColorState, 1);
@@ -880,10 +1050,10 @@ static const char *color_command(JacApplication *a, const cJSON *o, const char *
     gtk_widget_set_hexpand(outer, weight > 0);
     gtk_widget_set_hexpand(inner, TRUE);
     gtk_widget_set_halign(inner, align);
-    gtk_widget_set_valign(w, GTK_ALIGN_CENTER);
+    gtk_widget_set_valign(w, layout_valign(o));
     gtk_box_append(GTK_BOX(inner), w);
     gtk_box_append(GTK_BOX(outer), inner);
-    gtk_box_append(GTK_BOX(a->row), outer);
+    layout_append(a->row, outer, weight, layout_valign(o));
     if (id) g_hash_table_insert(a->controls, g_strdup(id), g_object_ref(w));
     return NULL;
 }
@@ -899,7 +1069,7 @@ static void radio_changed(GtkCheckButton *button, gpointer data)
 }
 static const char *radio_command(JacApplication *a, const cJSON *o, const char *cmd)
 {
-    const char *group_keys[] = {"ID", "ORIENTATION", NULL};
+    const char *group_keys[] = {"ID", "ORIENTATION", "WEIGHT", "VALIGN", NULL};
     const char *button_keys[] = {"ID", "TEXT", "STATE", "SIZE", NULL};
     const char *set_keys[] = {"ID", "SELECTED", NULL};
     const char *get_keys[] = {"ID", NULL};
@@ -918,9 +1088,11 @@ static const char *radio_command(JacApplication *a, const cJSON *o, const char *
             const char *orientation = value(o, "ORIENTATION", "HORIZONTAL");
             if (strcmp(orientation, "HORIZONTAL") && strcmp(orientation, "VERTICAL"))
                 return "INVALIDPARAM: invalid ORIENTATION";
+            double weight;
+            if (!parse_weight(jac_field(o, "WEIGHT"), &weight)) return "INVALIDPARAM: invalid WEIGHT";
             w = gtk_box_new(!strcmp(orientation, "VERTICAL") ? GTK_ORIENTATION_VERTICAL : GTK_ORIENTATION_HORIZONTAL, 6);
             g_object_set_data_full(G_OBJECT(w), "jac-radio-id", g_strdup(id), g_free);
-            gtk_box_append(GTK_BOX(a->row), w);
+            layout_append(a->row, w, weight, layout_valign(o));
             a->radio_group = w;
         } else {
             if (!a->radio_group) return "INVALIDCONTROL: no open radio group";
@@ -998,7 +1170,7 @@ static void list_bind_text(GtkSignalListItemFactory *factory, GtkListItem *item,
 }
 static const char *list_command(JacApplication *a, const cJSON *o, const char *cmd)
 {
-    const char *create_keys[] = {"ID", "GRAVITY", "WEIGHT", "SIZE", NULL};
+    const char *create_keys[] = {"ID", "GRAVITY", "WEIGHT", "VALIGN", "SIZE", NULL};
     const char *item_keys[] = {"ID", "TEXT", NULL};
     const char *set_keys[] = {"ID", "INDEX", NULL};
     const char *get_keys[] = {"ID", NULL};
@@ -1025,7 +1197,7 @@ static const char *list_command(JacApplication *a, const cJSON *o, const char *c
         const char *ws = jac_field(o, "WEIGHT");
         if (ws) {
             char *end; errno = 0; weight = g_ascii_strtod(ws, &end);
-            if (errno || end == ws || *end || !isfinite(weight) || weight < 0 || weight > 1)
+            if (errno || end == ws || *end || !isfinite(weight) || weight < 0)
                 return "INVALIDPARAM: invalid WEIGHT";
         }
         GtkStringList *model = gtk_string_list_new(NULL);
@@ -1041,11 +1213,12 @@ static const char *list_command(JacApplication *a, const cJSON *o, const char *c
         GtkWidget *inner = gtk_box_new(GTK_ORIENTATION_HORIZONTAL, 0);
         gtk_widget_set_hexpand(outer, weight > 0);
         gtk_widget_set_hexpand(inner, TRUE);
-        gtk_widget_set_halign(inner, align);
-        gtk_widget_set_valign(w, GTK_ALIGN_CENTER);
+        gtk_widget_set_halign(inner, weight > 0 && !jac_field(o, "GRAVITY") ? GTK_ALIGN_FILL : align);
+        if (weight > 0 && !jac_field(o, "GRAVITY")) gtk_widget_set_hexpand(w, TRUE);
+        gtk_widget_set_valign(w, layout_valign(o));
         gtk_box_append(GTK_BOX(inner), w);
         gtk_box_append(GTK_BOX(outer), inner);
-        gtk_box_append(GTK_BOX(a->row), outer);
+        layout_append(a->row, outer, weight, layout_valign(o));
         g_object_set_data_full(G_OBJECT(w), "jac-id", g_strdup(id), g_free);
         g_hash_table_insert(a->controls, g_strdup(id), g_object_ref(w));
         g_signal_connect(w, "notify::selected", G_CALLBACK(list_changed), a);
@@ -1189,21 +1362,70 @@ static const char *timezones_command(JacApplication *a, const cJSON *o)
     return NULL;
 }
 
+void jac_application_set_host(JacApplication *a, GtkWidget *display, JacModeHandler handler, gpointer data)
+{
+    a->host_display = display;
+    a->mode_handler = handler;
+    a->host_data = data;
+}
+static const char *mode_command(JacApplication *a, const cJSON *o)
+{
+    const char *keys[] = {"MODE", "TITLE", NULL};
+    if (!allowed(o, keys)) return "INVALIDPARAM: unexpected field";
+    const char *mode = jac_field(o, "MODE");
+    if (!mode) return "MISSINGPARAM: MODE required";
+    if (strcmp(mode, "APPLICATION") && strcmp(mode, "DEVELOPMENT"))
+        return "INVALIDPARAM: invalid MODE";
+    if (!a->mode_handler) return "INTERNAL: console host unavailable";
+    a->mode_handler(a->host_data, !strcmp(mode, "APPLICATION"), jac_field(o, "TITLE"));
+    return NULL;
+}
+static const char *console_command(JacApplication *a, const cJSON *o)
+{
+    const char *keys[] = {NULL};
+    if (!allowed(o, keys)) return "INVALIDPARAM: unexpected field";
+    char width[16], height_text[16];
+    g_snprintf(width, sizeof width, "%d", a->host_display ? gtk_widget_get_width(a->host_display) : 0);
+    g_snprintf(height_text, sizeof height_text, "%d", a->host_display ? gtk_widget_get_height(a->host_display) : 0);
+    cJSON *reply = cJSON_CreateObject();
+    gboolean ok = reply && cJSON_AddStringToObject(reply, "REP", "GETCONSOLE") &&
+        cJSON_AddStringToObject(reply, "PLATFORM", "LINUX") &&
+        cJSON_AddStringToObject(reply, "VERSION", "1.0") &&
+        cJSON_AddStringToObject(reply, "WIDTH", width) &&
+        cJSON_AddStringToObject(reply, "HEIGHT", height_text);
+    if (ok) ok = send_reply(a, reply);
+    cJSON_Delete(reply);
+    return ok ? NULL : "INTERNAL: unable to construct GETCONSOLE reply";
+}
 static const char *dispatch(JacApplication *a, const cJSON *o)
 {
     const char *cmd = jac_field(o, "REQ");
     const char *id = jac_field(o, "ID");
     const char *text = value(o, "TEXT", "");
     const char *none[] = {NULL};
+    const char *row_keys[] = {"WEIGHT", NULL};
+    const char *space_keys[] = {"HEIGHT", "WEIGHT", NULL};
     const char *spacer[] = {"HEIGHT", NULL};
-    const char *add[] = {"ID", "TEXT", "GRAVITY", "WEIGHT", "SIZE", NULL};
+    if (jac_field(o, "VALIGN") && (int)layout_valign(o) == -1)
+        return "INVALIDPARAM: invalid VALIGN";
+    const char *add[] = {"ID", "TEXT", "GRAVITY", "WEIGHT", "VALIGN", "SIZE", NULL};
     const char *set[] = {"ID", "TEXT", NULL};
     if (!strcmp(cmd, "BLANK") || !strcmp(cmd, "NEWLINE")) {
-        if (!allowed(o, none)) return "INVALIDPARAM: unexpected field";
-        if (!strcmp(cmd, "BLANK")) blank(a); else new_row(a);
+        gboolean is_blank = !strcmp(cmd, "BLANK");
+        if (!allowed(o, is_blank ? none : row_keys)) return "INVALIDPARAM: unexpected field";
+        double weight;
+        if (!parse_weight(jac_field(o, "WEIGHT"), &weight)) return "INVALIDPARAM: invalid WEIGHT";
+        if (is_blank) blank(a); else { layout_set_weight(a->row, weight); new_row(a); }
     } else if (!strcmp(cmd, "ADDSPACE") || !strcmp(cmd, "ADDLINE")) {
-        if (!allowed(o, spacer)) return "INVALIDPARAM: unexpected field";
         gboolean line = !strcmp(cmd, "ADDLINE");
+        if (!allowed(o, line ? spacer : space_keys)) return "INVALIDPARAM: unexpected field";
+        if (!line && jac_field(o, "WEIGHT")) {
+            double weight;
+            if (jac_field(o, "HEIGHT")) return "INVALIDPARAM: HEIGHT and WEIGHT are mutually exclusive";
+            if (!parse_weight(jac_field(o, "WEIGHT"), &weight)) return "INVALIDPARAM: invalid WEIGHT";
+            layout_append(a->row, gtk_box_new(GTK_ORIENTATION_HORIZONTAL, 0), weight, GTK_ALIGN_FILL);
+            return NULL;
+        }
         const char *hs = value(o, "HEIGHT", line ? "1" : "MEDIUM");
         int h = height(a, hs);
         if (h < 0) return "INVALIDPARAM: invalid HEIGHT";
@@ -1217,7 +1439,7 @@ static const char *dispatch(JacApplication *a, const cJSON *o)
             gtk_widget_set_vexpand(bar, TRUE);
             gtk_box_append(GTK_BOX(area), bar);
         }
-        gtk_box_append(GTK_BOX(a->content), area);
+        layout_append(a->content, area, 0, GTK_ALIGN_FILL);
         new_row(a);
     } else if (!strcmp(cmd, "ADDTEXT")) {
         if (!allowed(o, add)) return "INVALIDPARAM: unexpected field";
@@ -1235,15 +1457,14 @@ static const char *dispatch(JacApplication *a, const cJSON *o)
         double w = 0;
         if (weight) {
             char *end; errno = 0; w = g_ascii_strtod(weight, &end);
-            if (errno || end == weight || *end || !isfinite(w) || w < 0 || w > 1)
+            if (errno || end == weight || *end || !isfinite(w) || w < 0)
                 return "INVALIDPARAM: invalid WEIGHT";
         }
         GtkWidget *label = gtk_label_new(text);
         label_size(label, percent);
         gtk_label_set_xalign(GTK_LABEL(label), align);
-        /* Initial GtkBox implementation: nonzero weights share extra width equally. */
         gtk_widget_set_hexpand(label, w > 0);
-        gtk_box_append(GTK_BOX(a->row), label);
+        layout_append(a->row, label, w, layout_valign(o));
         if (id) g_hash_table_insert(a->controls, g_strdup(id), g_object_ref(label));
     } else if (!strcmp(cmd, "SETTEXT")) {
         if (!allowed(o, set)) return "INVALIDPARAM: unexpected field";
@@ -1264,6 +1485,8 @@ static const char *dispatch(JacApplication *a, const cJSON *o)
     else if (!strcmp(cmd, "TOAST")) return toast_command(a, o);
     else if (!strcmp(cmd, "DATETIME")) return datetime_command(a, o);
     else if (!strcmp(cmd, "LISTTIMEZONES")) return timezones_command(a, o);
+    else if (!strcmp(cmd, "SETMODE")) return mode_command(a, o);
+    else if (!strcmp(cmd, "GETCONSOLE")) return console_command(a, o);
     else if (is_interactive(cmd)) return interactive(a, o, cmd);
     else return "UNKNOWNREQ: command not implemented or unrecognized";
     return NULL;

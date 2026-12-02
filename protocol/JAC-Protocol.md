@@ -1,7 +1,7 @@
 # JAC Protocol
 
 **JSON Automation Console (JAC 1.0)**  
-Working draft 0.12 — December 1, 2026  
+Working draft 0.13 — December 2, 2026  
 Original JAC design: Paul Duke, 2012–2013
 
 ## 1. Purpose and design requirements
@@ -42,11 +42,11 @@ The console requests screen construction with `SCREEN`, normally when connecting
 |---|---|---|
 | `REP: SCREEN` | None | Request screen construction |
 | `REQ: BLANK` | None | Clear application screen and establish initial row |
-| `REQ: NEWLINE` | None | Begin next row |
-| `REQ: ADDSPACE` | Optional `HEIGHT` | Insert vertical space |
+| `REQ: NEWLINE` | Optional `WEIGHT` | Finish current row and begin next row |
+| `REQ: ADDSPACE` | Optional `HEIGHT` or `WEIGHT` | Insert vertical space or weighted horizontal space |
 | `REQ: ADDLINE` | Optional `HEIGHT` | Insert horizontal divider |
 
-Controls are arranged left to right, top to bottom. `ADDSPACE` and `ADDLINE` occupy separate rows and begin a new control row. The console maintains the layout; the application need not retain a screen model.
+Controls are arranged left to right, top to bottom. `ADDSPACE` without `WEIGHT` and `ADDLINE` occupy separate rows and begin a new control row. `ADDSPACE` with `WEIGHT` inserts a horizontal spacer in the current row; `HEIGHT` and `WEIGHT` are mutually exclusive on this command. The console maintains the layout; the application need not retain a screen model.
 
 ### 3.1 Common parameters
 
@@ -55,10 +55,23 @@ Controls are arranged left to right, top to bottom. `ADDSPACE` and `ADDLINE` occ
 | `ID` | Screen-wide unique control identifier, including group IDs and radio button IDs | Required for interactive controls; optional for static text |
 | `TEXT` | Label or displayed value | Empty string on creation |
 | `GRAVITY` | `LEFT`, `CENTER`, `RIGHT` alignment | `LEFT` |
-| `WEIGHT` | Relative layout width allocation (decimal string) | Automatic width |
+| `WEIGHT` | Relative layout allocation (nonnegative finite decimal string) | `0` (natural size) |
+| `VALIGN` | `TOP`, `CENTER`, `BOTTOM`, `FILL` | `CENTER` |
 | `SIZE` | `SMALL`, `MEDIUM`, `LARGE` text size | `MEDIUM` |
 
-Use positive decimal integer strings for IDs, as in the original draft. Layout parameters apply where listed in the command tables. The exact width allocation algorithm and automatic width behavior will be tested on different console sizes before finalizing.
+Use positive decimal integer strings for IDs, as in the original draft. Layout parameters apply where listed in the command tables. Existing `GRAVITY` behavior is retained; no new horizontal alignment modifier is needed.
+
+### 3.1.1 Proportional layout
+
+- Controls with zero or omitted WEIGHT retain natural size. Positive weights allocate the remaining horizontal space in proportion to their relative values, subject to minimum usable sizes. Weights are relative, not percentages: 1, 2, 1 is equivalent to 0.25, 0.5, 0.25.
+- Weighted ADDSPACE inserts a flexible horizontal spacer with zero intrinsic width. Equal spaces on either side center a natural-width control; a space before a control moves it toward the right edge.
+- NEWLINE WEIGHT applies to the row being finished, not the next row. Positive row weights allocate extra vertical space proportionally; zero or omitted weights retain natural row height. A row's natural height accommodates its tallest control.
+- VALIGN controls vertical alignment within the allocated row; FILL occupies the available row height where the widget permits. Radio groups are treated as a single row item.
+- Recalculate layout when the window changes size. Never automatically wrap rows, overlap controls or scale fonts. Show horizontal and vertical scrollbars only when required. Preserve minimum usable sizes.
+- General explicit WIDTH and HEIGHT modifiers are deferred; existing spacer/divider HEIGHT and edit LENGTH remain supported.
+- No embedded screen model or layout calculation is required. These optional fields are interpreted entirely by the console.
+
+Implementation status: proportional allocation and VALIGN implemented in Linux; desktop and Raspberry Pi validation pending. Weighted buttons and lists fill their horizontal allocation when GRAVITY is omitted; an explicit GRAVITY retains alignment within the allocated slot. Fixed-shape controls may retain their intrinsic shape.
 
 ### 3.2 HEIGHT
 
@@ -87,7 +100,7 @@ The console translates logical pixels to physical display pixels. This permits c
 
 | Request | Required fields | Optional fields |
 |---|---|---|
-| `ADDTEXT` | None | `ID`, `TEXT`, `GRAVITY`, `WEIGHT`, `SIZE` |
+| `ADDTEXT` | None | `ID`, `TEXT`, `GRAVITY`, `WEIGHT`, `VALIGN`, `SIZE` |
 | `SETTEXT` | `ID`, `TEXT` | None |
 
 `ADDTEXT` creates a title, label, status indicator or other display value. An ID is necessary only if the application will reference the element later. `SETTEXT` replaces the displayed text without rebuilding the screen. Neither command produces a reply.
@@ -106,7 +119,7 @@ All interactive controls require a unique ID. Creation and SET commands do not g
 
 | Request | Required fields | Optional fields |
 |---|---|---|
-| `ADDSWITCH` | `ID` | `TEXT`, `STATE`, `GRAVITY`, `WEIGHT`, `SIZE` |
+| `ADDSWITCH` | `ID` | `TEXT`, `STATE`, `GRAVITY`, `WEIGHT`, `VALIGN`, `SIZE` |
 | `SETSWITCH` | `ID`, `STATE` | None |
 | `GETSWITCH` | `ID` | None |
 
@@ -124,7 +137,7 @@ All interactive controls require a unique ID. Creation and SET commands do not g
 
 | Request | Required fields | Optional fields |
 |---|---|---|
-| `ADDCHECK` | `ID` | `TEXT`, `STATE`, `GRAVITY`, `WEIGHT`, `SIZE` |
+| `ADDCHECK` | `ID` | `TEXT`, `STATE`, `GRAVITY`, `WEIGHT`, `VALIGN`, `SIZE` |
 | `SETCHECK` | `ID`, `STATE` | None |
 | `GETCHECK` | `ID` | None |
 
@@ -142,7 +155,7 @@ Checkboxes use the same `STATE`, `ON` and `OFF` convention as switches, replacin
 
 | Request | Required fields | Optional fields |
 |---|---|---|
-| `ADDBUTTON` | `ID` | `TEXT`, `GRAVITY`, `WEIGHT`, `SIZE` |
+| `ADDBUTTON` | `ID` | `TEXT`, `GRAVITY`, `WEIGHT`, `VALIGN`, `SIZE` |
 | `SETBUTTON` | `ID`, `TEXT` | None |
 | `GETBUTTON` | `ID` | None |
 
@@ -160,7 +173,7 @@ A button is momentary and has no persistent state. A press reports only the ID; 
 
 | Request | Required fields | Optional fields |
 |---|---|---|
-| `ADDEDIT` | `ID` | `TEXT`, `TYPE`, `LENGTH`, `GRAVITY`, `WEIGHT`, `SIZE`, `LOG` |
+| `ADDEDIT` | `ID` | `TEXT`, `TYPE`, `LENGTH`, `GRAVITY`, `WEIGHT`, `VALIGN`, `SIZE`, `LOG` |
 | `SETEDIT` | `ID`, `TEXT` | None |
 | `GETEDIT` | `ID` | None |
 
@@ -209,7 +222,7 @@ The third example intentionally enables plaintext diagnostic logging while retai
 
 | Request | Required fields | Optional fields |
 |---|---|---|
-| `ADDSEEK` | `ID` | `MIN`, `MAX`, `LEVEL`, `LIVE`, `RATE`, `GRAVITY`, `WEIGHT` |
+| `ADDSEEK` | `ID` | `MIN`, `MAX`, `LEVEL`, `LIVE`, `RATE`, `GRAVITY`, `WEIGHT`, `VALIGN` |
 | `SETSEEK` | `ID`, `LEVEL` | None |
 | `GETSEEK` | `ID` | None |
 
@@ -235,7 +248,7 @@ The console coalesces intermediate changes to honor RATE and always transmits th
 
 | Request | Required fields | Optional fields |
 |---|---|---|
-| `ADDCOLOR` | `ID` | `COLOR`, `LIVE`, `RATE`, `SIZE`, `GRAVITY`, `WEIGHT` |
+| `ADDCOLOR` | `ID` | `COLOR`, `LIVE`, `RATE`, `SIZE`, `GRAVITY`, `WEIGHT`, `VALIGN` |
 | `SETCOLOR` | `ID`, `COLOR` | None |
 | `GETCOLOR` | `ID` | None |
 
@@ -253,7 +266,7 @@ COLOR is six hexadecimal RGB digits (canonical uppercase, no prefix); default `0
 
 | Request | Required fields | Optional fields |
 |---|---|---|
-| `ADDCOLORDISPLAY` | None | `ID`, `COLOR`, `SHAPE`, `SIZE`, `GRAVITY`, `WEIGHT` |
+| `ADDCOLORDISPLAY` | None | `ID`, `COLOR`, `SHAPE`, `SIZE`, `GRAVITY`, `WEIGHT`, `VALIGN` |
 | `SETCOLORDISPLAY` | `ID`, `COLOR` | None |
 
 Noninteractive filled indicator; ID is optional for static displays. COLOR defaults to `000000`. SHAPE is `CIRCLE` (default) or `BOX`. Standard SMALL/MEDIUM/LARGE sizes (default MEDIUM), alignment and weight apply. No ACTION on creation or update.
@@ -269,7 +282,7 @@ A radio group provides mutually exclusive selection. The application addresses t
 
 | Request | Required fields | Optional fields |
 |---|---|---|
-| `RADIOGROUP` | `ID` | `ORIENTATION` |
+| `RADIOGROUP` | `ID` | `ORIENTATION`, `WEIGHT`, `VALIGN` |
 | `ADDRADIOBUTTON` | `ID` | `TEXT`, `STATE`, `SIZE` |
 | `SETRADIOGROUP` | `ID`, `SELECTED` | None |
 | `GETRADIOGROUP` | `ID` | None |
@@ -293,7 +306,7 @@ Initial Linux implementation (subject to testing and review): the group closes o
 
 | Request | Required fields | Optional fields |
 |---|---|---|
-| `ADDLIST` | `ID` | `GRAVITY`, `WEIGHT`, `SIZE` |
+| `ADDLIST` | `ID` | `GRAVITY`, `WEIGHT`, `VALIGN`, `SIZE` |
 | `ADDLISTITEM` | `ID`, `TEXT` | None |
 | `SETLIST` | `ID`, `INDEX` | None |
 | `GETLIST` | `ID` | None |
@@ -340,7 +353,7 @@ The Linux implementation returns `INDEX` of `-1` and empty `TEXT` for an empty l
 
 ### 7.1 Temporary notification
 
-`TOAST` shows a transient message outside normal application layout. Required `TEXT`; optional `DURATION` in milliseconds, default `2000`. No response. Linux accepts durations of 1–60000 milliseconds; a new notification replaces the current one and restarts its timer. Notifications appear over the console, independent of the selected tab.
+`TOAST` shows a transient message outside normal application layout. Required `TEXT`; optional `DURATION` in milliseconds, default `2000`. No response. Linux accepts durations of 1–60000 milliseconds; a new notification replaces the current one and restarts its timer. Notifications appear over the console, independent of the selected page.
 
 ```json
 {"REQ":"TOAST","TEXT":"Settings saved","DURATION":"3000"}
@@ -371,6 +384,24 @@ Year is four digits, month 1–12, day 1–31 as valid for the month, hour 0–2
 ```
 
 Linux replaces existing items, selects the first entry without an ACTION, and sorts unique names alphabetically. Names come from the installed system time zone table (`zone.tab`, falling back to `zone1970.tab`), plus UTC. If neither table is available the request fails without modifying the list.
+
+### 7.4 Console presentation and identification
+
+`SETMODE` requires MODE (`APPLICATION` or `DEVELOPMENT`), with optional TITLE. APPLICATION selects the application screen and hides development navigation and status controls. DEVELOPMENT restores the controls. If TITLE is omitted, retain the current title. The startup title is JAC 1.0 and the startup mode is DEVELOPMENT. A local Ctrl+Alt+J shortcut restores development mode without sending a message to the microcontroller. Normal window controls remain available, and diagnostics continue logging. SETMODE produces no reply.
+
+```json
+{"REQ":"SETMODE","MODE":"APPLICATION","TITLE":"Greenhouse Controller"}
+{"REQ":"SETMODE","MODE":"DEVELOPMENT","TITLE":"JAC 1.0"}
+```
+
+`GETCONSOLE` requires no additional fields. Reply with PLATFORM, VERSION (console version), WIDTH and HEIGHT (current available application display area in logical pixels, excluding window decorations and development controls). The dimensions refer to the application page allocation, not the physical monitor or total scrollable content. Zero indicates a dimension not yet allocated. No unsolicited resize reports are sent.
+
+```json
+{"REQ":"GETCONSOLE"}
+{"REP":"GETCONSOLE","PLATFORM":"LINUX","VERSION":"1.0","WIDTH":"640","HEIGHT":"400"}
+```
+
+Platform identifiers include LINUX, ANDROID, WINDOWS and MACOS. Embedded applications should tolerate additional platform identifiers in future.
 
 ## 8. Diagnostics and error handling
 
@@ -448,7 +479,7 @@ The design review establishes the initial protocol, but implementation and testi
 
 - Character encoding (proposed UTF-8), receive/message limits, behavior for overlong frames and embedded buffer sizing; consider escaped text and long time zone names.
 - Numeric ranges, invalid input policies, unknown or duplicate JSON fields, and optional-field validation.
-- Exact relative-width allocation and console layout behavior across displays.
+- Verify proportional allocation, vertical alignment, minimum sizes and scrolling across displays.
 - Radio group termination and empty selections; empty list responses, invalid indexes and time zone population behavior, as noted above.
 - Console scheduling under load, slider/color rate limiting and handling disconnected or slow transports.
 - Manual development test entry is editable with predefined requests and bounded session history; sensitive edit values are not retained in history.
@@ -485,3 +516,5 @@ These provide implementation reference, not a normative JAC 1.0 specification. G
 | 0.11 | 2026-12-01 | Implement selection lists; document provisional empty-list and index validation behavior |
 
 | 0.12 | 2026-12-01 | Implement console services; document Linux notification limits and time zone population behavior |
+
+| 0.13 | 2026-12-02 | Approve proportional layout, weighted spaces and rows, VALIGN, overflow policy, SETMODE and GETCONSOLE; implementation staged |

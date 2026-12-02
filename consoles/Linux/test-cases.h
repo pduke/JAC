@@ -556,6 +556,114 @@ static const char *const suite_10_requests[] = {
     "{\"REQ\":\"ADDTEXT\",\"TEXT\":\"Select a zone; use Communications to test TOAST and DATETIME.\"}",
     NULL
 };
+static const char *const suite_11_paint[] = {
+    "{\"REQ\":\"BLANK\"}",
+    "{\"REQ\":\"ADDTEXT\",\"TEXT\":\"Console Presentation Test\",\"SIZE\":\"LARGE\"}",
+    "{\"REQ\":\"NEWLINE\"}",
+    "{\"REQ\":\"ADDTEXT\",\"TEXT\":\"Ctrl+Alt+J restores development mode.\"}",
+    NULL
+};
+static const char *const suite_11_requests[] = {
+    "{\"REQ\":\"GETCONSOLE\"}",
+    "{\"REQ\":\"SETMODE\",\"MODE\":\"APPLICATION\",\"TITLE\":\"JAC Application Test\"}",
+    "{\"REQ\":\"SETMODE\",\"MODE\":\"APPLICATION\"}",
+    "{\"REQ\":\"SETMODE\",\"MODE\":\"DEVELOPMENT\"}",
+    "{\"REQ\":\"SETMODE\",\"MODE\":\"DEVELOPMENT\",\"TITLE\":\"JAC 1.0\"}",
+    "{\"REQ\":\"SETMODE\",\"MODE\":\"INVALID\"}",
+    "{\"REQ\":\"SETMODE\"}",
+    "{\"REQ\":\"GETCONSOLE\",\"ID\":\"1\"}",
+    NULL
+};
+static const char *const suite_12_paint[] = {
+    "{\"REQ\":\"BLANK\"}",
+    "{\"REQ\":\"ADDTEXT\",\"TEXT\":\"Proportional layout test\",\"SIZE\":\"LARGE\",\"GRAVITY\":\"CENTER\",\"WEIGHT\":\"1\"}",
+    "{\"REQ\":\"NEWLINE\"}",
+    "{\"REQ\":\"ADDLINE\"}",
+    "{\"REQ\":\"ADDBUTTON\",\"ID\":\"901\",\"TEXT\":\"A\",\"WEIGHT\":\"1\"}",
+    "{\"REQ\":\"ADDBUTTON\",\"ID\":\"902\",\"TEXT\":\"B\",\"WEIGHT\":\"2\"}",
+    "{\"REQ\":\"ADDBUTTON\",\"ID\":\"903\",\"TEXT\":\"C\",\"WEIGHT\":\"1\"}",
+    "{\"REQ\":\"NEWLINE\"}",
+    "{\"REQ\":\"ADDSPACE\",\"WEIGHT\":\"1\"}",
+    "{\"REQ\":\"ADDBUTTON\",\"ID\":\"904\",\"TEXT\":\"Centered\"}",
+    "{\"REQ\":\"ADDSPACE\",\"WEIGHT\":\"1\"}",
+    "{\"REQ\":\"NEWLINE\"}",
+    "{\"REQ\":\"ADDBUTTON\",\"ID\":\"905\",\"TEXT\":\"Left\"}",
+    "{\"REQ\":\"ADDSPACE\",\"WEIGHT\":\"1\"}",
+    "{\"REQ\":\"ADDBUTTON\",\"ID\":\"906\",\"TEXT\":\"Right\"}",
+    "{\"REQ\":\"NEWLINE\"}",
+    "{\"REQ\":\"ADDLINE\"}",
+    "{\"REQ\":\"ADDBUTTON\",\"ID\":\"907\",\"TEXT\":\"Top\",\"VALIGN\":\"TOP\",\"WEIGHT\":\"1\"}",
+    "{\"REQ\":\"ADDBUTTON\",\"ID\":\"908\",\"TEXT\":\"Center\",\"WEIGHT\":\"1\"}",
+    "{\"REQ\":\"ADDBUTTON\",\"ID\":\"909\",\"TEXT\":\"Bottom\",\"VALIGN\":\"BOTTOM\",\"WEIGHT\":\"1\"}",
+    "{\"REQ\":\"ADDBUTTON\",\"ID\":\"910\",\"TEXT\":\"Fill\",\"VALIGN\":\"FILL\",\"WEIGHT\":\"1\"}",
+    "{\"REQ\":\"NEWLINE\",\"WEIGHT\":\"2\"}",
+    "{\"REQ\":\"ADDLINE\"}",
+    "{\"REQ\":\"ADDBUTTON\",\"ID\":\"911\",\"TEXT\":\"Second row (weight 1)\",\"VALIGN\":\"FILL\",\"WEIGHT\":\"1\"}",
+    "{\"REQ\":\"NEWLINE\",\"WEIGHT\":\"1\"}",
+    "{\"REQ\":\"ADDLINE\"}",
+    "{\"REQ\":\"ADDTEXT\",\"TEXT\":\"Resize the window to test both axes.\"}",
+    NULL
+};
+static const char *const suite_12_requests[] = {
+    "{\"REQ\":\"GETBUTTON\",\"ID\":\"902\"}",
+    "{\"REQ\":\"SETBUTTON\",\"ID\":\"902\",\"TEXT\":\"Longer button label\"}",
+    "{\"REQ\":\"ADDSPACE\",\"WEIGHT\":\"-1\"}",
+    "{\"REQ\":\"NEWLINE\",\"WEIGHT\":\"NaN\"}",
+    "{\"REQ\":\"ADDSPACE\",\"WEIGHT\":\"1\",\"HEIGHT\":\"SMALL\"}",
+    "{\"REQ\":\"ADDBUTTON\",\"ID\":\"999\",\"TEXT\":\"Invalid\",\"VALIGN\":\"SIDE\"}",
+    "{\"REQ\":\"ADDTEXT\",\"TEXT\":\"Horizontal overflow test: 1234567890 1234567890 1234567890 1234567890 1234567890 1234567890 1234567890 1234567890 1234567890 1234567890 1234567890 1234567890 1234567890 1234567890 1234567890 1234567890 1234567890 1234567890 1234567890 1234567890 \"}",
+    NULL
+};
+static const char *const suite_13_paint[] = {
+    "{\"REQ\":\"BLANK\"}",
+    "{\"REQ\":\"ADDTEXT\",\"TEXT\":\"Horizontal overflow test — 0123456789 0123456789 0123456789 0123456789 0123456789 0123456789 0123456789 0123456789 0123456789 0123456789 0123456789 0123456789 0123456789 0123456789 RIGHT END\"}",
+    "{\"REQ\":\"NEWLINE\"}",
+    "{\"REQ\":\"ADDTEXT\",\"TEXT\":\"Vertical overflow test — row 01\"}",
+    "{\"REQ\":\"NEWLINE\"}",
+    "{\"REQ\":\"ADDTEXT\",\"TEXT\":\"Vertical overflow test — row 02\"}",
+    "{\"REQ\":\"NEWLINE\"}",
+    "{\"REQ\":\"ADDTEXT\",\"TEXT\":\"Vertical overflow test — row 03\"}",
+    "{\"REQ\":\"NEWLINE\"}",
+    "{\"REQ\":\"ADDTEXT\",\"TEXT\":\"Vertical overflow test — row 04\"}",
+    "{\"REQ\":\"NEWLINE\"}",
+    "{\"REQ\":\"ADDTEXT\",\"TEXT\":\"Vertical overflow test — row 05\"}",
+    "{\"REQ\":\"NEWLINE\"}",
+    "{\"REQ\":\"ADDTEXT\",\"TEXT\":\"Vertical overflow test — row 06\"}",
+    "{\"REQ\":\"NEWLINE\"}",
+    "{\"REQ\":\"ADDTEXT\",\"TEXT\":\"Vertical overflow test — row 07\"}",
+    "{\"REQ\":\"NEWLINE\"}",
+    "{\"REQ\":\"ADDTEXT\",\"TEXT\":\"Vertical overflow test — row 08\"}",
+    "{\"REQ\":\"NEWLINE\"}",
+    "{\"REQ\":\"ADDTEXT\",\"TEXT\":\"Vertical overflow test — row 09\"}",
+    "{\"REQ\":\"NEWLINE\"}",
+    "{\"REQ\":\"ADDTEXT\",\"TEXT\":\"Vertical overflow test — row 10\"}",
+    "{\"REQ\":\"NEWLINE\"}",
+    "{\"REQ\":\"ADDTEXT\",\"TEXT\":\"Vertical overflow test — row 11\"}",
+    "{\"REQ\":\"NEWLINE\"}",
+    "{\"REQ\":\"ADDTEXT\",\"TEXT\":\"Vertical overflow test — row 12\"}",
+    "{\"REQ\":\"NEWLINE\"}",
+    "{\"REQ\":\"ADDTEXT\",\"TEXT\":\"Vertical overflow test — row 13\"}",
+    "{\"REQ\":\"NEWLINE\"}",
+    "{\"REQ\":\"ADDTEXT\",\"TEXT\":\"Vertical overflow test — row 14\"}",
+    "{\"REQ\":\"NEWLINE\"}",
+    "{\"REQ\":\"ADDTEXT\",\"TEXT\":\"Vertical overflow test — row 15\"}",
+    "{\"REQ\":\"NEWLINE\"}",
+    "{\"REQ\":\"ADDTEXT\",\"TEXT\":\"Vertical overflow test — row 16\"}",
+    "{\"REQ\":\"NEWLINE\"}",
+    "{\"REQ\":\"ADDTEXT\",\"TEXT\":\"Vertical overflow test — row 17\"}",
+    "{\"REQ\":\"NEWLINE\"}",
+    "{\"REQ\":\"ADDTEXT\",\"TEXT\":\"Vertical overflow test — row 18\"}",
+    "{\"REQ\":\"NEWLINE\"}",
+    "{\"REQ\":\"ADDTEXT\",\"TEXT\":\"Vertical overflow test — row 19\"}",
+    "{\"REQ\":\"NEWLINE\"}",
+    "{\"REQ\":\"ADDTEXT\",\"TEXT\":\"Vertical overflow test — row 20 — BOTTOM END\"}",
+    "{\"REQ\":\"NEWLINE\"}",
+    NULL
+};
+static const char *const suite_13_requests[] = {
+    "{\"REQ\":\"BLANK\"}",
+    NULL
+};
 static const JacTestSuite jac_test_suites[] = {
     {"Display elements", suite_0_paint, suite_0_requests},
     {"Switches and checkboxes", suite_1_paint, suite_1_requests},
@@ -567,7 +675,10 @@ static const JacTestSuite jac_test_suites[] = {
     {"Radio groups", suite_8_paint, suite_8_requests},
     {"Selection lists", suite_9_paint, suite_9_requests},
     {"Console services", suite_10_paint, suite_10_requests},
+    {"Console presentation", suite_11_paint, suite_11_requests},
+    {"Proportional layout", suite_12_paint, suite_12_requests},
     {"All controls", suite_6_paint, suite_6_requests},
+    {"Scrollbar overflow", suite_13_paint, suite_13_requests},
 };
 #define JAC_DEFAULT_SUITE 9
 #endif
