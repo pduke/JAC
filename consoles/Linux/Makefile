@@ -15,12 +15,13 @@ CFLAGS = -Wall -Wextra -O2 $(shell pkg-config --cflags gtk4 libcjson)
 LDLIBS = $(shell pkg-config --libs gtk4 libcjson)
 TARGET = jac
 all: $(TARGET)
-$(TARGET): main.o diagnostics.o protocol.o application.o
+$(TARGET): main.o diagnostics.o protocol.o application.o configuration.o
 	$(CC) $(LDFLAGS) -o $@ $^ $(LDLIBS)
 main.o diagnostics.o application.o: diagnostics.h
 main.o application.o: application.h
 protocol.o application.o: protocol.h
 diagnostics.o: test-cases.h
+main.o configuration.o: configuration.h
 clean:
 	rm -f $(TARGET) *.o
 .PHONY: all clean

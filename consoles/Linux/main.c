@@ -15,6 +15,7 @@
 #include <gtk/gtk.h>
 #include "diagnostics.h"
 #include "application.h"
+#include "configuration.h"
 
 static void receive_line(gpointer data, const char *line)
 {
@@ -32,6 +33,21 @@ static void host_mode(gpointer data, gboolean application_mode, const char *titl
     if (application_mode) gtk_stack_set_visible_child_name(GTK_STACK(host->stack), "application");
     gtk_widget_set_visible(host->navigation, !application_mode);
     gtk_widget_set_visible(host->status, !application_mode);
+}
+/* Keep the navigation highlight synchronized with the actual visible page. */
+static void update_navigation(GtkStack *stack, GParamSpec *pspec, gpointer data)
+{
+    (void)pspec;
+    JacHost *host = data;
+    const char *page = gtk_stack_get_visible_child_name(stack);
+    for (GtkWidget *button = gtk_widget_get_first_child(host->navigation);
+         button; button = gtk_widget_get_next_sibling(button)) {
+        const char *name = g_object_get_data(G_OBJECT(button), "jac-page");
+        if (page && g_strcmp0(page, name) == 0)
+            gtk_widget_add_css_class(button, "suggested-action");
+        else
+            gtk_widget_remove_css_class(button, "suggested-action");
+    }
 }
 static void navigate(GtkButton *button, gpointer data)
 {
@@ -105,8 +121,14 @@ static void activate(GtkApplication *app, gpointer data)
 
     gtk_stack_add_named(GTK_STACK(host->stack), jac_application_page(application), "application");
     gtk_stack_add_named(GTK_STACK(host->stack), jac_diagnostics_page(diagnostics), "diagnostics");
-    gtk_stack_add_named(GTK_STACK(host->stack), gtk_box_new(GTK_ORIENTATION_VERTICAL, 0), "configuration");
+    JacConfiguration *configuration = jac_configuration_new();
+    g_object_set_data_full(G_OBJECT(window), "jac-configuration", configuration, (GDestroyNotify)jac_configuration_free);
+    gtk_header_bar_pack_start(GTK_HEADER_BAR(header), jac_configuration_led(configuration));
+    gtk_stack_add_named(GTK_STACK(host->stack), jac_configuration_page(configuration), "configuration");
     gtk_stack_set_visible_child_name(GTK_STACK(host->stack), "application");
+    g_signal_connect(host->stack, "notify::visible-child-name",
+                     G_CALLBACK(update_navigation), host);
+    update_navigation(GTK_STACK(host->stack), NULL, host);
     jac_application_set_host(application, host->stack, host_mode, host);
 
     GtkWidget *status = gtk_box_new(GTK_ORIENTATION_HORIZONTAL, 10);
