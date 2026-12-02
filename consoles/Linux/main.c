@@ -145,6 +145,7 @@ static void activate(GtkApplication *app, gpointer data)
     gtk_box_append(GTK_BOX(status), spacer);
     gtk_box_append(GTK_BOX(status), jac_diagnostics_counter(diagnostics));
 
+    jac_configuration_restore_window(configuration, GTK_WINDOW(window));
     gtk_window_present(GTK_WINDOW(window));
 }
 

@@ -13,6 +13,10 @@
 #include <string.h>
 #include <unistd.h>
 #include <stdlib.h>
+#if defined(JAC_HAVE_X11) && defined(GDK_WINDOWING_X11)
+#include <gdk/x11/gdkx.h>
+#include <X11/Xlib.h>
+#endif
 
 struct JacConfiguration {
     GtkWidget *page, *led, *device, *status, *settings[5], *autoconnect, *reconnect;
@@ -20,8 +24,10 @@ struct JacConfiguration {
     GPtrArray *paths;
     GHashTable *pending_devices;
     char *selected, *filename;
-    guint refresh_timer, blink_timer;
+    guint refresh_timer, blink_timer, geometry_timer;
     gboolean refreshing, lit, missing;
+    int window_width, window_height, window_x, window_y;
+    gboolean window_position, window_maximized;
 };
 static const char *keys[] = {"baud", "data_bits", "parity", "stop_bits", "flow_control"};
 static const char *baud[] = {"1200","2400","4800","9600","19200","38400","57600","115200","230400","460800","921600",NULL};
@@ -36,7 +42,6 @@ static const char *field(cJSON *o, const char *key) {
     return cJSON_IsString(v) ? v->valuestring : NULL;
 }
 static void save(JacConfiguration *c) {
-    if (c->refreshing) return;
     cJSON *o = cJSON_CreateObject();
     if (!o) return;
     cJSON_AddStringToObject(o,"transport","USB Serial");
@@ -47,6 +52,16 @@ static void save(JacConfiguration *c) {
     }
     cJSON_AddBoolToObject(o,"auto_connect",gtk_check_button_get_active(GTK_CHECK_BUTTON(c->autoconnect)));
     cJSON_AddBoolToObject(o,"auto_reconnect",gtk_check_button_get_active(GTK_CHECK_BUTTON(c->reconnect)));
+    cJSON *geometry=cJSON_AddObjectToObject(o,"window");
+    if (geometry) {
+        cJSON_AddNumberToObject(geometry,"width",c->window_width);
+        cJSON_AddNumberToObject(geometry,"height",c->window_height);
+        cJSON_AddBoolToObject(geometry,"maximized",c->window_maximized);
+        if(c->window_position) {
+            cJSON_AddNumberToObject(geometry,"x",c->window_x);
+            cJSON_AddNumberToObject(geometry,"y",c->window_y);
+        }
+    }
     char *json=cJSON_Print(o); cJSON_Delete(o);
     if (!json) return;
     char *dir=g_path_get_dirname(c->filename);
@@ -66,7 +81,7 @@ static void changed(GObject *obj,GParamSpec *spec,gpointer data) {
     }
     save(c);
 }
-static void toggled(GtkCheckButton *b,gpointer data) {(void)b;save(data);}
+static void toggled(GtkCheckButton *b,gpointer data) {(void)b;JacConfiguration *c=data;if(!c->refreshing) save(c);}
 static gint compare_paths(gconstpointer a,gconstpointer b) {return g_strcmp0(*(char *const *)a,*(char *const *)b);}
 static void add_path(GPtrArray *list,GHashTable *seen,const char *path) {
     char *real=realpath(path,NULL);
@@ -171,6 +186,14 @@ JacConfiguration *jac_configuration_new(void) {
     c->filename=g_build_filename(g_get_user_config_dir(),"jac","config.json",NULL);
     char *raw=NULL; cJSON *o=NULL;
     if(g_file_get_contents(c->filename,&raw,NULL,NULL)) {o=cJSON_Parse(raw);g_free(raw);}
+    cJSON *geometry=cJSON_GetObjectItemCaseSensitive(o,"window");
+    cJSON *w=cJSON_GetObjectItemCaseSensitive(geometry,"width"), *h=cJSON_GetObjectItemCaseSensitive(geometry,"height");
+    cJSON *x=cJSON_GetObjectItemCaseSensitive(geometry,"x"), *y=cJSON_GetObjectItemCaseSensitive(geometry,"y");
+    c->window_width=cJSON_IsNumber(w)?w->valueint:640;
+    c->window_height=cJSON_IsNumber(h)?h->valueint:480;
+    c->window_position=cJSON_IsNumber(x)&&cJSON_IsNumber(y);
+    if(c->window_position) {c->window_x=x->valueint;c->window_y=y->valueint;}
+    c->window_maximized=cJSON_IsTrue(cJSON_GetObjectItemCaseSensitive(geometry,"maximized"));
     c->selected=g_strdup(field(o,"device"));c->paths=g_ptr_array_new_with_free_func(g_free);
     c->pending_devices=g_hash_table_new_full(g_str_hash,g_str_equal,g_free,g_free);
     c->page=gtk_scrolled_window_new();gtk_scrolled_window_set_policy(GTK_SCROLLED_WINDOW(c->page),GTK_POLICY_AUTOMATIC,GTK_POLICY_AUTOMATIC);
@@ -206,4 +229,103 @@ JacConfiguration *jac_configuration_new(void) {
 }
 GtkWidget *jac_configuration_page(JacConfiguration *c){return c->page;}
 GtkWidget *jac_configuration_led(JacConfiguration *c){return c->led;}
-void jac_configuration_free(JacConfiguration *c){if(!c)return;g_source_remove(c->refresh_timer);g_source_remove(c->blink_timer);g_object_unref(c->devices);g_ptr_array_unref(c->paths);g_hash_table_unref(c->pending_devices);g_free(c->selected);g_free(c->filename);g_free(c);}
+void jac_configuration_free(JacConfiguration *c){if(!c)return;if(c->geometry_timer)g_source_remove(c->geometry_timer);g_source_remove(c->refresh_timer);g_source_remove(c->blink_timer);g_object_unref(c->devices);g_ptr_array_unref(c->paths);g_hash_table_unref(c->pending_devices);g_free(c->selected);g_free(c->filename);g_free(c);}
+
+/* Geometry is expressed in GTK logical pixels. Position is best-effort on X11;
+ * Wayland intentionally delegates window placement to the compositor. */
+static gboolean geometry_fits(JacConfiguration *c,GdkDisplay *display) {
+    if(c->window_width<=0 || c->window_height<=0) return FALSE;
+    GListModel *monitors=gdk_display_get_monitors(display);
+    for(guint i=0;i<g_list_model_get_n_items(monitors);i++) {
+        GdkMonitor *monitor=g_list_model_get_item(monitors,i);
+        GdkRectangle r;gdk_monitor_get_geometry(monitor,&r);g_object_unref(monitor);
+        if(c->window_width>r.width || c->window_height>r.height) continue;
+        if(!c->window_position || (c->window_x>=r.x && c->window_y>=r.y &&
+           (gint64)c->window_x+c->window_width<=(gint64)r.x+r.width &&
+           (gint64)c->window_y+c->window_height<=(gint64)r.y+r.height)) return TRUE;
+    }
+    return FALSE;
+}
+static void capture_geometry(JacConfiguration *c,GtkWindow *window) {
+    if(gtk_window_is_maximized(window) || gtk_window_is_fullscreen(window)) return;
+    GdkSurface *surface=gtk_native_get_surface(GTK_NATIVE(window));
+    if(!surface || !gdk_surface_get_mapped(surface)) return;
+    /* Read the actual allocated dimensions, not the startup size request. */
+    int w=gtk_widget_get_width(GTK_WIDGET(window));
+    int h=gtk_widget_get_height(GTK_WIDGET(window));
+    if(w<=0 || h<=0) {w=gdk_surface_get_width(surface);h=gdk_surface_get_height(surface);}
+    if(w<=0 || h<=0) return;
+    c->window_width=w;c->window_height=h;
+#if defined(JAC_HAVE_X11) && defined(GDK_WINDOWING_X11)
+    if(GDK_IS_X11_SURFACE(surface)) {
+        Display *d=gdk_x11_display_get_xdisplay(gdk_surface_get_display(surface));
+        Window xid=gdk_x11_surface_get_xid(surface),child;
+        int x,y,scale=gdk_surface_get_scale_factor(surface);
+        if(XTranslateCoordinates(d,xid,DefaultRootWindow(d),0,0,&x,&y,&child)) {
+            c->window_x=x/scale;c->window_y=y/scale;c->window_position=TRUE;
+        }
+    }
+#endif
+}
+/* Poll actual geometry on the GTK main loop, independent of resize signals.
+ * No disk writes unless the stored geometry changes. */
+static gboolean poll_geometry(gpointer data) {
+    GtkWindow *window=GTK_WINDOW(data);
+    JacConfiguration *c=g_object_get_data(G_OBJECT(window),"jac-configuration");
+    if(!c) return G_SOURCE_REMOVE;
+    if(!gtk_widget_get_mapped(GTK_WIDGET(window))) return G_SOURCE_CONTINUE;
+    int w=c->window_width,h=c->window_height,x=c->window_x,y=c->window_y;
+    gboolean position=c->window_position,maximized=c->window_maximized;
+    capture_geometry(c,window);
+    c->window_maximized=gtk_window_is_maximized(window);
+    if(w!=c->window_width || h!=c->window_height || x!=c->window_x ||
+       y!=c->window_y || position!=c->window_position ||
+       maximized!=c->window_maximized) save(c);
+    return G_SOURCE_CONTINUE;
+}
+static void restore_mapped(GtkWidget *widget,gpointer data) {
+    JacConfiguration *c=data;
+    GdkSurface *surface=gtk_native_get_surface(GTK_NATIVE(widget));
+    if(!surface) return;
+    g_signal_handlers_disconnect_by_func(widget,G_CALLBACK(restore_mapped),data);
+#if defined(JAC_HAVE_X11) && defined(GDK_WINDOWING_X11)
+    if(c->window_position && GDK_IS_X11_SURFACE(surface)) {
+        Display *d=gdk_x11_display_get_xdisplay(gdk_surface_get_display(surface));
+        Window xid=gdk_x11_surface_get_xid(surface);
+        int scale=gdk_surface_get_scale_factor(surface);
+        /* EWMH move request, static gravity means client-area coordinates. */
+        XEvent e={0};e.xclient.type=ClientMessage;e.xclient.window=xid;
+        e.xclient.message_type=XInternAtom(d,"_NET_MOVERESIZE_WINDOW",False);
+        e.xclient.format=32;e.xclient.data.l[0]=StaticGravity | (1L<<8) | (1L<<9) | (1L<<12);
+        e.xclient.data.l[1]=(long)c->window_x*scale;e.xclient.data.l[2]=(long)c->window_y*scale;
+        XSendEvent(d,DefaultRootWindow(d),False,SubstructureRedirectMask|SubstructureNotifyMask,&e);
+        XFlush(d);
+    }
+#endif
+    if(!c->geometry_timer)
+        c->geometry_timer=g_timeout_add(500,poll_geometry,widget);
+}
+static gboolean save_on_close(GtkWindow *window,gpointer data) {
+    JacConfiguration *c=data;
+    if(c->geometry_timer) {g_source_remove(c->geometry_timer);c->geometry_timer=0;}
+    capture_geometry(c,window);
+    c->window_maximized=gtk_window_is_maximized(window);
+    save(c);
+    return FALSE;
+}
+void jac_configuration_restore_window(JacConfiguration *c,GtkWindow *window) {
+    GdkDisplay *display=gtk_widget_get_display(GTK_WIDGET(window));
+#if defined(JAC_HAVE_X11) && defined(GDK_WINDOWING_X11)
+    if(!GDK_IS_X11_DISPLAY(display)) c->window_position=FALSE;
+#else
+    c->window_position=FALSE;
+#endif
+    if(!geometry_fits(c,display)) {
+        c->window_width=640;c->window_height=480;
+        c->window_position=FALSE;c->window_maximized=FALSE;
+    }
+    gtk_window_set_default_size(window,c->window_width,c->window_height);
+    if(c->window_maximized) gtk_window_maximize(window);
+    g_signal_connect(window,"map",G_CALLBACK(restore_mapped),c);
+    g_signal_connect(window,"close-request",G_CALLBACK(save_on_close),c);
+}

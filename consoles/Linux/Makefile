@@ -13,6 +13,11 @@
 CC = gcc
 CFLAGS = -Wall -Wextra -O2 $(shell pkg-config --cflags gtk4 libcjson)
 LDLIBS = $(shell pkg-config --libs gtk4 libcjson)
+# Optional X11 placement support; Wayland restores size/state only.
+ifneq ($(shell pkg-config --exists x11 && echo yes),)
+CFLAGS += -DJAC_HAVE_X11 $(shell pkg-config --cflags x11)
+LDLIBS += $(shell pkg-config --libs x11)
+endif
 TARGET = jac
 all: $(TARGET)
 $(TARGET): main.o diagnostics.o protocol.o application.o configuration.o
