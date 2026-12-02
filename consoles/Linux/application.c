@@ -20,7 +20,7 @@
 
 struct JacApplication {
     JacDiagnostics *diagnostics;
-    GtkWidget *page, *content, *row;
+    GtkWidget *page, *content, *row, *radio_group;
     GHashTable *controls;
     gboolean receiving;
     char *pending_reply;
@@ -31,9 +31,12 @@ static void new_row(JacApplication *a)
     gtk_box_append(GTK_BOX(a->content), a->row);
 }
 static void cancel_all_seek(JacApplication *a);
+static void cancel_all_color(JacApplication *a);
 static void blank(JacApplication *a)
 {
+    a->radio_group = NULL;
     cancel_all_seek(a);
+    cancel_all_color(a);
     g_hash_table_remove_all(a->controls);
     GtkWidget *child;
     while ((child = gtk_widget_get_first_child(a->content)))
@@ -53,7 +56,7 @@ JacApplication *jac_application_new(JacDiagnostics *d)
     return a;
 }
 GtkWidget *jac_application_page(JacApplication *a) { return a->page; }
-void jac_application_free(JacApplication *a) { cancel_all_seek(a); g_hash_table_destroy(a->controls); g_free(a->pending_reply); g_free(a); }
+void jac_application_free(JacApplication *a) { cancel_all_seek(a); cancel_all_color(a); g_hash_table_destroy(a->controls); g_free(a->pending_reply); g_free(a); }
 static const char *value(const cJSON *o, const char *key, const char *fallback)
 {
     const char *s = jac_field(o, key);
@@ -251,8 +254,8 @@ static const char *interactive(JacApplication *a, const cJSON *o,
         return NULL;
     }
     if (!widget) return "UNKNOWNID: control not found";
-    if ((sw && !GTK_IS_SWITCH(widget)) || (check && !GTK_IS_CHECK_BUTTON(widget)) ||
-        (!sw && !check && !GTK_IS_BUTTON(widget)))
+    if ((sw && !GTK_IS_SWITCH(widget)) || (check && (!GTK_IS_CHECK_BUTTON(widget) || g_object_get_data(G_OBJECT(widget), "jac-radio-group"))) ||
+        (!sw && !check && (!GTK_IS_BUTTON(widget) || g_object_get_data(G_OBJECT(widget), "jac-color"))))
         return "INVALIDCONTROL: incompatible control type";
     if (setting) {
         if (!sw && !check) {
@@ -635,6 +638,436 @@ static const char *seek_command(JacApplication *a, const cJSON *o, const char *c
     return NULL;
 }
 
+/* Color controls use GTK's chooser dialog and console-side RGB rendering. */
+typedef struct {
+    JacApplication *a;
+    GtkWidget *widget, *swatch, *dialog;
+    gboolean picker, circle, live;
+    guint rate, timer;
+    guint32 color, original, sent, preview;
+    gint64 last_time;
+} ColorState;
+
+static gboolean parse_color(const char *text, guint32 *rgb)
+{
+    if (!text || strlen(text) != 6 || strspn(text, "0123456789ABCDEFabcdef") != 6)
+        return FALSE;
+    *rgb = (guint32)g_ascii_strtoull(text, NULL, 16);
+    return TRUE;
+}
+static void color_text(guint32 rgb, char text[7])
+{
+    g_snprintf(text, 7, "%06X", (unsigned int)rgb);
+}
+static GdkRGBA color_rgba(guint32 rgb)
+{
+    GdkRGBA rgba = {((rgb >> 16) & 255) / 255.0f,
+                    ((rgb >> 8) & 255) / 255.0f,
+                    (rgb & 255) / 255.0f, 1.0f};
+    return rgba;
+}
+static guint32 color_from_chooser(GtkWidget *dialog)
+{
+    GdkRGBA rgba;
+    gtk_color_chooser_get_rgba(GTK_COLOR_CHOOSER(dialog), &rgba);
+    return ((guint32)(CLAMP(rgba.red, 0.0f, 1.0f) * 255 + .5f) << 16) |
+           ((guint32)(CLAMP(rgba.green, 0.0f, 1.0f) * 255 + .5f) << 8) |
+           (guint32)(CLAMP(rgba.blue, 0.0f, 1.0f) * 255 + .5f);
+}
+static void color_draw(GtkDrawingArea *area, cairo_t *cr, int width, int h, gpointer data)
+{
+    (void)area;
+    ColorState *s = data;
+    GdkRGBA rgba = color_rgba(s->color);
+    double d = MIN(width, h) - 2.0;
+    if (d <= 0) return;
+    if (s->circle) cairo_arc(cr, width / 2.0, h / 2.0, d / 2.0, 0, 2 * G_PI);
+    else cairo_rectangle(cr, (width - d) / 2, (h - d) / 2, d, d);
+    cairo_set_source_rgb(cr, rgba.red, rgba.green, rgba.blue);
+    cairo_fill_preserve(cr);
+    cairo_set_source_rgba(cr, .5, .5, .5, .8);
+    cairo_set_line_width(cr, 1.0);
+    cairo_stroke(cr);
+}
+static void color_cancel_timer(ColorState *s)
+{
+    if (s->timer) { g_source_remove(s->timer); s->timer = 0; }
+}
+static void color_emit(ColorState *s, guint32 rgb)
+{
+    if (rgb == s->sent) return;
+    char text[7]; color_text(rgb, text);
+    s->sent = rgb;
+    s->last_time = g_get_monotonic_time();
+    send_action(s->a, g_object_get_data(G_OBJECT(s->widget), "jac-id"), "COLOR", text);
+}
+static void color_update(ColorState *s, guint32 rgb)
+{
+    s->color = rgb;
+    gtk_widget_queue_draw(s->swatch);
+}
+static gboolean color_timeout(gpointer data)
+{
+    ColorState *s = data;
+    s->timer = 0;
+    if (s->dialog && s->live) color_emit(s, s->preview);
+    return G_SOURCE_REMOVE;
+}
+static void color_changed(GObject *dialog, GParamSpec *pspec, gpointer data)
+{
+    (void)pspec;
+    ColorState *s = data;
+    s->preview = color_from_chooser(GTK_WIDGET(dialog));
+    if (!s->live) return;
+    color_update(s, s->preview);
+    gint64 remaining = (1000000 + s->rate - 1) / s->rate - (g_get_monotonic_time() - s->last_time);
+    if (remaining <= 0) { color_cancel_timer(s); color_emit(s, s->preview); }
+    else if (!s->timer) s->timer = g_timeout_add((guint)((remaining + 999) / 1000), color_timeout, s);
+}
+/* Disconnect before destroying the dialog; no callbacks survive BLANK/SET. */
+static void color_close(ColorState *s)
+{
+    color_cancel_timer(s);
+    if (s->dialog) {
+        GtkWidget *dialog = s->dialog;
+        s->dialog = NULL;
+        g_signal_handlers_disconnect_by_data(dialog, s);
+        gtk_window_destroy(GTK_WINDOW(dialog));
+        g_object_unref(dialog);
+    }
+}
+static void color_finish(ColorState *s, gboolean accept)
+{
+    guint32 rgb = accept ? color_from_chooser(s->dialog) : s->original;
+    color_close(s);
+    color_update(s, rgb);
+    color_emit(s, rgb); /* cancel restores the last transmitted preview, if needed */
+}
+static void color_response(GtkDialog *dialog, int response, gpointer data)
+{
+    (void)dialog;
+    color_finish(data, response == GTK_RESPONSE_OK || response == GTK_RESPONSE_ACCEPT);
+}
+static gboolean color_close_request(GtkWindow *dialog, gpointer data)
+{
+    (void)dialog;
+    color_finish(data, FALSE);
+    return TRUE;
+}
+static void color_clicked(GtkButton *button, gpointer data)
+{
+    ColorState *s = data;
+    if (s->dialog) { gtk_window_present(GTK_WINDOW(s->dialog)); return; }
+    GtkRoot *root = gtk_widget_get_root(GTK_WIDGET(button));
+    if (!GTK_IS_WINDOW(root)) return;
+    s->original = s->preview = s->sent = s->color;
+    s->last_time = 0;
+    s->dialog = gtk_color_chooser_dialog_new("Select color", GTK_WINDOW(root));
+    g_object_ref_sink(s->dialog);
+    gtk_window_set_modal(GTK_WINDOW(s->dialog), TRUE);
+    gtk_color_chooser_set_use_alpha(GTK_COLOR_CHOOSER(s->dialog), FALSE);
+    GdkRGBA rgba = color_rgba(s->color);
+    gtk_color_chooser_set_rgba(GTK_COLOR_CHOOSER(s->dialog), &rgba);
+    g_signal_connect(s->dialog, "notify::rgba", G_CALLBACK(color_changed), s);
+    g_signal_connect(s->dialog, "response", G_CALLBACK(color_response), s);
+    g_signal_connect(s->dialog, "close-request", G_CALLBACK(color_close_request), s);
+    gtk_window_present(GTK_WINDOW(s->dialog));
+}
+static void color_free(gpointer data)
+{
+    ColorState *s = data;
+    color_close(s);
+    g_free(s);
+}
+static void cancel_all_color(JacApplication *a)
+{
+    GHashTableIter iter; gpointer widget;
+    g_hash_table_iter_init(&iter, a->controls);
+    while (g_hash_table_iter_next(&iter, NULL, &widget)) {
+        ColorState *s = g_object_get_data(G_OBJECT(widget), "jac-color");
+        if (s) color_close(s);
+    }
+}
+static const char *color_command(JacApplication *a, const cJSON *o, const char *cmd)
+{
+    gboolean add = g_str_has_prefix(cmd, "ADD"), set = g_str_has_prefix(cmd, "SET");
+    gboolean picker = !g_str_has_suffix(cmd, "DISPLAY");
+    const char *pick_keys[] = {"ID", "COLOR", "LIVE", "RATE", "SIZE", "GRAVITY", "WEIGHT", NULL};
+    const char *display_keys[] = {"ID", "COLOR", "SHAPE", "SIZE", "GRAVITY", "WEIGHT", NULL};
+    const char *set_keys[] = {"ID", "COLOR", NULL};
+    const char *get_keys[] = {"ID", NULL};
+    if (!allowed(o, add ? (picker ? pick_keys : display_keys) : set ? set_keys : get_keys))
+        return "INVALIDPARAM: unexpected field";
+    const char *id = jac_field(o, "ID");
+    if (!id && (!add || picker)) return "MISSINGPARAM: ID required";
+    if (id && !valid_id(id)) return "INVALIDPARAM: invalid ID";
+    GtkWidget *w = id ? g_hash_table_lookup(a->controls, id) : NULL;
+    guint32 rgb;
+    if (!add) {
+        if (!w) return "UNKNOWNID: control not found";
+        ColorState *s = g_object_get_data(G_OBJECT(w), "jac-color");
+        if (!s || s->picker != picker) return "INVALIDCONTROL: incompatible control type";
+        if (!set) {
+            char text[7]; color_text(s->color, text); send_action(a, id, "COLOR", text); return NULL;
+        }
+        if (!jac_field(o, "COLOR")) return "MISSINGPARAM: COLOR required";
+        if (!parse_color(jac_field(o, "COLOR"), &rgb)) return "INVALIDPARAM: COLOR must be six hexadecimal digits";
+        /* SET supersedes any open selection without emitting ACTION. */
+        color_close(s); color_update(s, rgb); s->sent = rgb;
+        return NULL;
+    }
+    if (w) return "DUPLICATEID: ID already exists";
+    if (!parse_color(value(o, "COLOR", "000000"), &rgb)) return "INVALIDPARAM: COLOR must be six hexadecimal digits";
+    const char *shape = value(o, "SHAPE", "CIRCLE");
+    if (strcmp(shape, "CIRCLE") && strcmp(shape, "BOX")) return "INVALIDPARAM: invalid SHAPE";
+    const char *live = value(o, "LIVE", "OFF");
+    if (!valid_state(live)) return "INVALIDPARAM: invalid LIVE";
+    int rate;
+    if (!seek_integer(value(o, "RATE", "10"), &rate) || rate < 1 || rate > 1000)
+        return "INVALIDPARAM: RATE outside 1..1000";
+    const char *size = value(o, "SIZE", "MEDIUM");
+    int percent = size_percent(size);
+    if (!percent) return "INVALIDPARAM: invalid SIZE";
+    int d = height(a, size);
+    const char *gravity = value(o, "GRAVITY", "LEFT");
+    GtkAlign align;
+    if (!strcmp(gravity, "LEFT")) align = GTK_ALIGN_START;
+    else if (!strcmp(gravity, "CENTER")) align = GTK_ALIGN_CENTER;
+    else if (!strcmp(gravity, "RIGHT")) align = GTK_ALIGN_END;
+    else return "INVALIDPARAM: invalid GRAVITY";
+    double weight = 0;
+    const char *ws = jac_field(o, "WEIGHT");
+    if (ws) {
+        char *end; errno = 0; weight = g_ascii_strtod(ws, &end);
+        if (errno || end == ws || *end || !isfinite(weight) || weight < 0 || weight > 1)
+            return "INVALIDPARAM: invalid WEIGHT";
+    }
+    ColorState *s = g_new0(ColorState, 1);
+    s->a = a; s->picker = picker; s->circle = !picker && !strcmp(shape, "CIRCLE");
+    s->live = !strcmp(live, "ON"); s->rate = rate; s->color = s->sent = rgb;
+    s->swatch = gtk_drawing_area_new();
+    gtk_drawing_area_set_content_width(GTK_DRAWING_AREA(s->swatch), picker ? d * 2 : d);
+    gtk_drawing_area_set_content_height(GTK_DRAWING_AREA(s->swatch), d);
+    gtk_drawing_area_set_draw_func(GTK_DRAWING_AREA(s->swatch), color_draw, s, NULL);
+    w = picker ? gtk_button_new() : s->swatch;
+    s->widget = w;
+    if (picker) {
+        gtk_button_set_child(GTK_BUTTON(w), s->swatch);
+        gtk_widget_set_tooltip_text(w, "Select color");
+        g_signal_connect(w, "clicked", G_CALLBACK(color_clicked), s);
+    }
+    g_object_set_data_full(G_OBJECT(w), "jac-color", s, color_free);
+    if (id) g_object_set_data_full(G_OBJECT(w), "jac-id", g_strdup(id), g_free);
+    GtkWidget *outer = gtk_box_new(GTK_ORIENTATION_HORIZONTAL, 0);
+    GtkWidget *inner = gtk_box_new(GTK_ORIENTATION_HORIZONTAL, 0);
+    gtk_widget_set_hexpand(outer, weight > 0);
+    gtk_widget_set_hexpand(inner, TRUE);
+    gtk_widget_set_halign(inner, align);
+    gtk_widget_set_valign(w, GTK_ALIGN_CENTER);
+    gtk_box_append(GTK_BOX(inner), w);
+    gtk_box_append(GTK_BOX(outer), inner);
+    gtk_box_append(GTK_BOX(a->row), outer);
+    if (id) g_hash_table_insert(a->controls, g_strdup(id), g_object_ref(w));
+    return NULL;
+}
+
+/* Radio groups own their members through the GTK widget tree. */
+static void radio_changed(GtkCheckButton *button, gpointer data)
+{
+    JacApplication *a = data;
+    if (a->receiving || !gtk_check_button_get_active(button)) return;
+    GtkWidget *group = g_object_get_data(G_OBJECT(button), "jac-radio-group");
+    send_action(a, g_object_get_data(G_OBJECT(group), "jac-radio-id"),
+                "SELECTED", g_object_get_data(G_OBJECT(button), "jac-id"));
+}
+static const char *radio_command(JacApplication *a, const cJSON *o, const char *cmd)
+{
+    const char *group_keys[] = {"ID", "ORIENTATION", NULL};
+    const char *button_keys[] = {"ID", "TEXT", "STATE", "SIZE", NULL};
+    const char *set_keys[] = {"ID", "SELECTED", NULL};
+    const char *get_keys[] = {"ID", NULL};
+    gboolean group = !strcmp(cmd, "RADIOGROUP");
+    gboolean add = !strcmp(cmd, "ADDRADIOBUTTON");
+    gboolean set = !strcmp(cmd, "SETRADIOGROUP");
+    if (!allowed(o, group ? group_keys : add ? button_keys : set ? set_keys : get_keys))
+        return "INVALIDPARAM: unexpected field";
+    const char *id = jac_field(o, "ID");
+    if (!id) return "MISSINGPARAM: ID required";
+    if (!valid_id(id)) return "INVALIDPARAM: invalid ID";
+    GtkWidget *w = g_hash_table_lookup(a->controls, id);
+    if (group || add) {
+        if (w) return "DUPLICATEID: ID already exists";
+        if (group) {
+            const char *orientation = value(o, "ORIENTATION", "HORIZONTAL");
+            if (strcmp(orientation, "HORIZONTAL") && strcmp(orientation, "VERTICAL"))
+                return "INVALIDPARAM: invalid ORIENTATION";
+            w = gtk_box_new(!strcmp(orientation, "VERTICAL") ? GTK_ORIENTATION_VERTICAL : GTK_ORIENTATION_HORIZONTAL, 6);
+            g_object_set_data_full(G_OBJECT(w), "jac-radio-id", g_strdup(id), g_free);
+            gtk_box_append(GTK_BOX(a->row), w);
+            a->radio_group = w;
+        } else {
+            if (!a->radio_group) return "INVALIDCONTROL: no open radio group";
+            const char *state = value(o, "STATE", "OFF");
+            int percent = size_percent(value(o, "SIZE", "MEDIUM"));
+            if (!valid_state(state)) return "INVALIDPARAM: invalid STATE";
+            if (!percent) return "INVALIDPARAM: invalid SIZE";
+            w = gtk_check_button_new();
+            GtkWidget *label = gtk_label_new(value(o, "TEXT", ""));
+            label_size(label, percent);
+            gtk_check_button_set_child(GTK_CHECK_BUTTON(w), label);
+            GtkWidget *first = gtk_widget_get_first_child(a->radio_group);
+            if (first) gtk_check_button_set_group(GTK_CHECK_BUTTON(w), GTK_CHECK_BUTTON(first));
+            g_object_set_data(G_OBJECT(w), "jac-radio-group", a->radio_group);
+            g_object_set_data_full(G_OBJECT(w), "jac-id", g_strdup(id), g_free);
+            gtk_box_append(GTK_BOX(a->radio_group), w);
+            if (!strcmp(state, "ON")) gtk_check_button_set_active(GTK_CHECK_BUTTON(w), TRUE);
+            g_signal_connect(w, "toggled", G_CALLBACK(radio_changed), a);
+        }
+        g_hash_table_insert(a->controls, g_strdup(id), g_object_ref(w));
+        return NULL;
+    }
+    if (!w) return "UNKNOWNID: radio group not found";
+    if (!g_object_get_data(G_OBJECT(w), "jac-radio-id")) return "INVALIDCONTROL: incompatible control type";
+    if (set) {
+        const char *selected = jac_field(o, "SELECTED");
+        if (!selected) return "MISSINGPARAM: SELECTED required";
+        if (!*selected) {
+            for (GtkWidget *b = gtk_widget_get_first_child(w); b; b = gtk_widget_get_next_sibling(b))
+                gtk_check_button_set_active(GTK_CHECK_BUTTON(b), FALSE);
+        } else {
+            if (!valid_id(selected)) return "INVALIDPARAM: invalid SELECTED";
+            GtkWidget *b = g_hash_table_lookup(a->controls, selected);
+            if (!b) return "UNKNOWNID: radio button not found";
+            if (g_object_get_data(G_OBJECT(b), "jac-radio-group") != w)
+                return "INVALIDCONTROL: button is not a member of this group";
+            gtk_check_button_set_active(GTK_CHECK_BUTTON(b), TRUE);
+        }
+    } else {
+        const char *selected = "";
+        for (GtkWidget *b = gtk_widget_get_first_child(w); b; b = gtk_widget_get_next_sibling(b))
+            if (gtk_check_button_get_active(GTK_CHECK_BUTTON(b))) {
+                selected = g_object_get_data(G_OBJECT(b), "jac-id"); break;
+            }
+        send_action(a, id, "SELECTED", selected);
+    }
+    return NULL;
+}
+
+/* Selection lists use a console-owned string model and zero-based indexes. */
+static void list_changed(GObject *object, GParamSpec *pspec, gpointer data)
+{
+    (void)pspec;
+    JacApplication *a = data;
+    if (a->receiving) return;
+    guint index = gtk_drop_down_get_selected(GTK_DROP_DOWN(object));
+    char text[32];
+    if (index == GTK_INVALID_LIST_POSITION) strcpy(text, "-1");
+    else g_snprintf(text, sizeof text, "%u", index);
+    send_action(a, g_object_get_data(object, "jac-id"), "INDEX", text);
+}
+static void list_bind_label(GtkSignalListItemFactory *factory, GtkListItem *item, gpointer data)
+{
+    (void)factory;
+    GtkWidget *label = gtk_label_new(NULL);
+    label_size(label, GPOINTER_TO_INT(data));
+    gtk_label_set_xalign(GTK_LABEL(label), 0);
+    gtk_list_item_set_child(item, label);
+}
+static void list_bind_text(GtkSignalListItemFactory *factory, GtkListItem *item, gpointer data)
+{
+    (void)factory; (void)data;
+    GtkStringObject *object = GTK_STRING_OBJECT(gtk_list_item_get_item(item));
+    gtk_label_set_text(GTK_LABEL(gtk_list_item_get_child(item)), gtk_string_object_get_string(object));
+}
+static const char *list_command(JacApplication *a, const cJSON *o, const char *cmd)
+{
+    const char *create_keys[] = {"ID", "GRAVITY", "WEIGHT", "SIZE", NULL};
+    const char *item_keys[] = {"ID", "TEXT", NULL};
+    const char *set_keys[] = {"ID", "INDEX", NULL};
+    const char *get_keys[] = {"ID", NULL};
+    gboolean create = !strcmp(cmd, "ADDLIST");
+    gboolean append = !strcmp(cmd, "ADDLISTITEM");
+    gboolean set = !strcmp(cmd, "SETLIST");
+    if (!allowed(o, create ? create_keys : append ? item_keys : set ? set_keys : get_keys))
+        return "INVALIDPARAM: unexpected field";
+    const char *id = jac_field(o, "ID");
+    if (!id) return "MISSINGPARAM: ID required";
+    if (!valid_id(id)) return "INVALIDPARAM: invalid ID";
+    GtkWidget *w = g_hash_table_lookup(a->controls, id);
+    if (create) {
+        if (w) return "DUPLICATEID: ID already exists";
+        int percent = size_percent(value(o, "SIZE", "MEDIUM"));
+        if (!percent) return "INVALIDPARAM: invalid SIZE";
+        const char *gravity = value(o, "GRAVITY", "LEFT");
+        GtkAlign align;
+        if (!strcmp(gravity, "LEFT")) align = GTK_ALIGN_START;
+        else if (!strcmp(gravity, "CENTER")) align = GTK_ALIGN_CENTER;
+        else if (!strcmp(gravity, "RIGHT")) align = GTK_ALIGN_END;
+        else return "INVALIDPARAM: invalid GRAVITY";
+        double weight = 0;
+        const char *ws = jac_field(o, "WEIGHT");
+        if (ws) {
+            char *end; errno = 0; weight = g_ascii_strtod(ws, &end);
+            if (errno || end == ws || *end || !isfinite(weight) || weight < 0 || weight > 1)
+                return "INVALIDPARAM: invalid WEIGHT";
+        }
+        GtkStringList *model = gtk_string_list_new(NULL);
+        /* gtk_drop_down_new takes ownership of the model reference. */
+        w = gtk_drop_down_new(G_LIST_MODEL(model), NULL);
+        GtkListItemFactory *factory = gtk_signal_list_item_factory_new();
+        g_signal_connect(factory, "setup", G_CALLBACK(list_bind_label), GINT_TO_POINTER(percent));
+        g_signal_connect(factory, "bind", G_CALLBACK(list_bind_text), NULL);
+        gtk_drop_down_set_factory(GTK_DROP_DOWN(w), factory);
+        gtk_drop_down_set_list_factory(GTK_DROP_DOWN(w), factory);
+        g_object_unref(factory);
+        GtkWidget *outer = gtk_box_new(GTK_ORIENTATION_HORIZONTAL, 0);
+        GtkWidget *inner = gtk_box_new(GTK_ORIENTATION_HORIZONTAL, 0);
+        gtk_widget_set_hexpand(outer, weight > 0);
+        gtk_widget_set_hexpand(inner, TRUE);
+        gtk_widget_set_halign(inner, align);
+        gtk_widget_set_valign(w, GTK_ALIGN_CENTER);
+        gtk_box_append(GTK_BOX(inner), w);
+        gtk_box_append(GTK_BOX(outer), inner);
+        gtk_box_append(GTK_BOX(a->row), outer);
+        g_object_set_data_full(G_OBJECT(w), "jac-id", g_strdup(id), g_free);
+        g_hash_table_insert(a->controls, g_strdup(id), g_object_ref(w));
+        g_signal_connect(w, "notify::selected", G_CALLBACK(list_changed), a);
+        return NULL;
+    }
+    if (!w) return "UNKNOWNID: list not found";
+    if (!GTK_IS_DROP_DOWN(w)) return "INVALIDCONTROL: incompatible control type";
+    GtkDropDown *drop = GTK_DROP_DOWN(w);
+    GtkStringList *model = GTK_STRING_LIST(gtk_drop_down_get_model(drop));
+    guint count = g_list_model_get_n_items(G_LIST_MODEL(model));
+    if (append) {
+        const char *text = jac_field(o, "TEXT");
+        if (!text) return "MISSINGPARAM: TEXT required";
+        gtk_string_list_append(model, text);
+        if (!count) gtk_drop_down_set_selected(drop, 0);
+    } else if (set) {
+        const char *text = jac_field(o, "INDEX");
+        if (!text) return "MISSINGPARAM: INDEX required";
+        if (!*text || strspn(text, "0123456789") != strlen(text))
+            return "INVALIDPARAM: invalid INDEX";
+        errno = 0;
+        guint64 index = g_ascii_strtoull(text, NULL, 10);
+        if (errno || index >= count) return "INVALIDPARAM: INDEX out of range";
+        gtk_drop_down_set_selected(drop, (guint)index);
+    } else {
+        guint index = gtk_drop_down_get_selected(drop);
+        if (!strcmp(cmd, "GETLISTTEXT")) {
+            const char *text = index == GTK_INVALID_LIST_POSITION ? "" : gtk_string_list_get_string(model, index);
+            send_action(a, id, "TEXT", text ? text : "");
+        } else {
+            char text[32];
+            if (index == GTK_INVALID_LIST_POSITION) strcpy(text, "-1");
+            else g_snprintf(text, sizeof text, "%u", index);
+            send_action(a, id, "INDEX", text);
+        }
+    }
+    return NULL;
+}
+
 static const char *dispatch(JacApplication *a, const cJSON *o)
 {
     const char *cmd = jac_field(o, "REQ");
@@ -701,6 +1134,12 @@ static const char *dispatch(JacApplication *a, const cJSON *o)
         gtk_label_set_text(GTK_LABEL(label), text);
     } else if (!strcmp(cmd, "ADDEDIT") || !strcmp(cmd, "SETEDIT") || !strcmp(cmd, "GETEDIT")) return edit_command(a, o, cmd);
     else if (!strcmp(cmd, "ADDSEEK") || !strcmp(cmd, "SETSEEK") || !strcmp(cmd, "GETSEEK")) return seek_command(a, o, cmd);
+    else if (!strcmp(cmd, "ADDCOLOR") || !strcmp(cmd, "SETCOLOR") || !strcmp(cmd, "GETCOLOR") ||
+             !strcmp(cmd, "ADDCOLORDISPLAY") || !strcmp(cmd, "SETCOLORDISPLAY")) return color_command(a, o, cmd);
+    else if (!strcmp(cmd, "RADIOGROUP") || !strcmp(cmd, "ADDRADIOBUTTON") ||
+             !strcmp(cmd, "GETRADIOGROUP") || !strcmp(cmd, "SETRADIOGROUP")) return radio_command(a, o, cmd);
+    else if (!strcmp(cmd, "ADDLIST") || !strcmp(cmd, "ADDLISTITEM") ||
+             !strcmp(cmd, "SETLIST") || !strcmp(cmd, "GETLIST") || !strcmp(cmd, "GETLISTTEXT")) return list_command(a, o, cmd);
     else if (is_interactive(cmd)) return interactive(a, o, cmd);
     else return "UNKNOWNREQ: command not implemented or unrecognized";
     return NULL;
@@ -728,6 +1167,9 @@ void jac_application_receive(JacApplication *a, const char *line)
     error = dispatch(a, o);
     a->receiving = FALSE;
     if (!error) {
+        const char *completed = jac_field(o, "REQ");
+        if ((g_str_has_prefix(completed, "ADD") && strcmp(completed, "ADDRADIOBUTTON")) ||
+            !strcmp(completed, "NEWLINE")) a->radio_group = NULL;
         char *safe = diagnostic_json(a, o);
         if (safe) {
             jac_diagnostics_log_safe(a->diagnostics, JAC_RX, safe);

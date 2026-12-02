@@ -1,7 +1,7 @@
 # JAC Protocol
 
 **JSON Automation Console (JAC 1.0)**  
-Working draft 0.8 — November 30, 2026  
+Working draft 0.11 — December 1, 2026  
 Original JAC design: Paul Duke, 2012–2013
 
 ## 1. Purpose and design requirements
@@ -231,7 +231,7 @@ The console coalesces intermediate changes to honor RATE and always transmits th
 {"REP":"ACTION","ID":"8","LEVEL":"600"}
 ```
 
-### 5.5.1 Color picker (approved; implementation pending)
+### 5.5.1 Color picker (implemented in Linux; runtime testing pending)
 
 | Request | Required fields | Optional fields |
 |---|---|---|
@@ -239,7 +239,7 @@ The console coalesces intermediate changes to honor RATE and always transmits th
 | `SETCOLOR` | `ID`, `COLOR` | None |
 | `GETCOLOR` | `ID` | None |
 
-COLOR is six hexadecimal RGB digits (canonical uppercase, no prefix); default `000000`. Use the platform's native color selection interface where practical. LIVE defaults to OFF; RATE defaults to 10 updates per second. With LIVE OFF, acceptance reports changed color once; cancel produces no event. With LIVE ON, report changed colors while adjusting, coalesce intermediate values and send the final changed value. If canceled, restore the original color and report that restoration if a different color was sent. GET reports the current value. SET changes color without an unsolicited ACTION. Transparency is deferred.
+COLOR is six hexadecimal RGB digits (canonical uppercase, no prefix); default `000000`. Use the platform's native color selection interface where practical. LIVE defaults to OFF; RATE defaults to 10 updates per second. With LIVE OFF, acceptance reports changed color once; cancel produces no event. With LIVE ON, report changed colors while adjusting, coalesce intermediate values and send the final changed value. If canceled, restore the original color and report that restoration if a different color was sent. GET reports the current value. SET changes color without an unsolicited ACTION. Transparency is deferred. Lowercase hexadecimal input is accepted and replies are uppercase. RATE accepts 1–1000 updates per second, as for sliders. While a live dialog is open, GET returns the preview color; with LIVE OFF it returns the committed color. SET closes an active dialog and supersedes its selection without ACTION; BLANK cancels pending preview updates and closes the dialog.
 
 ```json
 {"REQ":"ADDCOLOR","ID":"15","COLOR":"FF0000","LIVE":"ON","RATE":"20"}
@@ -249,7 +249,7 @@ COLOR is six hexadecimal RGB digits (canonical uppercase, no prefix); default `0
 {"REP":"ACTION","ID":"15","COLOR":"00FF00"}
 ```
 
-### 5.5.2 Color display (approved; implementation pending)
+### 5.5.2 Color display (implemented in Linux; runtime testing pending)
 
 | Request | Required fields | Optional fields |
 |---|---|---|
@@ -287,7 +287,7 @@ A radio group provides mutually exclusive selection. The application addresses t
 {"REP":"ACTION","ID":"10","SELECTED":"11"}
 ```
 
-Proposed implementation details to confirm: the group closes on the next non-radio construction command; an empty `SELECTED` represents no selection; if multiple initial buttons specify ON, the last one wins. These details have not yet been explicitly agreed.
+Initial Linux implementation (subject to testing and review): the group closes on the next successful non-radio construction command or NEWLINE; BLANK removes all groups. An empty `SELECTED` represents no selection and SETRADIOGROUP with an empty selection clears it. If multiple initial buttons specify ON, the last one wins.
 
 ### 5.7 Selection lists
 
@@ -313,7 +313,7 @@ Lists replace the Android-specific spinner commands. Items receive sequential ze
 {"REP":"ACTION","ID":"20","TEXT":"Every hour"}
 ```
 
-The representation of no selection in an empty list is still to be confirmed (proposed: `INDEX` of `-1`, empty `TEXT`).
+The Linux implementation returns `INDEX` of `-1` and empty `TEXT` for an empty list. `SETLIST` requires an existing zero-based item index; negative or out-of-range indexes are rejected without changing the selection. Appending items preserves the current selection except when the first item is added. Duplicate item text is permitted because indexes identify items. These empty-list and invalid-index rules are provisional pending testing.
 
 ## 6. Events, responses and ordering
 
@@ -449,7 +449,7 @@ The design review establishes the initial protocol, but implementation and testi
 - Character encoding (proposed UTF-8), receive/message limits, behavior for overlong frames and embedded buffer sizing; consider escaped text and long time zone names.
 - Numeric ranges, invalid input policies, unknown or duplicate JSON fields, and optional-field validation.
 - Exact relative-width allocation and console layout behavior across displays.
-- Radio group termination and empty selections; empty list responses and time zone population behavior, as noted above.
+- Radio group termination and empty selections; empty list responses, invalid indexes and time zone population behavior, as noted above.
 - Console scheduling under load, slider/color rate limiting and handling disconnected or slow transports.
 - Manual development test entry is editable with predefined requests and bounded session history; sensitive edit values are not retained in history.
 - Verify edit-field masking and LOG defaults/overrides for every input type, initial values, SETEDIT, user ACTION and GETEDIT replies; verify that routine communications entries in displayed and saved logs contain no protected values and wire messages remain unchanged; verify that rejected requests appear in full in error entries. Test malformed messages, BLANK/ID reuse, and communications logging disabled. Verify RX/TX suppression while errors and connection events continue to be recorded; verify Ignore errors suppresses error entries but not counting.
@@ -477,3 +477,9 @@ These provide implementation reference, not a normative JAC 1.0 specification. G
 | 0.7 | 2026-11-30 | Offending JSON in safe error diagnostics; Ignore errors; LENGTH clarification; slider RATE; approved color picker/display and live behavior; future image support |
 
 | 0.8 | 2026-11-30 | Complete unredacted offending requests in error entries; routine communications redaction unchanged |
+
+| 0.9 | 2026-12-01 | Implement Linux color picker and displays; clarify active-dialog behavior and RGB normalization |
+
+| 0.10 | 2026-12-01 | Implement group-based radio controls and document provisional selection and group closure behavior |
+
+| 0.11 | 2026-12-01 | Implement selection lists; document provisional empty-list and index validation behavior |
