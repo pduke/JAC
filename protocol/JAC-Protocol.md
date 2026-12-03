@@ -1,18 +1,20 @@
 # JAC Protocol
 
 **JSON Automation Console (JAC 1.0)**  
-Working draft 0.14 — December 2, 2026  
+Working draft 0.15 — December 2, 2026  
 Original JAC design: Paul Duke, 2012–2013
 
 ## 1. Purpose and design requirements
 
-JAC is a general-purpose graphical user interface for embedded applications. The embedded application defines and manages its interface by sending JSON messages to JAC. JAC renders the interface and returns user actions and requested information. All application-specific logic remains in the embedded application.
+JAC is a lightweight, general-purpose graphical interface system for local or remote client applications. A client defines and manages its interface at runtime by sending JSON messages to the console. The console renders native controls and returns user actions and requested information. Application-specific logic remains with the client.
+
+Clients may run on microcontrollers, single-board computers or general-purpose computers, with or without an existing graphical interface. JAC may serve as the primary interface or as a supplementary engineering, maintenance, instrumentation or field-data collection panel. JAC is not a web application framework or a replacement for a full web server. No application-specific GUI software is required on the console.
 
 - Develop JAC 1.0 as the first official open-source release. Backward compatibility with the original 2012–2013 JAC prototype is not required. The original source remains in `legacy/JAC-0.1/` for reference.
 - Target memory-constrained devices, particularly the ATmega328P (32 KB flash, 2 KB SRAM). Leave resources available for the application itself.
 - Keep layout, control state, list management, diagnostics and other console responsibilities on the console.
 - Favor flash-resident constants, incremental transmission, small receive buffers and optional library functionality. Avoid unnecessary dynamic allocation on small devices. Measure actual memory consumption during development.
-- Develop the Linux console and Arduino library first. Adapt the original AVR blink demonstration to the JAC 1.0 protocol and develop multiple Uno demonstrations.
+- Develop official native AVR C, Arduino C/C++ and Linux C client libraries, sharing a portable C core where practical. The Linux client library must not depend on GTK or a graphical desktop. Libraries are optional conveniences; any application implementing the protocol can be a client. Adapt the original AVR blink demonstration and develop multiple Uno demonstrations.
 - Support transport-independent messaging over USB serial, Bluetooth and TCP/IP.
 
 ## 2. Message format and framing
@@ -21,8 +23,8 @@ Each message is a flat JSON object followed by a single LF (`0x0A`). No nested o
 
 | Identifier | Direction |
 |---|---|
-| `REQ` | Embedded application → JAC |
-| `REP` | JAC → embedded application |
+| `REQ` | Client → JAC |
+| `REP` | JAC → client |
 
 Every object contains exactly one of these direction identifiers. The names identify direction, not whether the message is solicited. Object field order is immaterial. Examples below omit the terminating LF for readability.
 
@@ -34,11 +36,11 @@ Every object contains exactly one of these direction identifiers. The names iden
 
 Messages are processed in receive order. Communication is asynchronous and does not require routine acknowledgments or transaction numbers. The Linux console accepts LF and CRLF, ignores empty lines, and limits each incoming JSON message to 65,536 bytes (excluding the line ending). An overlong line or embedded NUL is rejected once and discarded through the next LF. Incomplete input and queued output are discarded on disconnection. Input must be valid UTF-8. The console must not assume unlimited receive capacity on the embedded device.
 
-No mandatory handshake or automatic startup request is issued by the console. A microcontroller may request DATETIME and wait for its reply to establish application-level readiness. BLANK remains an ordinary request without an acknowledgment. USB serial uses the user-configured driver settings (default 115200 8N1, no flow control). The console processes incoming requests as soon as the transport opens.
+No mandatory handshake or automatic startup request is issued by the console. A client may request DATETIME and wait for its reply to establish application-level readiness. BLANK remains an ordinary request without an acknowledgment. USB serial uses the user-configured driver settings (default 115200 8N1, no flow control). The console processes incoming requests as soon as the transport opens.
 
 ## 3. Screen construction and layout
 
-The embedded application initiates screen construction. It clears the application area with `BLANK` and sends controls in layout order. The application may rebuild its screen at any time.
+The client application initiates screen construction. It clears the application area with `BLANK` and sends controls in layout order. The application may rebuild its screen at any time.
 
 | Message | Parameters | Function |
 |---|---|---|
@@ -72,7 +74,7 @@ Use positive decimal integer strings for IDs, as in the original draft. Layout p
 - General explicit WIDTH and HEIGHT modifiers are deferred; existing spacer/divider HEIGHT and edit LENGTH remain supported.
 - No embedded screen model or layout calculation is required. These optional fields are interpreted entirely by the console.
 
-Implementation status: proportional allocation and VALIGN implemented in Linux; desktop and Raspberry Pi validation pending. Weighted buttons and lists fill their horizontal allocation when GRAVITY is omitted; an explicit GRAVITY retains alignment within the allocated slot. Fixed-shape controls may retain their intrinsic shape.
+Implementation status: proportional allocation and VALIGN implemented in Linux; desktop validation passed; Raspberry Pi regression validation pending. Weighted buttons and lists fill their horizontal allocation when GRAVITY is omitted; an explicit GRAVITY retains alignment within the allocated slot. Fixed-shape controls may retain their intrinsic shape.
 
 ### 3.2 HEIGHT
 
@@ -387,7 +389,7 @@ Linux replaces existing items, selects the first entry without an ACTION, and so
 
 ### 7.4 Console presentation and identification
 
-`SETMODE` requires MODE (`APPLICATION` or `DEVELOPMENT`), with optional TITLE. APPLICATION selects the application screen and hides development navigation and status controls. DEVELOPMENT restores the controls. If TITLE is omitted, retain the current title. The startup title is JAC 1.0 and the startup mode is DEVELOPMENT. A local Ctrl+Alt+J shortcut restores development mode without sending a message to the microcontroller. Normal window controls remain available, and diagnostics continue logging. SETMODE produces no reply.
+`SETMODE` requires MODE (`APPLICATION` or `DEVELOPMENT`), with optional TITLE. APPLICATION selects the application screen and hides development navigation and status controls. DEVELOPMENT restores the controls. If TITLE is omitted, retain the current title. The startup title is JAC 1.0 and the startup mode is DEVELOPMENT. A local Ctrl+Alt+J shortcut restores development mode without sending a message to the client. Normal window controls remain available, and diagnostics continue logging. SETMODE produces no reply.
 
 ```json
 {"REQ":"SETMODE","MODE":"APPLICATION","TITLE":"Greenhouse Controller"}
@@ -401,7 +403,7 @@ Linux replaces existing items, selects the first entry without an ACTION, and so
 {"REP":"GETCONSOLE","PLATFORM":"LINUX","VERSION":"1.0","WIDTH":"640","HEIGHT":"400"}
 ```
 
-Platform identifiers include LINUX, ANDROID, WINDOWS and MACOS. Embedded applications should tolerate additional platform identifiers in future.
+Platform identifiers include LINUX, ANDROID, WINDOWS and MACOS. Client applications should tolerate additional platform identifiers in future.
 
 ## 8. Diagnostics and error handling
 
@@ -417,7 +419,7 @@ Platform identifiers include LINUX, ANDROID, WINDOWS and MACOS. Embedded applica
 | `DUPLICATEID` | ID already exists |
 | `INVALIDCONTROL` | Command incompatible with control type |
 
-The console logs errors locally rather than sending unsolicited error messages back to the embedded application. Discard a malformed message and resume at the next LF; no restart or reset should be required. Invalid commands should not corrupt the application screen. A failed GET does not produce a successful ACTION response; applications that depend on GET must tolerate a missing response.
+The console logs errors locally rather than sending unsolicited error messages back to the client application. Discard a malformed message and resume at the next LF; no restart or reset should be required. Invalid commands should not corrupt the application screen. A failed GET does not produce a successful ACTION response; applications that depend on GET must tolerate a missing response.
 
 Example console log:
 
@@ -462,6 +464,14 @@ The console displays a running error count in a corner of its own interface, vis
 - `BLANK` does not reset the counter.
 - Counter is outside the application-defined screen and requires no embedded commands, storage or processing.
 
+### 8.4 Security and communications
+
+JAC does not provide built-in encryption, peer authentication, message integrity protection or access control. Its JSON messages are plaintext at the protocol layer. Password masking and routine diagnostic redaction are privacy features, not security mechanisms. Passwords and other sensitive values remain visible to anyone able to monitor unprotected traffic. Rejected requests can also appear unredacted in displayed or saved error logs (see Section 8.2).
+
+Direct USB serial connections can reduce exposure by requiring access to the equipment. Bluetooth can support proximity-based operation, but range is not a security boundary; use appropriate pairing and encryption where supported. TCP/IP connections should be restricted to trusted networks or protected using established mechanisms such as VPNs or SSH tunnels. Do not expose an unprotected JAC endpoint directly to the public Internet. USB serial is currently implemented in the Linux console; Bluetooth and TCP/IP are planned transports.
+
+Authentication, authorization, validation of operator commands and operational safety are the responsibility of the client application and deployment. JAC is not a security boundary or a safety-critical control system. The protocol intentionally leaves communications protection to the transport and deployment rather than imposing cryptographic overhead on resource-constrained clients.
+
 ## 9. Future considerations (not initial implementation)
 
 - Native JSON numeric and Boolean types; measure parser and library memory costs before adopting.
@@ -472,10 +482,11 @@ The console displays a running error count in a corner of its own interface, vis
 - Image upload in small chunks, console-side image caching and SHOWIMAGE for logos or graphics.
 - Color picker transparency.
 - Protocol version negotiation, if a practical need emerges.
+- Multiple saved connection profiles and general explicit control dimensions.
 
 ## 10. Remaining implementation details and validation
 
-The design review establishes the initial protocol, but implementation and testing are still pending. The following are open details, not additional approved requirements:
+The Linux console implements the 40 approved commands. Desktop layout and physical Arduino serial smoke tests, including automatic connection and reconnection, have passed. Comprehensive validation, client libraries and additional transports remain pending. The following are open details, not additional approved requirements:
 
 - Validate UTF-8 and 64 KiB receive/message limits over physical hardware; determine embedded buffer sizing and flow control under load.
 - Numeric ranges, invalid input policies, unknown or duplicate JSON fields, and optional-field validation.
@@ -520,3 +531,4 @@ These provide implementation reference, not a normative JAC 1.0 specification. G
 | 0.13 | 2026-12-02 | Approve proportional layout, weighted spaces and rows, VALIGN, overflow policy, SETMODE and GETCONSOLE; implementation staged |
 
 | 0.14 | 2026-12-02 | Implement Linux serial transport and define framing, startup, connection loss and receive limits; hardware validation pending |
+| 0.15 | 2026-12-02 | Broaden client scope, plan Linux C client library, document security limitations and update validation status; no wire protocol changes |
