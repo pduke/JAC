@@ -1,0 +1,21 @@
+/* JAC - JSON Automation Console
+ * File: communications.h
+ * Author: Paul Duke | Created: 2026-12-02
+ * SPDX-License-Identifier: MIT
+ */
+#ifndef JAC_COMMUNICATIONS_H
+#define JAC_COMMUNICATIONS_H
+#include <stdbool.h>
+#define JAC_WIRE_LIMIT 65536u
+typedef struct JacCommunications JacCommunications;
+typedef void (*JacCommCallback)(void *, const char *);
+JacCommunications *jac_comm_new(JacCommCallback line, JacCommCallback error, void *data);
+void jac_comm_free(JacCommunications *c);
+bool jac_comm_open(JacCommunications *c, const char *path, unsigned baud, unsigned bits, const char *parity, unsigned stop, const char *flow);
+void jac_comm_close(JacCommunications *c);
+bool jac_comm_connected(const JacCommunications *c);
+bool jac_comm_send(JacCommunications *c, const char *line);
+/* Poll without blocking; false means the device is closed. */
+bool jac_comm_poll(JacCommunications *c);
+const char *jac_comm_error(const JacCommunications *c);
+#endif

@@ -26,5 +26,6 @@ void jac_diagnostics_log_safe(JacDiagnostics *d, JacLogKind kind, const char *te
 typedef void (*JacReceive)(gpointer data, const char *line);
 void jac_diagnostics_set_receiver(JacDiagnostics *d, JacReceive receive, gpointer data);
 void jac_diagnostics_remember(JacDiagnostics *d, const char *line);
+void jac_diagnostics_set_connected(JacDiagnostics *d, gboolean connected);
 void jac_diagnostics_free(JacDiagnostics *d);
 #endif

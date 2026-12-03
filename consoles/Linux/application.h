@@ -21,5 +21,7 @@ typedef void (*JacModeHandler)(gpointer data, gboolean application_mode, const c
 void jac_application_set_host(JacApplication *a, GtkWidget *display, JacModeHandler handler, gpointer data);
 GtkWidget *jac_application_page(JacApplication *a);
 void jac_application_receive(JacApplication *a, const char *line);
+typedef gboolean (*JacSend)(gpointer data, const char *line);
+void jac_application_set_sender(JacApplication *a, JacSend send, gpointer data);
 void jac_application_free(JacApplication *a);
 #endif

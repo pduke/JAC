@@ -180,6 +180,8 @@ struct JacApplication {
     GtkWidget *host_display;
     JacModeHandler mode_handler;
     gpointer host_data;
+    JacSend send;
+    gpointer send_data;
 };
 static void new_row(JacApplication *a)
 {
@@ -315,7 +317,8 @@ static gboolean send_reply(JacApplication *a, const cJSON *o)
 {
     char *wire = cJSON_PrintUnformatted(o);
     if (!wire) return FALSE;
-    /* Future transport must send wire, never the diagnostic copy. */
+    /* Send the unredacted wire representation, log only the safe copy. */
+    if (a->send && !a->send(a->send_data, wire)) {cJSON_free(wire);return FALSE;}
     char *safe = diagnostic_json(a, o);
     cJSON_free(wire);
     if (!safe) return FALSE;
@@ -1532,4 +1535,9 @@ void jac_application_receive(JacApplication *a, const char *line)
     }
     g_clear_pointer(&a->pending_reply, g_free);
     cJSON_Delete(o);
+}
+
+void jac_application_set_sender(JacApplication *a, JacSend send, gpointer data) {
+    cancel_all_seek(a);cancel_all_color(a);
+    a->send=send;a->send_data=data;
 }

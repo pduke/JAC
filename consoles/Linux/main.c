@@ -138,13 +138,15 @@ static void activate(GtkApplication *app, gpointer data)
     gtk_widget_set_margin_top(status, 4);
     gtk_widget_set_margin_bottom(status, 4);
     gtk_box_append(GTK_BOX(layout), status);
-    gtk_box_append(GTK_BOX(status), gtk_label_new("Disconnected"));
+    GtkWidget *connection_status=gtk_label_new("Disconnected");
+    gtk_box_append(GTK_BOX(status), connection_status);
 
     GtkWidget *spacer = gtk_box_new(GTK_ORIENTATION_HORIZONTAL, 0);
     gtk_widget_set_hexpand(spacer, TRUE);
     gtk_box_append(GTK_BOX(status), spacer);
     gtk_box_append(GTK_BOX(status), jac_diagnostics_counter(diagnostics));
 
+    jac_configuration_start(configuration, application, diagnostics, connection_status);
     jac_configuration_restore_window(configuration, GTK_WINDOW(window));
     gtk_window_present(GTK_WINDOW(window));
 }

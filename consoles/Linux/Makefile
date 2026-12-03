@@ -20,13 +20,14 @@ LDLIBS += $(shell pkg-config --libs x11)
 endif
 TARGET = jac
 all: $(TARGET)
-$(TARGET): main.o diagnostics.o protocol.o application.o configuration.o
+$(TARGET): main.o diagnostics.o protocol.o application.o configuration.o communications.o
 	$(CC) $(LDFLAGS) -o $@ $^ $(LDLIBS)
 main.o diagnostics.o application.o: diagnostics.h
 main.o application.o: application.h
 protocol.o application.o: protocol.h
 diagnostics.o: test-cases.h
-main.o configuration.o: configuration.h
+main.o configuration.o: configuration.h application.h diagnostics.h
+configuration.o communications.o: communications.h
 clean:
 	rm -f $(TARGET) *.o
 .PHONY: all clean

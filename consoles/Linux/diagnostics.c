@@ -26,7 +26,8 @@ struct JacDiagnostics {
     GtkFileChooserNative *chooser;
     GtkWidget *entry, *combo, *suite;
     guint predefined_count;
-    gboolean painting;
+    gboolean painting, connected;
+    GtkWidget *test_row, *entry_row, *simulate_row;
     GHashTable *history;
     GQueue manual_history;
     JacReceive receive;
@@ -143,6 +144,7 @@ static void submit_line(GtkWidget *widget, gpointer data)
 {
     (void)widget;
     JacDiagnostics *d = data;
+    if (d->connected) return;
     char *line = g_strdup(gtk_editable_get_text(GTK_EDITABLE(d->entry)));
     gtk_combo_box_set_active(GTK_COMBO_BOX(d->combo), -1);
     gtk_editable_set_text(GTK_EDITABLE(d->entry), "");
@@ -152,7 +154,7 @@ static void submit_line(GtkWidget *widget, gpointer data)
 /* Called only with validated, non-sensitive requests from manual mode. */
 void jac_diagnostics_remember(JacDiagnostics *d, const char *line)
 {
-    if (d->painting || g_hash_table_contains(d->history, line)) return;
+    if (d->connected || d->painting || g_hash_table_contains(d->history, line)) return;
     if (g_queue_get_length(&d->manual_history) >= 100) {
         char *old = g_queue_pop_head(&d->manual_history);
         gtk_combo_box_text_remove(GTK_COMBO_BOX_TEXT(d->combo), (int)d->predefined_count);
@@ -188,7 +190,7 @@ static void paint_screen(GtkButton *button, gpointer data)
     (void)button;
     JacDiagnostics *d = data;
     int index = gtk_combo_box_get_active(GTK_COMBO_BOX(d->suite));
-    if (!d->receive || d->painting || index < 0 ||
+    if (d->connected || !d->receive || d->painting || index < 0 ||
         (guint)index >= G_N_ELEMENTS(jac_test_suites)) return;
     d->painting = TRUE;
     const JacTestSuite *suite = &jac_test_suites[index];
@@ -260,6 +262,7 @@ JacDiagnostics *jac_diagnostics_new(GtkWindow *window)
     gtk_text_buffer_create_tag(d->buffer, "error", "foreground", "#c01c28", "weight", PANGO_WEIGHT_BOLD, NULL);
     row = gtk_box_new(GTK_ORIENTATION_HORIZONTAL, 8);
     gtk_box_append(GTK_BOX(d->page), row);
+    d->test_row = row;
     gtk_box_append(GTK_BOX(row), gtk_label_new("Test suite:"));
     d->suite = gtk_combo_box_text_new();
     gtk_widget_set_hexpand(d->suite, TRUE);
@@ -269,6 +272,7 @@ JacDiagnostics *jac_diagnostics_new(GtkWindow *window)
     add_button(row, "Paint screen", G_CALLBACK(paint_screen), d);
     row = gtk_box_new(GTK_ORIENTATION_HORIZONTAL, 8);
     gtk_box_append(GTK_BOX(d->page), row);
+    d->entry_row = row;
     d->history = g_hash_table_new_full(g_str_hash, g_str_equal, g_free, NULL);
     g_queue_init(&d->manual_history);
     d->combo = gtk_combo_box_text_new_with_entry();
@@ -284,6 +288,7 @@ JacDiagnostics *jac_diagnostics_new(GtkWindow *window)
     add_button(row, "Send REQ", G_CALLBACK(submit_line), d);
     row = gtk_box_new(GTK_ORIENTATION_HORIZONTAL, 8);
     gtk_box_append(GTK_BOX(d->page), row);
+    d->simulate_row = row;
     add_button(row, "Test error", G_CALLBACK(test_error), d);
     add_button(row, "Test info", G_CALLBACK(test_info), d);
     d->notice = gtk_label_new("Manual test mode — commands are processed locally; no AVR connection.");
@@ -317,4 +322,12 @@ void jac_diagnostics_free(JacDiagnostics *d)
     g_hash_table_destroy(d->history);
     g_queue_clear_full(&d->manual_history, g_free);
     g_free(d);
+}
+
+void jac_diagnostics_set_connected(JacDiagnostics *d, gboolean connected) {
+    d->connected=connected;
+    gtk_widget_set_sensitive(d->test_row,!connected);
+    gtk_widget_set_sensitive(d->entry_row,!connected);
+    gtk_widget_set_sensitive(d->simulate_row,!connected);
+    gtk_label_set_text(GTK_LABEL(d->notice),connected?"Live communications — manual testing disabled.":"Manual test mode — commands are processed locally; no AVR connection.");
 }

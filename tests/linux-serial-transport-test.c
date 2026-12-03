@@ -1,0 +1,39 @@
+/* JAC - JSON Automation Console | Paul Duke | MIT */
+#define _DEFAULT_SOURCE
+#include "../consoles/Linux/communications.h"
+#include <assert.h>
+#include <errno.h>
+#include <fcntl.h>
+#include <pty.h>
+#include <stdio.h>
+#include <string.h>
+#include <unistd.h>
+static unsigned lines, errors;
+static char received[JAC_WIRE_LIMIT+1];
+static void line(void *data,const char *s){(void)data;lines++;strcpy(received,s);}
+static void error(void *data,const char *s){(void)data;assert(*s);errors++;}
+static void put(JacCommunications *c,int fd,const char *s,size_t n){
+    while(n){size_t amount=n>512?512:n;ssize_t w=write(fd,s,amount);assert(w>0);s+=w;n-=w;assert(jac_comm_poll(c));}
+}
+int main(void){
+    int master,slave;char path[128],buf[128]={0};
+    assert(openpty(&master,&slave,path,NULL,NULL)==0);
+    close(slave);assert(fcntl(master,F_SETFL,O_NONBLOCK)==0);
+    JacCommunications *c=jac_comm_new(line,error,NULL);assert(c);
+    assert(jac_comm_open(c,path,115200,8,"None",1,"None"));
+    put(c,master,"{\"REQ\":",7);assert(lines==0);
+    const char *tail="\"DATETIME\"}\r\n\n";put(c,master,tail,strlen(tail));
+    assert(lines==1&&!strcmp(received,"{\"REQ\":\"DATETIME\"}"));
+    assert(jac_comm_send(c,"{\"REP\":\"DATETIME\"}"));assert(jac_comm_poll(c));
+    ssize_t n=read(master,buf,sizeof buf-1);assert(n>0&&!strcmp(buf,"{\"REP\":\"DATETIME\"}\n"));
+    static char big[JAC_WIRE_LIMIT+2];memset(big,'a',sizeof big);
+    put(c,master,big,JAC_WIRE_LIMIT);put(c,master,"\r\n",2);assert(lines==2&&strlen(received)==JAC_WIRE_LIMIT);
+    put(c,master,big,sizeof big);put(c,master,"\nOK\n",4);assert(errors==1&&lines==3&&!strcmp(received,"OK"));
+    put(c,master,"bad\0data\nOK\n",12);assert(errors==2&&lines==4&&!strcmp(received,"OK"));
+    put(c,master,"partial",7);assert(jac_comm_send(c,"stale"));jac_comm_close(c);
+    assert(!jac_comm_send(c,"not connected"));assert(jac_comm_open(c,path,9600,8,"None",1,"None"));
+    put(c,master,"new\n",4);assert(lines==5&&!strcmp(received,"new"));
+    assert(jac_comm_poll(c));assert(read(master,buf,sizeof buf)<0&&errno==EAGAIN);
+    close(master);assert(!jac_comm_poll(c));assert(!jac_comm_connected(c));
+    jac_comm_free(c);puts("Serial transport tests passed");return 0;
+}

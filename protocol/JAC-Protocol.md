@@ -1,7 +1,7 @@
 # JAC Protocol
 
 **JSON Automation Console (JAC 1.0)**  
-Working draft 0.13 — December 2, 2026  
+Working draft 0.14 — December 2, 2026  
 Original JAC design: Paul Duke, 2012–2013
 
 ## 1. Purpose and design requirements
@@ -32,15 +32,16 @@ Every object contains exactly one of these direction identifiers. The names iden
 {"REP":"ACTION","ID":"1","STATE":"ON"}
 ```
 
-Messages are processed in receive order. Communication is asynchronous and does not require routine acknowledgments or transaction numbers. Transport buffering and message-size limits must be defined during implementation; the console must not assume unlimited receive capacity on the embedded device.
+Messages are processed in receive order. Communication is asynchronous and does not require routine acknowledgments or transaction numbers. The Linux console accepts LF and CRLF, ignores empty lines, and limits each incoming JSON message to 65,536 bytes (excluding the line ending). An overlong line or embedded NUL is rejected once and discarded through the next LF. Incomplete input and queued output are discarded on disconnection. Input must be valid UTF-8. The console must not assume unlimited receive capacity on the embedded device.
+
+No mandatory handshake or automatic startup request is issued by the console. A microcontroller may request DATETIME and wait for its reply to establish application-level readiness. BLANK remains an ordinary request without an acknowledgment. USB serial uses the user-configured driver settings (default 115200 8N1, no flow control). The console processes incoming requests as soon as the transport opens.
 
 ## 3. Screen construction and layout
 
-The console requests screen construction with `SCREEN`, normally when connecting or when a redraw is needed. The application clears the application area with `BLANK` and sends controls in layout order. The application may rebuild its screen at any time.
+The embedded application initiates screen construction. It clears the application area with `BLANK` and sends controls in layout order. The application may rebuild its screen at any time.
 
 | Message | Parameters | Function |
 |---|---|---|
-| `REP: SCREEN` | None | Request screen construction |
 | `REQ: BLANK` | None | Clear application screen and establish initial row |
 | `REQ: NEWLINE` | Optional `WEIGHT` | Finish current row and begin next row |
 | `REQ: ADDSPACE` | Optional `HEIGHT` or `WEIGHT` | Insert vertical space or weighted horizontal space |
@@ -88,7 +89,6 @@ Both spacer and divider accept named text line heights or nonnegative numeric lo
 The console translates logical pixels to physical display pixels. This permits compact layouts without tying them to a particular display density. `ADDSPACE` defaults to `MEDIUM`; `ADDLINE` defaults to `1`. For a named-height divider, draw a thin horizontal line centered in the allocated space; a numeric-height divider permits a compact line of the requested thickness. Exact rendering of named dividers is a console implementation detail.
 
 ```json
-{"REP":"SCREEN"}
 {"REQ":"BLANK"}
 {"REQ":"ADDTEXT","TEXT":"JAC Blink Demo","SIZE":"LARGE","GRAVITY":"CENTER","WEIGHT":"1.0"}
 {"REQ":"NEWLINE"}
@@ -477,7 +477,7 @@ The console displays a running error count in a corner of its own interface, vis
 
 The design review establishes the initial protocol, but implementation and testing are still pending. The following are open details, not additional approved requirements:
 
-- Character encoding (proposed UTF-8), receive/message limits, behavior for overlong frames and embedded buffer sizing; consider escaped text and long time zone names.
+- Validate UTF-8 and 64 KiB receive/message limits over physical hardware; determine embedded buffer sizing and flow control under load.
 - Numeric ranges, invalid input policies, unknown or duplicate JSON fields, and optional-field validation.
 - Verify proportional allocation, vertical alignment, minimum sizes and scrolling across displays.
 - Radio group termination and empty selections; empty list responses, invalid indexes and time zone population behavior, as noted above.
@@ -518,3 +518,5 @@ These provide implementation reference, not a normative JAC 1.0 specification. G
 | 0.12 | 2026-12-01 | Implement console services; document Linux notification limits and time zone population behavior |
 
 | 0.13 | 2026-12-02 | Approve proportional layout, weighted spaces and rows, VALIGN, overflow policy, SETMODE and GETCONSOLE; implementation staged |
+
+| 0.14 | 2026-12-02 | Implement Linux serial transport and define framing, startup, connection loss and receive limits; hardware validation pending |
