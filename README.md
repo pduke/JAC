@@ -1,2 +1,53 @@
 # JAC
-JSON Automation Console — A universal graphical interface for embedded applications.
+
+JSON Automation Console — A universal graphical interface for client applications, from small microcontrollers to Linux computers.
+
+JAC allows a client to construct and manage a native graphical interface at runtime using a lightweight JSON protocol.
+
+## Linux development setup
+
+On Debian and Raspberry Pi OS, install the recommended development toolkit:
+
+```bash
+sudo apt update
+sudo apt install -y \
+    build-essential \
+    git \
+    pkg-config \
+    gdb \
+    libgtk-4-dev \
+    libcjson-dev \
+    libudev-dev \
+    libx11-dev
+```
+
+Verify the library versions:
+
+```bash
+pkg-config --modversion gtk4 libcjson x11
+```
+
+JAC targets GTK 4.8 or newer and uses cJSON, not JSON-GLib. X11 development support is optional and enables window positioning under X11. GDB and libudev development headers are included in the recommended toolkit but are not required by the current console Makefile.
+
+## Build and run
+
+From the repository root:
+
+```bash
+cd consoles/Linux
+make
+./jac
+```
+
+## Platform testing
+
+The Linux console has been built and tested on Debian 12 (x86-64, GTK 4.8.3) and Raspberry Pi OS based on Debian 13 (ARM64, GTK 4.18.6). The initial ARM64 build required no architecture-specific source changes. The newer GTK version produced API deprecation warnings; modernization remains planned. This records the initial portability test, not a complete regression test of subsequent changes.
+
+## Documentation
+
+- [JAC protocol specification](protocol/JAC-Protocol.md)
+- [Client applications and communications security](docs/Client-Applications-and-Security.md)
+
+## License
+
+[MIT](LICENSE)
