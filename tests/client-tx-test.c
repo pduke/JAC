@@ -5,7 +5,7 @@
  * Created: 2026-12-04
  * SPDX-License-Identifier: MIT
  */
-#include "jac.h"
+#include "jac-client.h"
 #include <assert.h>
 #include <stdio.h>
 #include <string.h>

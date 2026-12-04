@@ -5,7 +5,7 @@
 #ifndef JAC_ARDUINO_H
 #define JAC_ARDUINO_H
 #include <Arduino.h>
-#include "jac.h"
+#include "jac-client.h"
 /* One active stream. Caller configures serial speed before calling. */
 void jac_begin(Stream &stream);
 void jac_end();

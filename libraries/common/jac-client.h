@@ -1,5 +1,5 @@
 /* JAC - JSON Automation Console
- * File: jac.h
+ * File: jac-client.h
  * Description: Portable client core, streaming transmission and reception API.
  * Author: Paul Duke
  * Created: 2026-12-04

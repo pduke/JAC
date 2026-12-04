@@ -18,16 +18,19 @@ ifneq ($(shell pkg-config --exists x11 && echo yes),)
 CFLAGS += -DJAC_HAVE_X11 $(shell pkg-config --cflags x11)
 LDLIBS += $(shell pkg-config --libs x11)
 endif
+# Preserve ./jac as the public launch command; intermediate files live in .build.
 TARGET = jac
+BUILD = .build
+OBJECTS = $(addprefix $(BUILD)/,main.o diagnostics.o protocol.o application.o configuration.o communications.o)
 all: $(TARGET)
-$(TARGET): main.o diagnostics.o protocol.o application.o configuration.o communications.o
+$(TARGET): $(OBJECTS)
 	$(CC) $(LDFLAGS) -o $@ $^ $(LDLIBS)
-main.o diagnostics.o application.o: diagnostics.h
-main.o application.o: application.h
-protocol.o application.o: protocol.h
-diagnostics.o: test-cases.h
-main.o configuration.o: configuration.h application.h diagnostics.h
-configuration.o communications.o: communications.h
+$(BUILD):
+	mkdir -p $@
+$(BUILD)/%.o: %.c | $(BUILD)
+	$(CC) $(CPPFLAGS) $(CFLAGS) -MMD -MP -c $< -o $@
+-include $(OBJECTS:.o=.d)
 clean:
+	rm -rf $(BUILD)
 	rm -f $(TARGET) *.o
 .PHONY: all clean

@@ -1,11 +1,11 @@
 /* JAC - JSON Automation Console
- * File: jac-rx.c
+ * File: jac-client-rx.c
  * Description: Allocation-free flat JSON reply parser.
  * Author: Paul Duke
  * Created: 2026-12-04
  * SPDX-License-Identifier: MIT
  */
-#include "jac.h"
+#include "jac-client.h"
 #include <stddef.h>
 #ifdef __AVR__
 #include <avr/pgmspace.h>

@@ -5,13 +5,10 @@ interface without writing JSON directly.
 
 ## Installing the library for regular Arduino use
 
-Download the released `JACClient.zip` library package from the JAC project
-(https://github.com/pduke/JAC). This is the generated Arduino library ZIP, not
-a repository source ZIP or an incremental developer update. Until a public
-release is published, developers can generate this package as described below.
+Download [`JACClient-Arduino.zip`](../../downloads/JACClient-Arduino.zip) from the JAC repository. This is the generated Arduino library ZIP, not a repository source ZIP or an incremental developer update.
 
 1. Open Arduino IDE.
-2. Select **Sketch > Include Library > Add .ZIP Library** and select `JACClient.zip`.
+2. Select **Sketch > Include Library > Add .ZIP Library** and select `JACClient-Arduino.zip`.
 3. Open **File > Examples > JACClient > LibrarySmokeTest**.
 4. Select the appropriate board, processor/bootloader and serial port under Tools.
 5. Disconnect JAC Console from the port, then compile and upload the sketch.
@@ -27,7 +24,7 @@ For an older ATmega328P Nano, select **Arduino Nano** and
 ## Developing JACClient (Linux)
 
 We use Arduino CLI and Makefiles rather than Arduino IDE to develop JACClient.
-The sole maintained common C sources are in `../common`. The adapter is
+The sole maintained common C sources (`jac-client-tx.c`, `jac-client-rx.c`, and `jac-client.h`) are in `../common`. The adapter is
 `JACClient.cpp` and `JACClient.h`. The Makefile stages an Arduino-compatible
 library under ignored `.build/` for compilation and distribution. No sketchbook
 installation or symbolic links are required. Do not edit generated files.
@@ -101,7 +98,7 @@ Other Makefile targets:
 - `make size` rebuilds and reports board memory usage through Arduino CLI (pass
   the same `FQBN` override as for upload when needed).
 - `make package` generates the distributable library ZIP.
-- `make clean` removes generated output.
+- `make clean` removes temporary build output and preserves downloads.
 
 ### Creating a distribution ZIP
 
@@ -112,12 +109,9 @@ make clean
 make package
 ```
 
-The resulting `.build/JACClient.zip` contains a top-level `JACClient/` directory
+The resulting `../../downloads/JACClient-Arduino.zip` contains a top-level `JACClient/` directory
 with `library.properties`, `src/` (including generated copies of the common C
-sources and Arduino adapter), and `examples/`. This is the ZIP to publish with
-a JAC release for regular Arduino IDE users. Do not publish the internal
-incremental development ZIPs as Arduino libraries. The generated files are not
-maintained separately or committed to Git. Release publication is a separate step.
+sources and Arduino adapter), and `examples/`. This finished ZIP is tracked in Git and directly downloadable. No GitHub Releases step is required. Regenerate it after client changes and commit it with the source. Do not publish the internal incremental development ZIPs as Arduino libraries. The staged source files are not maintained separately or committed to Git.
 
 ## Hardware validation
 

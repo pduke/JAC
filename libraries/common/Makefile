@@ -7,32 +7,33 @@ AR ?= ar
 SIZE ?= size
 CFLAGS ?= -Os -std=c99 -Wall -Wextra -Werror
 SECTION_FLAGS = -ffunction-sections -fdata-sections
-TEST_SOURCE = ../../tests/client-tx-test.c
+
+BUILD := .build
+LIB := $(BUILD)/libjacclient.a
+OBJECTS := $(BUILD)/jac-client-tx.o $(BUILD)/jac-client-rx.o
 
 .PHONY: all test size clean
-all: libjac.a
+all: $(LIB)
 
-jac.o: jac.c jac.h
+$(BUILD):
+	mkdir -p $@
+
+$(BUILD)/%.o: %.c jac-client.h | $(BUILD)
 	$(CC) $(CPPFLAGS) $(CFLAGS) $(SECTION_FLAGS) -c $< -o $@
 
-jac-rx.o: jac-rx.c jac.h
-	$(CC) $(CPPFLAGS) $(CFLAGS) $(SECTION_FLAGS) -c $< -o $@
-
-libjac.a: jac.o jac-rx.o
+$(LIB): $(OBJECTS)
 	$(AR) rcs $@ $^
 
-client-tx-test: $(TEST_SOURCE) jac.h libjac.a
-	$(CC) $(CPPFLAGS) $(CFLAGS) $(SECTION_FLAGS) -I. $(TEST_SOURCE) libjac.a $(LDFLAGS) -Wl,--gc-sections $(LDLIBS) -o $@
+$(BUILD)/client-%-test: ../../tests/client-%-test.c jac-client.h $(LIB)
+	$(CC) $(CPPFLAGS) $(CFLAGS) $(SECTION_FLAGS) -I. $< $(LIB) $(LDFLAGS) -Wl,--gc-sections $(LDLIBS) -o $@
 
-client-rx-test: ../../tests/client-rx-test.c jac.h libjac.a
-	$(CC) $(CPPFLAGS) $(CFLAGS) $(SECTION_FLAGS) -I. $< libjac.a $(LDFLAGS) -Wl,--gc-sections $(LDLIBS) -o $@
+test: $(BUILD)/client-tx-test $(BUILD)/client-rx-test
+	$(BUILD)/client-tx-test
+	$(BUILD)/client-rx-test
 
-test: client-tx-test client-rx-test
-	./client-tx-test
-	./client-rx-test
-
-size: libjac.a
-	$(SIZE) jac.o jac-rx.o
+size: $(LIB)
+	$(SIZE) $(OBJECTS)
 
 clean:
+	$(RM) -r $(BUILD)
 	$(RM) jac.o jac-rx.o libjac.a client-tx-test client-rx-test

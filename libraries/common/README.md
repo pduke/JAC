@@ -23,17 +23,15 @@ AVR builds keep protocol constants in program memory. `_P` variants accept `PSTR
 ## Host test from repository root
 
 ```sh
-gcc -std=c99 -Wall -Wextra -Werror -Os -ffunction-sections -fdata-sections \
-    -I libraries/common libraries/common/jac.c tests/client-tx-test.c \
-    -Wl,--gc-sections -o /tmp/jac-tx-test
-/tmp/jac-tx-test
+make -C libraries/common test
+make -C libraries/common size
 ```
 
 The test uses a mock byte transport, checks output before and after `jac_send()`, and covers all 40 commands, escaping, optional fields, misuse and transport error recovery. The receive API uses generic REP ACTION messages that identify a control by ID rather than by its type. No new wire fields are introduced in this increment.
 
 ## Complete transmit API
 
-See `jac.h` for all 40 command functions and optional modifiers. Creation functions taking a text argument accept an empty string for no label. `jac_setradiogroup(id, 0)` clears selection by sending an empty SELECTED string. Slider values use signed 32-bit integers within the protocol range (INT32_MIN is rejected). Other numeric arguments, including list indexes, are unsigned 16-bit. HEIGHT takes a string such as "SMALL" or "2". All string-taking functions have AVR `_P` variants. The application is responsible for using modifiers only with appropriate commands and checking return values.
+See `jac-client.h` for all 40 command functions and optional modifiers. Creation functions taking a text argument accept an empty string for no label. `jac_setradiogroup(id, 0)` clears selection by sending an empty SELECTED string. Slider values use signed 32-bit integers within the protocol range (INT32_MIN is rejected). Other numeric arguments, including list indexes, are unsigned 16-bit. HEIGHT takes a string such as "SMALL" or "2". All string-taking functions have AVR `_P` variants. The application is responsible for using modifiers only with appropriate commands and checking return values.
 
 ```c
 jac_addseek(40);
@@ -47,7 +45,7 @@ jac_title("Motor controller");
 jac_send();
 ```
 
-Build and test from `libraries/common` using `make`, `make test`, `make size`, and `make clean`. Platform adapters remain pending.
+Build and test from `libraries/common` using `make`, `make test`, `make size`, and `make clean`. The archive is `.build/libjacclient.a`; `make clean` removes temporary output. The Arduino adapter is available in `../Arduino`.
 
 ## Streaming receiver
 

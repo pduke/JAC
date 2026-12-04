@@ -1,0 +1,13 @@
+# Generated build directories
+.build/
+.test-build/
+# Transitional exclusions for older local build outputs
+/consoles/Linux/*.o
+/consoles/Linux/jac
+/libraries/common/*.o
+/libraries/common/*.a
+/libraries/common/client-tx-test
+/libraries/common/client-rx-test
+# Incremental development ZIPs downloaded into the repository root
+/*.zip
+# Distributable ZIPs in downloads/ are intentionally tracked.

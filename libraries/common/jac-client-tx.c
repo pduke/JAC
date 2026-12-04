@@ -1,11 +1,11 @@
 /* JAC - JSON Automation Console
- * File: jac.c
+ * File: jac-client-tx.c
  * Description: Allocation-free streaming JSON request writer.
  * Author: Paul Duke
  * Created: 2026-12-04
  * SPDX-License-Identifier: MIT
  */
-#include "jac.h"
+#include "jac-client.h"
 #ifdef __AVR__
 #include <avr/pgmspace.h>
 #define L(s) PSTR(s)

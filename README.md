@@ -43,6 +43,13 @@ make
 
 The Linux console has been built and tested on Debian 12 (x86-64, GTK 4.8.3) and Raspberry Pi OS based on Debian 13 (ARM64, GTK 4.18.6). The initial ARM64 build required no architecture-specific source changes. The newer GTK version produced API deprecation warnings; modernization remains planned. This records the initial portability test, not a complete regression test of subsequent changes.
 
+## Downloads
+
+- [Arduino JACClient library ZIP](downloads/JACClient-Arduino.zip) — install using Arduino IDE’s Add .ZIP Library feature.
+- [Arduino installation and development instructions](libraries/Arduino/README.md).
+
+Developers can regenerate the Arduino ZIP with `make -C libraries/Arduino package`. Finished packages are tracked in `downloads/`; temporary build files are ignored and removed by `make clean`. The Linux console still launches as `./jac`.
+
 ## Documentation
 
 - [JAC protocol specification](protocol/JAC-Protocol.md)
