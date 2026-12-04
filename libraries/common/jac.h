@@ -1,6 +1,6 @@
 /* JAC - JSON Automation Console
  * File: jac.h
- * Description: Portable client core, streaming transmission API.
+ * Description: Portable client core, streaming transmission and reception API.
  * Author: Paul Duke
  * Created: 2026-12-04
  * SPDX-License-Identifier: MIT
@@ -12,7 +12,7 @@
 extern "C" {
 #endif
 /* Platform supplies these. Write returns 0 on success, negative on failure;
- * read returns 0..255 or -1 when no byte is available (reserved for RX stage). */
+ * read returns 0..255 or -1 when no byte is available. */
 int jac_write(uint8_t ch);
 int jac_read(void);
 /* All command functions return 0 on success, -1 on misuse or transport error.
@@ -82,6 +82,23 @@ int jac_send(void);
  * Retry if transport is still failing; after reconnect use jac_reset_tx(). */
 int jac_abort(void);
 void jac_reset_tx(void);
+/* RX buffer includes the terminating NUL. Set consistently at library build time. */
+#ifndef JAC_RX_SIZE
+#define JAC_RX_SIZE 64
+#endif
+/* REP values, not control types: ACTION is routed by ID. */
+enum { JAC_ACTION=1, JAC_DATETIME, JAC_GETCONSOLE, JAC_ERROR };
+enum { JAC_END=0, JAC_STATE, JAC_TEXT, JAC_LEVEL, JAC_COLOR,
+       JAC_SELECTED, JAC_INDEX, JAC_YEAR, JAC_MONTH, JAC_DAY,
+       JAC_HOUR, JAC_MINUTE, JAC_SECOND, JAC_WEEKDAY,
+       JAC_PLATFORM, JAC_VERSION, JAC_WIDTH, JAC_HEIGHT };
+/* ACTION: one callback after validation; JAC_END/NULL for a button press.
+ * Services: provisional fields followed by JAC_END/NULL on valid LF.
+ * JAC_ERROR/JAC_END/NULL cancels provisional fields. Value is borrowed.
+ * Callbacks must not reenter the receiver. */
+void jac_receive(uint8_t action, uint16_t id, uint8_t field, const char *value);
+void jac_poll(void);
+void jac_reset_rx(void);
 #ifdef __AVR__
 /* Text pointers in program memory (PSTR). */
 int jac_addtext_P(uint16_t id, const char *text);

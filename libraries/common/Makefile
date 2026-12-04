@@ -15,17 +15,24 @@ all: libjac.a
 jac.o: jac.c jac.h
 	$(CC) $(CPPFLAGS) $(CFLAGS) $(SECTION_FLAGS) -c $< -o $@
 
-libjac.a: jac.o
+jac-rx.o: jac-rx.c jac.h
+	$(CC) $(CPPFLAGS) $(CFLAGS) $(SECTION_FLAGS) -c $< -o $@
+
+libjac.a: jac.o jac-rx.o
 	$(AR) rcs $@ $^
 
 client-tx-test: $(TEST_SOURCE) jac.h libjac.a
 	$(CC) $(CPPFLAGS) $(CFLAGS) $(SECTION_FLAGS) -I. $(TEST_SOURCE) libjac.a $(LDFLAGS) -Wl,--gc-sections $(LDLIBS) -o $@
 
-test: client-tx-test
+client-rx-test: ../../tests/client-rx-test.c jac.h libjac.a
+	$(CC) $(CPPFLAGS) $(CFLAGS) $(SECTION_FLAGS) -I. $< libjac.a $(LDFLAGS) -Wl,--gc-sections $(LDLIBS) -o $@
+
+test: client-tx-test client-rx-test
 	./client-tx-test
+	./client-rx-test
 
 size: libjac.a
-	$(SIZE) jac.o
+	$(SIZE) jac.o jac-rx.o
 
 clean:
-	$(RM) jac.o libjac.a client-tx-test
+	$(RM) jac.o jac-rx.o libjac.a client-tx-test client-rx-test
