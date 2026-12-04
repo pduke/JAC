@@ -1,0 +1,140 @@
+# JACClient — Arduino
+
+JACClient allows an Arduino application to construct and operate a JAC Console
+interface without writing JSON directly.
+
+## Installing the library for regular Arduino use
+
+Download the released `JACClient.zip` library package from the JAC project
+(https://github.com/pduke/JAC). This is the generated Arduino library ZIP, not
+a repository source ZIP or an incremental developer update. Until a public
+release is published, developers can generate this package as described below.
+
+1. Open Arduino IDE.
+2. Select **Sketch > Include Library > Add .ZIP Library** and select `JACClient.zip`.
+3. Open **File > Examples > JACClient > LibrarySmokeTest**.
+4. Select the appropriate board, processor/bootloader and serial port under Tools.
+5. Disconnect JAC Console from the port, then compile and upload the sketch.
+6. Open JAC Console, select the device, and connect at 115200 baud, 8N1, no flow control.
+
+Your sketches can include the library with `#include <JACClient.h>`.
+No Git checkout, Makefile, Arduino CLI configuration or symbolic links are
+required for regular IDE use. The ZIP installs on the development computer;
+the sketch and the required library code are compiled and uploaded to the board.
+For an older ATmega328P Nano, select **Arduino Nano** and
+**ATmega328P (Old Bootloader)** in the IDE's Tools menu.
+
+## Developing JACClient (Linux)
+
+We use Arduino CLI and Makefiles rather than Arduino IDE to develop JACClient.
+The sole maintained common C sources are in `../common`. The adapter is
+`JACClient.cpp` and `JACClient.h`. The Makefile stages an Arduino-compatible
+library under ignored `.build/` for compilation and distribution. No sketchbook
+installation or symbolic links are required. Do not edit generated files.
+
+### Arduino CLI setup
+
+If `arduino-cli version` works, use the existing installation. Arduino IDE 2
+also bundles the CLI. On Linux, locate it if necessary:
+
+```sh
+find "$HOME" -type f -name arduino-cli 2>/dev/null
+```
+
+For example, on a machine with Arduino IDE 2.2.1 extracted into the home directory:
+
+```sh
+echo 'export PATH="$PATH:$HOME/arduino-ide_2.2.1_Linux_64bit/resources/app/lib/backend/resources"' >> ~/.bashrc
+source ~/.bashrc
+```
+
+Adjust the directory for your own installation; add it only once. If Arduino IDE
+is upgraded or moved, update the PATH entry. Alternatively install Arduino CLI
+independently using https://arduino.github.io/arduino-cli/latest/installation/.
+
+Check the installation and existing board support:
+
+```sh
+arduino-cli version
+arduino-cli core list
+arduino-cli board list
+```
+
+If Arduino AVR Boards is missing:
+
+```sh
+arduino-cli core update-index
+arduino-cli core install arduino:avr
+```
+
+### Build, test and upload
+
+From the JAC repository root:
+
+```sh
+cd libraries/Arduino
+make test
+make
+```
+
+`make` defaults to the Arduino Uno (`arduino:avr:uno`). Use the actual port
+reported by `arduino-cli board list` or Linux device discovery. Disconnect JAC
+Console before uploading so it does not compete for the serial port.
+
+```sh
+# Standard Uno (example port)
+make upload PORT=/dev/ttyACM0
+
+# Older Nano with ATmega328P and old bootloader (tested)
+make upload FQBN=arduino:avr:nano:cpu=atmega328old PORT=/dev/ttyUSB0
+```
+
+The old Nano bootloader uploads at 57600 baud; the standard Uno uploads at
+115200 baud. This does not change the smoke test's application serial rate,
+which is 115200 baud on both boards. An FTDI interface can appear as `/dev/ttyUSB0`
+without automatic board identification. Select the correct FQBN explicitly.
+If the board does not appear, check the USB data cable and Linux device detection.
+
+Other Makefile targets:
+
+- `make test` runs the Linux host simulation without Arduino CLI.
+- `make size` rebuilds and reports board memory usage through Arduino CLI (pass
+  the same `FQBN` override as for upload when needed).
+- `make package` generates the distributable library ZIP.
+- `make clean` removes generated output.
+
+### Creating a distribution ZIP
+
+From `libraries/Arduino`:
+
+```sh
+make clean
+make package
+```
+
+The resulting `.build/JACClient.zip` contains a top-level `JACClient/` directory
+with `library.properties`, `src/` (including generated copies of the common C
+sources and Arduino adapter), and `examples/`. This is the ZIP to publish with
+a JAC release for regular Arduino IDE users. Do not publish the internal
+incremental development ZIPs as Arduino libraries. The generated files are not
+maintained separately or committed to Git. Release publication is a separate step.
+
+## Hardware validation
+
+The host simulation passed. Arduino CLI 0.34.0 with Arduino AVR Boards 1.8.6
+successfully compiled LibrarySmokeTest for the Uno: 5,708 bytes flash and 294
+bytes global SRAM. The older ATmega328P Nano also compiled (294 bytes global
+SRAM), uploaded and passed the physical console smoke test using its old
+bootloader. The counter increments once per second, the reset button resets it,
+and the switch controls the onboard LED. These figures include the application
+and Arduino runtime, not just the library, and exclude temporary stack usage.
+The Uno has not yet been physically tested in this development increment.
+
+`jac_begin(Serial)` attaches an existing Stream after configuring Serial.
+One stream is supported; reads are nonblocking, writes may block for buffer
+space. Do not call from interrupts. `jac_end()` detaches. AVR `F()` overloads
+read program memory. No XON/XOFF is implemented by this adapter. The sketch
+probes DATETIME until a validated response arrives. Other transports may need
+application-specific reconnection handling.
+
+Host simulation alone does not measure AVR memory or exercise real Arduino hardware.

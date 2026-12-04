@@ -1,0 +1,11 @@
+#include <Arduino.h>
+#include <string>
+#include <cassert>
+#include <iostream>
+Mock Serial; static std::string tx,rx; static size_t pos; static unsigned long now; static int led;
+size_t Mock::write(uint8_t c){tx+=char(c);return 1;}
+int Mock::available(){return pos<rx.size();}
+int Mock::read(){return pos<rx.size()?static_cast<unsigned char>(rx[pos++]):-1;}
+unsigned long millis(){return now;} void pinMode(int,int){} void digitalWrite(int,int v){led=v;}
+void setup(); void loop();
+int main(){setup();loop();assert(tx=="{\"REQ\":\"DATETIME\"}\n"); tx.clear();rx="{\"REP\":\"DATETIME\",\"YEAR\":\"2026\",\"MONTH\":\"12\",\"DAY\":\"4\",\"HOUR\":\"7\",\"MINUTE\":\"0\",\"SECOND\":\"0\",\"WEEKDAY\":\"5\"}\n";loop();assert(tx.find("\"REQ\":\"BLANK\"")!=std::string::npos);assert(tx.find("\"REQ\":\"ADDSWITCH\"")!=std::string::npos);tx.clear();now=1000;loop();assert(tx.find("\"TEXT\":\"1\"")!=std::string::npos);tx.clear();rx+="{\"REP\":\"ACTION\",\"ID\":\"2\"}\n{\"REP\":\"ACTION\",\"ID\":\"3\",\"STATE\":\"ON\"}\n";loop();assert(tx.find("\"TEXT\":\"0\"")!=std::string::npos);assert(led==1);std::cout<<"Mock Arduino smoke test passed\n";}
