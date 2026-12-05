@@ -52,5 +52,11 @@ int main(void) {
     { unsigned i; feed("{\"REP\":\"ACTION\",\"ID\":\"1\",\"TEXT\":\""); for(i=0;i<JAC_RX_SIZE;i++) feed("x"); feed("\"}\n"); check(0,JAC_ERROR,1,JAC_END,NULL); pass(1); }
     feed("\n\r\n{\"REP\":\"ACTION\",\"ID\":\"9\"}\n{\"REP\":\"ACTION\",\"ID\":\"8\"}\n"); check(0,JAC_ACTION,9,JAC_END,NULL); check(1,JAC_ACTION,8,JAC_END,NULL); pass(2);
     feed("{\"REP\":\"ACTION\""); jac_reset_rx(); feed("{\"REP\":\"ACTION\",\"ID\":\"7\"}\n"); check(0,JAC_ACTION,7,JAC_END,NULL); pass(1);
+    feed("{\"REP\":\"CONNECT\"}"); assert(!count); feed("\n"); check(0,JAC_CONNECT,0,JAC_END,NULL); pass(1);
+    feed("{\"REP\":\"DISCONNECT\"}\r\n"); check(0,JAC_DISCONNECT,0,JAC_END,NULL); pass(1);
+    bad("{\"REP\":\"CONNECT\",\"ID\":\"1\"}\n");
+    bad("{\"REP\":\"DISCONNECT\",\"PLATFORM\":\"LINUX\"}\n");
+    bad("{\"REP\":\"CONNECT\"}garbage\n");
+    feed("{\"REP\":\"DISCONNECT\"}\n{\"REP\":\"ACTION\",\"ID\":\"2\"}\n"); check(0,JAC_DISCONNECT,0,JAC_END,NULL); check(1,JAC_ACTION,2,JAC_END,NULL); pass(2);
     printf("All %u streaming RX tests passed.\n",tests); return 0;
 }

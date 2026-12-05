@@ -87,12 +87,13 @@ void jac_reset_tx(void);
 #define JAC_RX_SIZE 64
 #endif
 /* REP values, not control types: ACTION is routed by ID. */
-enum { JAC_ACTION=1, JAC_DATETIME, JAC_GETCONSOLE, JAC_ERROR };
+enum { JAC_ACTION=1, JAC_DATETIME, JAC_GETCONSOLE, JAC_ERROR, JAC_CONNECT, JAC_DISCONNECT };
 enum { JAC_END=0, JAC_STATE, JAC_TEXT, JAC_LEVEL, JAC_COLOR,
        JAC_SELECTED, JAC_INDEX, JAC_YEAR, JAC_MONTH, JAC_DAY,
        JAC_HOUR, JAC_MINUTE, JAC_SECOND, JAC_WEEKDAY,
        JAC_PLATFORM, JAC_VERSION, JAC_WIDTH, JAC_HEIGHT };
 /* ACTION: one callback after validation; JAC_END/NULL for a button press.
+ * CONNECT/DISCONNECT: one validated callback, ID zero, JAC_END/NULL.
  * Services: provisional fields followed by JAC_END/NULL on valid LF.
  * JAC_ERROR/JAC_END/NULL cancels provisional fields. Value is borrowed.
  * Callbacks must not reenter the receiver. */

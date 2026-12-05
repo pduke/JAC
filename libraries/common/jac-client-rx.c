@@ -56,6 +56,8 @@ static void value(void) {
         if(EQ("ACTION")) action=JAC_ACTION;
         else if(EQ("DATETIME")) action=JAC_DATETIME;
         else if(EQ("GETCONSOLE")) action=JAC_GETCONSOLE;
+        else if(EQ("CONNECT")) action=JAC_CONNECT;
+        else if(EQ("DISCONNECT")) action=JAC_DISCONNECT;
         else fail();
     } else if(key==K_ID) {
         uint32_t n=0; uint16_t i;
@@ -66,6 +68,7 @@ static void value(void) {
         if(!id || pending || key<JAC_STATE || key>JAC_INDEX) { fail(); return; }
         pending=key;
     } else {
+        if(action!=JAC_DATETIME && action!=JAC_GETCONSOLE) { fail(); return; }
         uint8_t first=action==JAC_DATETIME?JAC_YEAR:JAC_PLATFORM;
         uint8_t last=action==JAC_DATETIME?JAC_WEEKDAY:JAC_HEIGHT;
         uint16_t bit;
@@ -129,7 +132,7 @@ static void string_byte(uint8_t c) {
 static void byte(uint8_t c) {
     if(c=='\n') {
         if(state==START) return;
-        if(state==CLOSED && ((action==JAC_ACTION && id) || (action==JAC_DATETIME && seen==127) || (action==JAC_GETCONSOLE && seen==15))) {
+        if(state==CLOSED && ((action==JAC_ACTION && id) || (action==JAC_DATETIME && seen==127) || (action==JAC_GETCONSOLE && seen==15) || action==JAC_CONNECT || action==JAC_DISCONNECT)) {
             jac_receive(action,id,pending,pending?buf:NULL);
         } else jac_receive(JAC_ERROR,id,JAC_END,NULL);
         jac_reset_rx(); return;

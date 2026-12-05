@@ -34,6 +34,12 @@ int main(void){
     assert(!jac_comm_send(c,"not connected"));assert(jac_comm_open(c,path,9600,8,"None",1,"None"));
     put(c,master,"new\n",4);assert(lines==5&&!strcmp(received,"new"));
     assert(jac_comm_poll(c));assert(read(master,buf,sizeof buf)<0&&errno==EAGAIN);
+    assert(jac_comm_send(c,"{\"REP\":\"CONNECT\"}"));
+    assert(jac_comm_send(c,"{\"REP\":\"DISCONNECT\"}"));
+    assert(jac_comm_flush(c,250));jac_comm_close(c);
+    memset(buf,0,sizeof buf);n=read(master,buf,sizeof buf-1);
+    assert(n>0&&!strcmp(buf,"{\"REP\":\"CONNECT\"}\n{\"REP\":\"DISCONNECT\"}\n"));
+    assert(jac_comm_open(c,path,115200,8,"None",1,"None"));
     close(master);assert(!jac_comm_poll(c));assert(!jac_comm_connected(c));
     jac_comm_free(c);puts("Serial transport tests passed");return 0;
 }

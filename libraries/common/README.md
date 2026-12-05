@@ -1,6 +1,6 @@
 # JAC common C client core — increment 3
 
-Streaming transmission and reception. No platform adapter yet. Based on protocol draft 0.15; no console changes. The application supplies `jac_write()` (0 for accepted byte, negative for error). `jac_read()` returns 0–255 or -1 when no byte is available. Calls are single-context, not reentrant. A successful write means the transport accepted the byte, not that the console processed it.
+Streaming transmission and reception. No platform adapter yet. Based on protocol draft 0.16. The application supplies `jac_write()` (0 for accepted byte, negative for error). `jac_read()` returns 0–255 or -1 when no byte is available. Calls are single-context, not reentrant. A successful write means the transport accepted the byte, not that the console processed it.
 
 ```c
 jac_blank();
@@ -27,7 +27,7 @@ make -C libraries/common test
 make -C libraries/common size
 ```
 
-The test uses a mock byte transport, checks output before and after `jac_send()`, and covers all 40 commands, escaping, optional fields, misuse and transport error recovery. The receive API uses generic REP ACTION messages that identify a control by ID rather than by its type. No new wire fields are introduced in this increment.
+The test uses a mock byte transport, checks output before and after `jac_send()`, and covers all 40 commands, escaping, optional fields, misuse and transport error recovery. The receive API uses generic REP ACTION messages that identify a control by ID rather than by its type. Connection lifecycle notifications use the same callback.
 
 ## Complete transmit API
 
@@ -63,8 +63,10 @@ void jac_receive(uint8_t action, uint16_t id, uint8_t field, const char *value)
 
 An ACTION contains a control ID and at most one value field. A button press has no value and is delivered as JAC_END with NULL. An ACTION is delivered only after a complete LF-terminated valid message. GET responses and unsolicited control events share the same callback and are distinguished by ID and field, not by the last transmitted request. The library does not maintain a control registry. Values retain their wire meanings (e.g. ON/OFF, six RGB hex digits, empty selection, -1 for an empty list index).
 
+CONNECT and DISCONNECT are optional unsolicited notifications, delivered once after validation with ID zero, JAC_END and NULL. They do not change library state. DISCONNECT may be missed if the link fails, and CONNECT may be missed during serial auto-reset. The smoke test intentionally ignores both.
+
 DATETIME and GETCONSOLE have no ID (callback ID zero). Their fields arrive provisionally in wire order, with JAC_END and NULL confirming the complete message. Stage any needed values in application storage and only commit them at JAC_END. JAC_ERROR with JAC_END and NULL rejects the current message, including any provisional fields. A transport reset must also discard provisional values in the application; call jac_reset_rx() after disconnect to discard partial parser state. Callbacks may use the transmitter but must not call the receiver recursively. Copy any string that must outlive the callback.
 
-The receiver accepts flat JSON string fields, checks message syntax, required fields, duplicate fields, REP-first and ID-before-payload ordering, UTF-8 and JSON escapes including surrogate pairs. It rejects unknown fields, embedded NUL, IDs outside 1–65535, and values larger than the buffer. It does not validate domain-specific values (e.g. calendar dates or slider ranges); applications should validate values before using them. The existing Linux console already emits the required order. No console or wire changes. Other console implementations must follow the same ordering. Errors are local callbacks, not transmitted replies. Bad lines are discarded through LF; blank lines and CRLF are accepted.
+The receiver accepts flat JSON string fields, checks message syntax, required fields, duplicate fields, REP-first and ID-before-payload ordering, UTF-8 and JSON escapes including surrogate pairs. It rejects unknown fields, embedded NUL, IDs outside 1–65535, and values larger than the buffer. It does not validate domain-specific values (e.g. calendar dates or slider ranges); applications should validate values before using them. The existing Linux console already emits the required order. Other console implementations must follow the same ordering. Errors are local callbacks, not transmitted replies. Bad lines are discarded through LF; blank lines and CRLF are accepted.
 
 Default RX storage is 64 bytes including NUL, plus 19 bytes of parser state on the tested host object. Configure at library build time, e.g. `make clean && make CPPFLAGS=-DJAC_RX_SIZE=128 test size`. Minimum 12 bytes, maximum 65535 (subject to target memory). No heap or full-message buffer. Actual stack and AVR measurements remain pending. Host tests exercise all reply forms, fragmented input, malformed lines, escaping, buffer overflow, and recovery.

@@ -10,3 +10,7 @@ cc -Wall -Wextra -Werror -O2 tests/linux-serial-transport-test.c consoles/Linux/
 ```
 
 Tests use a local pseudo-terminal pair to verify input fragmentation, CRLF, blank lines, exact 64 KiB boundary, oversized and NUL-containing frame recovery, outgoing framing, disconnect detection and discarding stale queues. These do not validate physical hardware or GTK integration.
+
+## Connection notifications (draft 0.16)
+
+With the updated library smoke test loaded, verify that Diagnostics shows TX `{"REP":"CONNECT"}` on connect or auto-reconnect, and TX `{"REP":"DISCONNECT"}` on manual disconnect. Routine communications logging must be enabled. Manual diagnostics become available only after the orderly disconnect attempt completes. The smoke test ignores these replies and continues its existing behavior. Unexpected unplug cannot deliver DISCONNECT. Normal window close also attempts DISCONNECT. The pseudo-terminal transport test now verifies notification ordering and bounded output draining before closure; it does not prove delivery to physical hardware.

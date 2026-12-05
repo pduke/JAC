@@ -1,7 +1,7 @@
 # JAC Protocol
 
 **JSON Automation Console (JAC 1.0)**  
-Working draft 0.15 — December 2, 2026  
+Working draft 0.16 — December 4, 2026  
 Original JAC design: Paul Duke, 2012–2013
 
 ## 1. Purpose and design requirements
@@ -34,9 +34,13 @@ Every object contains exactly one of these direction identifiers. The names iden
 {"REP":"ACTION","ID":"1","STATE":"ON"}
 ```
 
-Messages are processed in receive order. Communication is asynchronous and does not require routine acknowledgments or transaction numbers. The Linux console accepts LF and CRLF, ignores empty lines, and limits each incoming JSON message to 65,536 bytes (excluding the line ending). An overlong line or embedded NUL is rejected once and discarded through the next LF. Incomplete input and queued output are discarded on disconnection. Input must be valid UTF-8. The console must not assume unlimited receive capacity on the embedded device.
+Messages are processed in receive order. Communication is asynchronous and does not require routine acknowledgments or transaction numbers. The Linux console accepts LF and CRLF, ignores empty lines, and limits each incoming JSON message to 65,536 bytes (excluding the line ending). An overlong line or embedded NUL is rejected once and discarded through the next LF. Incomplete input and any remaining queued output are discarded on disconnection; orderly closure attempts to drain output first. Input must be valid UTF-8. The console must not assume unlimited receive capacity on the embedded device.
 
 No mandatory handshake or automatic startup request is issued by the console. A client may request DATETIME and wait for its reply to establish application-level readiness. BLANK remains an ordinary request without an acknowledgment. USB serial uses the user-configured driver settings (default 115200 8N1, no flow control). The console processes incoming requests as soon as the transport opens.
+
+### 2.1 Connection lifecycle notifications
+
+After a successful transport open (including automatic reconnection), the console queues `{"REP":"CONNECT"}` before processing client requests or queuing normal replies. Before an intentional disconnect or normal console shutdown it attempts to send `{"REP":"DISCONNECT"}` as the final message. Both are unsolicited, carry no other fields, and require no acknowledgment. The Linux console makes a bounded best-effort output drain (up to 250 ms) before closing; delivery is not guaranteed. Unexpected connection loss cannot be reported over the failed link. Serial auto-reset may cause the client to miss CONNECT. DATETIME remains an optional startup synchronization request. A client may ignore either notification. The common streaming client callback reports `JAC_CONNECT` or `JAC_DISCONNECT` with ID zero, `JAC_END` and NULL after validating the entire line. No new REQ commands are introduced.
 
 ## 3. Screen construction and layout
 
@@ -532,3 +536,4 @@ These provide implementation reference, not a normative JAC 1.0 specification. G
 
 | 0.14 | 2026-12-02 | Implement Linux serial transport and define framing, startup, connection loss and receive limits; hardware validation pending |
 | 0.15 | 2026-12-02 | Broaden client scope, plan Linux C client library, document security limitations and update validation status; no wire protocol changes |
+| 0.16 | 2026-12-04 | Add unsolicited CONNECT and DISCONNECT notifications; no new REQ commands |
