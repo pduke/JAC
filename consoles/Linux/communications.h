@@ -17,5 +17,7 @@ bool jac_comm_connected(const JacCommunications *c);
 bool jac_comm_send(JacCommunications *c, const char *line);
 /* Poll without blocking; false means the device is closed. */
 bool jac_comm_poll(JacCommunications *c);
+/* Best-effort bounded output drain for orderly disconnect; no RX callbacks. */
+bool jac_comm_flush(JacCommunications *c, unsigned timeout_ms);
 const char *jac_comm_error(const JacCommunications *c);
 #endif

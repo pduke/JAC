@@ -10,12 +10,33 @@ static unsigned long lastProbe, lastUpdate;
 static uint32_t count;
 static void paint() {
     jac_blank(); jac_send();
-    jac_addtext(0, F("JAC library smoke test")); jac_size(F("LARGE")); jac_send();
+
+    // Center the heading across the available width.
+    jac_addtext(0, F("JAC library smoke test"));
+    jac_size(F("LARGE")); jac_weight(1); jac_gravity(F("CENTER")); jac_send();
     jac_newline(); jac_send();
-    jac_addtext(1, F("0")); jac_send();
+    jac_addline(); jac_send();
+    jac_addspace(); jac_height(F("SMALL")); jac_send();
+
+    // Center the counter label and its larger numeric display.
+    jac_addtext(0, F("Counter"));
+    jac_weight(1); jac_gravity(F("CENTER")); jac_send();
     jac_newline(); jac_send();
+    jac_addtext(1, F("0"));
+    jac_size(F("LARGE")); jac_weight(1); jac_gravity(F("CENTER")); jac_send();
+    jac_newline(); jac_send();
+    jac_addspace(); jac_height(F("MEDIUM")); jac_send();
+    jac_addline(); jac_send();
+    jac_addspace(); jac_height(F("SMALL")); jac_send();
+
+    // Flexible outer and middle spaces keep the controls balanced.
+    jac_addspace(); jac_weight(1); jac_send();
     jac_addbutton(2, F("Reset counter")); jac_send();
-    jac_addswitch(3, F("Board LED")); jac_state(enabled ? F("ON") : F("OFF")); jac_send();
+    jac_addspace(); jac_weight(1); jac_send();
+    jac_addswitch(3, F("Board LED"));
+    jac_state(enabled ? F("ON") : F("OFF")); jac_send();
+    jac_addspace(); jac_weight(1); jac_send();
+    jac_newline(); jac_send();
 }
 static void update() {
     char digits[11];

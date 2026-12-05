@@ -27,7 +27,7 @@ struct JacDiagnostics {
     GtkWidget *entry, *combo, *suite;
     guint predefined_count;
     gboolean painting, connected;
-    GtkWidget *test_row, *entry_row, *simulate_row;
+    GtkWidget *test_row, *entry_row, *simulate_row, *connect;
     GHashTable *history;
     GQueue manual_history;
     JacReceive receive;
@@ -288,9 +288,16 @@ JacDiagnostics *jac_diagnostics_new(GtkWindow *window)
     add_button(row, "Send REQ", G_CALLBACK(submit_line), d);
     row = gtk_box_new(GTK_ORIENTATION_HORIZONTAL, 8);
     gtk_box_append(GTK_BOX(d->page), row);
-    d->simulate_row = row;
-    add_button(row, "Test error", G_CALLBACK(test_error), d);
-    add_button(row, "Test info", G_CALLBACK(test_info), d);
+    d->simulate_row = gtk_box_new(GTK_ORIENTATION_HORIZONTAL, 8);
+    gtk_box_append(GTK_BOX(row), d->simulate_row);
+    add_button(d->simulate_row, "Test error", G_CALLBACK(test_error), d);
+    add_button(d->simulate_row, "Test info", G_CALLBACK(test_info), d);
+    GtkWidget *spacer = gtk_box_new(GTK_ORIENTATION_HORIZONTAL, 0);
+    gtk_widget_set_hexpand(spacer, TRUE);
+    gtk_box_append(GTK_BOX(row), spacer);
+    d->connect = gtk_button_new_with_label("Connect");
+    gtk_widget_set_sensitive(d->connect, FALSE);
+    gtk_box_append(GTK_BOX(row), d->connect);
     d->notice = gtk_label_new("Manual test mode — commands are processed locally; no AVR connection.");
     gtk_label_set_wrap(GTK_LABEL(d->notice), TRUE);
     gtk_label_set_xalign(GTK_LABEL(d->notice), 0);
@@ -312,6 +319,7 @@ JacDiagnostics *jac_diagnostics_new(GtkWindow *window)
 }
 GtkWidget *jac_diagnostics_page(JacDiagnostics *d) { return d->page; }
 GtkWidget *jac_diagnostics_counter(JacDiagnostics *d) { return d->counter; }
+GtkWidget *jac_diagnostics_connection_button(JacDiagnostics *d) { return d->connect; }
 void jac_diagnostics_free(JacDiagnostics *d)
 {
     if (d->chooser) {

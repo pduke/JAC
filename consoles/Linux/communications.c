@@ -13,6 +13,8 @@
 #include <stdlib.h>
 #include <string.h>
 #include <termios.h>
+#include <time.h>
+#include <sys/ioctl.h>
 #include <unistd.h>
 #define TX_LIMIT (1024u * 1024u)
 struct JacCommunications {
@@ -114,4 +116,39 @@ bool jac_comm_poll(JacCommunications *c) {
         if(c->tx_start==c->tx_end)c->tx_start=c->tx_end=0;
     }
     return true;
+}
+
+/* Bounded best-effort drain: never use an unbounded tcdrain on a stalled port.
+ * Driver queue empty is not proof of reception by the remote application. */
+static long long monotonic_ms(void) {
+    struct timespec ts;
+    if(clock_gettime(CLOCK_MONOTONIC,&ts)<0)return -1;
+    return (long long)ts.tv_sec*1000+ts.tv_nsec/1000000;
+}
+bool jac_comm_flush(JacCommunications *c,unsigned timeout_ms) {
+    if(!jac_comm_connected(c)||c->failed)return false;
+    long long start=monotonic_ms();
+    if(start<0)return false;
+    for(;;) {
+        long long now=monotonic_ms();
+        if(now<0||now-start>=timeout_ms)return false;
+        int wait=(int)(timeout_ms-(now-start));
+        if(c->tx_start==c->tx_end) {
+            int queued=0;
+            if(ioctl(c->fd,TIOCOUTQ,&queued)<0)return false;
+            if(!queued)return true;
+            /* Do not spin on a driver whose output is flow-controlled. */
+            if(poll(NULL,0,wait>5?5:wait)<0 && errno!=EINTR)return false;
+            continue;
+        }
+        struct pollfd p={.fd=c->fd,.events=POLLOUT};
+        int r=poll(&p,1,wait);
+        if(r<0){if(errno==EINTR)continue;return false;}
+        if(!r || (p.revents&(POLLERR|POLLHUP|POLLNVAL)))return false;
+        if(p.revents&POLLOUT) {
+            ssize_t n=write(c->fd,c->tx+c->tx_start,c->tx_end-c->tx_start);
+            if(n<0 && errno!=EAGAIN && errno!=EWOULDBLOCK && errno!=EINTR)return false;
+            if(n>0)c->tx_start+=(size_t)n;
+        }
+    }
 }

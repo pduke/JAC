@@ -341,6 +341,25 @@ static void restore_mapped(GtkWidget *widget,gpointer data) {
     if(!c->geometry_timer)
         c->geometry_timer=g_timeout_add(500,poll_geometry,widget);
 }
+/* Queue and flush the last notification before enabling local testing or closing.
+ * A blocked or lost device must not prevent the operator from disconnecting. */
+static void send_notification(JacConfiguration *c, const char *line) {
+    if (!jac_comm_send(c->comm,line)) {
+        char *msg=g_strdup_printf("Cannot queue connection notification | Reply: %s",line);
+        jac_diagnostics_log_safe(c->diagnostics,JAC_ERROR,msg);g_free(msg);
+        return;
+    }
+    /* Match the regular TX log convention: accepted by the transport queue. */
+    jac_diagnostics_log_safe(c->diagnostics,JAC_TX,line);
+    if (!jac_comm_flush(c->comm,250)) {
+        char *msg=g_strdup_printf("Connection notification could not be drained | Reply: %s",line);
+        jac_diagnostics_log_safe(c->diagnostics,JAC_ERROR,msg);g_free(msg);
+    }
+}
+static void notify_disconnect(JacConfiguration *c) {
+    if(jac_comm_connected(c->comm))
+        send_notification(c,"{\"REP\":\"DISCONNECT\"}");
+}
 static gboolean save_on_close(GtkWindow *window,gpointer data) {
     JacConfiguration *c=data;
     if(c->geometry_timer) {g_source_remove(c->geometry_timer);c->geometry_timer=0;}
@@ -348,7 +367,7 @@ static gboolean save_on_close(GtkWindow *window,gpointer data) {
     c->window_maximized=gtk_window_is_maximized(window);
     save(c);
     if(c->comm_timer){g_source_remove(c->comm_timer);c->comm_timer=0;}
-    if(c->comm)jac_comm_close(c->comm);
+    if(c->comm){notify_disconnect(c);jac_comm_close(c->comm);}
     return FALSE;
 }
 void jac_configuration_restore_window(JacConfiguration *c,GtkWindow *window) {
@@ -383,8 +402,13 @@ static void update_connection(JacConfiguration *c) {
     const char *state=live?"Connected":busy?"Connecting / waiting for device":"Disconnected";
     gtk_label_set_text(GTK_LABEL(c->status),state);
     gtk_label_set_text(GTK_LABEL(c->host_status),state);
-    gtk_button_set_label(GTK_BUTTON(c->connect),live?"Disconnect":busy?"Cancel":"Connect");
-    gtk_widget_set_sensitive(c->connect,live||busy||available(c));
+    const char *button_label=live?"Disconnect":busy?"Cancel":"Connect";
+    gboolean can_connect=live||busy||available(c);
+    GtkWidget *diag_connect=jac_diagnostics_connection_button(c->diagnostics);
+    gtk_button_set_label(GTK_BUTTON(c->connect),button_label);
+    gtk_widget_set_sensitive(c->connect,can_connect);
+    gtk_button_set_label(GTK_BUTTON(diag_connect),button_label);
+    gtk_widget_set_sensitive(diag_connect,can_connect);
     gtk_widget_set_sensitive(c->grid,!live&&!busy);
     gtk_widget_set_sensitive(c->autoconnect,!live&&!busy);
     gtk_widget_set_sensitive(c->reconnect,!live&&!busy);
@@ -395,6 +419,7 @@ static void incoming(void *data,const char *line) {JacConfiguration *c=data;jac_
 static void framing_error(void *data,const char *line) {JacConfiguration *c=data;jac_diagnostics_log_safe(c->diagnostics,JAC_ERROR,line);}
 static gboolean outgoing(gpointer data,const char *line) {JacConfiguration *c=data;return jac_comm_send(c->comm,line);}
 static void disconnected(JacConfiguration *c,gboolean lost) {
+    if(!lost)notify_disconnect(c);
     jac_comm_close(c->comm);
     jac_application_set_sender(c->application,NULL,NULL);
     jac_diagnostics_set_connected(c->diagnostics,FALSE);
@@ -414,6 +439,7 @@ static void connect_device(JacConfiguration *c) {
         jac_diagnostics_set_connected(c->diagnostics,TRUE);
         char *msg=g_strdup_printf("Connected to %s at %s baud, %s data bits, %s parity, %s stop bits, %s flow control",c->selected,setting(c,0),setting(c,1),setting(c,2),setting(c,3),setting(c,4));
         jac_diagnostics_log_safe(c->diagnostics,JAC_INFO,msg);g_free(msg);
+        send_notification(c,"{\"REP\":\"CONNECT\"}");
     } else {
         c->retry=retry;c->next_attempt=g_get_monotonic_time()+5*G_USEC_PER_SEC;
         char *msg=g_strdup_printf("Cannot open %s: %s",c->selected,jac_comm_error(c->comm));
@@ -443,6 +469,7 @@ void jac_configuration_start(JacConfiguration *c,JacApplication *a,JacDiagnostic
     c->comm=jac_comm_new(incoming,framing_error,c);
     if(!c->comm){jac_diagnostics_log_safe(d,JAC_ERROR,"Cannot allocate serial transport");return;}
     g_signal_connect(c->connect,"clicked",G_CALLBACK(connect_clicked),c);
+    g_signal_connect(jac_diagnostics_connection_button(d),"clicked",G_CALLBACK(connect_clicked),c);
     c->retry=c->selected&&*c->selected&&gtk_check_button_get_active(GTK_CHECK_BUTTON(c->autoconnect));
     c->next_attempt=g_get_monotonic_time();
     c->comm_timer=g_timeout_add(10,poll_comm,c);update_connection(c);
