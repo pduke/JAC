@@ -20,13 +20,16 @@ PROGRAMMER ?= arduino
 UPLOAD_BAUD ?= 57600
 PORT ?=
 COMMON := ../common
+DOWNLOADS := $(abspath ../../downloads)
+PACKAGE := $(DOWNLOADS)/JACClient-AVR.zip
+STAGE := $(CURDIR)/.build/package/JACClient-AVR
 BUILD := .build/$(MCU)-$(F_CPU)-$(BAUD)-$(JAC_UART_RX_SIZE)-$(JAC_RX_SIZE)
 CPPFLAGS += -I. -I$(COMMON) -DF_CPU=$(F_CPU) -DBAUD=$(BAUD) -DJAC_UART_RX_SIZE=$(JAC_UART_RX_SIZE) -DJAC_RX_SIZE=$(JAC_RX_SIZE)
 CFLAGS := -mmcu=$(MCU) -Os -std=gnu99 -Wall -Wextra -Werror -ffunction-sections -fdata-sections
 LIB := $(BUILD)/libjacclient.a
 ELF := $(BUILD)/LibrarySmokeTest.elf
 HEX := $(BUILD)/LibrarySmokeTest.hex
-.PHONY: all library size upload clean test check-strings
+.PHONY: all library size upload clean test check-strings package
 all: $(HEX)
 library: $(LIB) $(BUILD)/jac-uart.o
 $(BUILD):
@@ -65,3 +68,18 @@ test:
 	.build/test/demo-test
 	.build/test/demo-test-18432
 	sh tests/check-strings.sh $(NM) .build/test/demo-test
+
+# Stage only distributable sources, keeping the repository-relative layout.
+package:
+	rm -rf "$(STAGE)"
+	mkdir -p "$(STAGE)/libraries/AVR" "$(STAGE)/libraries/common" "$(STAGE)/tests" "$(STAGE)/protocol" "$(DOWNLOADS)"
+	cp Makefile README.md PACKAGE.md jac-uart.c jac-uart.h "$(STAGE)/libraries/AVR/"
+	cp -R examples tests images "$(STAGE)/libraries/AVR/"
+	cp $(COMMON)/Makefile $(COMMON)/README.md $(COMMON)/jac-client*.c $(COMMON)/jac-client*.h "$(STAGE)/libraries/common/"
+	cp ../../tests/client-tx-test.c ../../tests/client-rx-test.c ../../tests/client-values-test.c "$(STAGE)/tests/"
+	cp ../../protocol/JAC-Protocol.md "$(STAGE)/protocol/"
+	cp ../../LICENSE "$(STAGE)/"
+	cp PACKAGE.md "$(STAGE)/README.md"
+	rm -f "$(CURDIR)/.build/JACClient-AVR.zip"
+	cd "$(CURDIR)/.build/package" && zip -qr "$(CURDIR)/.build/JACClient-AVR.zip" JACClient-AVR -x '*/.build/*' '*/.git/*' '*/.test-build/*'
+	mv "$(CURDIR)/.build/JACClient-AVR.zip" "$(PACKAGE)"

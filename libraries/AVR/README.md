@@ -1,10 +1,14 @@
 # JAC native AVR C client
 
-Paul Duke — MIT license. Native C, without the Arduino runtime. Supported development targets are ATmega328P and ATmega168. The 16 MHz Nano and the standalone ATmega328P at 18.432 MHz have been hardware tested; standalone ATmega168 testing is still pending.
+Paul Duke — MIT license. Native C, without the Arduino runtime. Supported development targets are ATmega328P and ATmega168. The 16 MHz Nano and standalone ATmega328P and ATmega168 at 18.432 MHz have been hardware tested. The ATmega168 was the original NerdKits chip; the ATmega328P is our ongoing development target.
+
+![Standalone AVR development breadboard](images/standalone-avr.webp)
+
+*December 2026: Pro Micro ISP programmer, standalone ATmega328P, 18.432 MHz crystal, application LED and original NerdKits serial cable.*
 
 ## Build and programming reference
 
-All commands below run from `libraries/AVR` in the JAC repository. On the development desktop:
+All commands below run from `libraries/AVR` in the JAC repository or extracted AVR distribution. On the development desktop:
 
 ```sh
 cd ~/Documents/WebSites/gethub/JAC/libraries/AVR
@@ -13,7 +17,7 @@ cd ~/Documents/WebSites/gethub/JAC/libraries/AVR
 On another computer, use the corresponding checkout directory. Install tools on Debian if needed:
 
 ```sh
-sudo apt install build-essential gcc-avr avr-libc binutils-avr avrdude
+sudo apt install build-essential gcc-avr avr-libc binutils-avr avrdude zip unzip
 ```
 
 ### Makefile targets
@@ -26,6 +30,7 @@ sudo apt install build-essential gcc-avr avr-libc binutils-avr avrdude
 | `make size` | Report linked flash and static SRAM and individual object sizes. |
 | `make check-strings` | Verify actual AVR linker removal of unused strings. |
 | `make upload` | Build and upload via a serial bootloader; specify PORT. |
+| `make package` | Generate the self-contained `../../downloads/JACClient-AVR.zip` source distribution. |
 | `make clean` | Remove local `.build/` output for all configurations. |
 
 ### Configurable variables
@@ -86,7 +91,7 @@ avrdude -p atmega328p -c arduino -P /dev/ttyACM0 -b 115200 \
     -U flash:w:.build/atmega328p-18432000UL-115200-64-64/LibrarySmokeTest.hex:i
 ```
 
-### Standalone ATmega168 (build example; physical validation pending)
+### Standalone ATmega168 (18.432 MHz hardware tested)
 
 For a chip actually running at 16 MHz:
 
@@ -100,7 +105,7 @@ For a chip actually running at 18.432 MHz:
 make MCU=atmega168 F_CPU=18432000UL && make size MCU=atmega168 F_CPU=18432000UL && make check-strings MCU=atmega168 F_CPU=18432000UL
 ```
 
-Example ISP upload for the latter configuration with the same Pro Micro programmer. Verify the signature and fuses first, using the read command above with `-p atmega168`. A 16 MHz build instead uses the `16000000UL` directory. Do not use a 328P HEX file or force a mismatched device signature.
+Hardware-tested ISP upload for the latter configuration with the same Pro Micro programmer. Verify the signature and fuses first, using the read command above with `-p atmega168`. A 16 MHz build instead uses the `16000000UL` directory. Do not use a 328P HEX file or force a mismatched device signature.
 
 ```sh
 avrdude -p atmega168 -c arduino -P /dev/ttyACM0 -b 115200 \
@@ -130,7 +135,7 @@ Connect JAC to the UART adapter (not the ISP programmer) at 115200 baud, 8N1, no
 | Shared strings, 16 MHz, 328P | 5198 | 172 |
 | Shared strings, 18.432 MHz, 328P | 5196 | 172 |
 
-The last build passed actual AVR linker checks and standalone hardware testing. Static SRAM excludes stack. Updated standalone ATmega168 and Arduino hardware regression tests remain pending. A permanent AVR distribution package is not yet available.
+The last build passed actual AVR linker checks and standalone hardware testing. Static SRAM excludes stack. The updated standalone ATmega168 and Arduino Nano also passed hardware regression testing. The updated Nano Arduino sketch reported 6062 bytes flash and 286 bytes global SRAM. The updated ATmega168 memory figures were not recorded separately.
 
 ## UART transport
 
@@ -142,7 +147,7 @@ The maintained common source is in `../common/`. Link the archive with `jac-uart
 
 Connect the JAC console at 115200 8N1, no flow control. The demo probes DATETIME once per second until a complete reply, then draws the existing Arduino smoke test screen. The counter increments each second, the button resets it, and the switch controls PB5 (Nano D13, DIP pin 19). CONNECT and DISCONNECT are intentionally ignored. Timer0 is configured for a 1 ms CTC interrupt and is owned by the demo only; the demo selects prescaler 64 or 256 at compile time, requiring an exact 1 ms tick and 1–256 timer counts. At 16 MHz it uses 64 and OCR0A=249; at 18.432 MHz it uses 256 and OCR0A=71. UART RX/TX are PD0/PD1 (DIP pins 2/3). A standalone target needs the appropriate clock, power, reset, decoupling and logic-level UART adapter; no RS-232 voltage levels. No fuse or ISP settings are changed by the build.
 
-Standalone ATmega168 testing and a permanent distributable AVR package remain pending.
+Both standalone processors retained application state across disconnect/reconnect in hardware testing.
 
 ## Shared protocol values
 
@@ -161,3 +166,13 @@ The common library archive now includes `jac-client-strings.o` alongside TX/RX.
 the six public constants used by this demo and rejects unused public constants,
 selected duplicate/missing wire symbols, and shared strings in data/BSS.
 `make test` also runs a host section-GC simulation, not an AVR flash measurement.
+
+## Source distribution
+
+Run `make package` here to regenerate `../../downloads/JACClient-AVR.zip`.
+The ZIP preserves the repository-relative layout and includes the shared C core,
+UART driver, demonstration, host tests, protocol specification, documentation and
+MIT license. No Arduino runtime or repository checkout is required. See
+[package quick start](PACKAGE.md). `make clean` removes staging/build output,
+not the downloadable ZIP. The shared core is maintained only in `libraries/common`;
+packaged copies are generated, not separately maintained.
