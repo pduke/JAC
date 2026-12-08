@@ -19,7 +19,13 @@ int jac_read(void) { return *rx ? (unsigned char)*rx++ : -1; }
 static void clear(void) { used=0; tx[0]=0; }
 static void advance(unsigned n) { while(n--) TIMER0_COMPA_vect(); }
 int main(void) {
-    setup(); loop(); assert(!strcmp(tx,"{\"REQ\":\"DATETIME\"}\n")); clear();
+    setup();
+#if F_CPU == 16000000UL
+    assert(OCR0A == 249 && TCCR0B == (_BV(CS01) | _BV(CS00)));
+#elif F_CPU == 18432000UL
+    assert(OCR0A == 71 && TCCR0B == _BV(CS02));
+#endif
+    loop(); assert(!strcmp(tx,"{\"REQ\":\"DATETIME\"}\n")); clear();
     advance(999); loop(); assert(!used); advance(1); loop(); assert(strstr(tx,"DATETIME")); clear();
     rx="{\"REP\":\"DATETIME\",\"YEAR\":\"2026\",\"MONTH\":\"12\",\"DAY\":\"4\",\"HOUR\":\"7\",\"MINUTE\":\"0\",\"SECOND\":\"0\",\"WEEKDAY\":\"5\"}\n";
     loop(); assert(strstr(tx,"\"REQ\":\"BLANK\"")); assert(strstr(tx,"\"REQ\":\"ADDSWITCH\"")); assert(strstr(tx,"\"GRAVITY\":\"CENTER\"")); clear();

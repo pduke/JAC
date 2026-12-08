@@ -10,7 +10,7 @@ SECTION_FLAGS = -ffunction-sections -fdata-sections
 
 BUILD := .build
 LIB := $(BUILD)/libjacclient.a
-OBJECTS := $(BUILD)/jac-client-tx.o $(BUILD)/jac-client-rx.o
+OBJECTS := $(BUILD)/jac-client-tx.o $(BUILD)/jac-client-rx.o $(BUILD)/jac-client-strings.o
 
 .PHONY: all test size clean
 all: $(LIB)
@@ -18,18 +18,19 @@ all: $(LIB)
 $(BUILD):
 	mkdir -p $@
 
-$(BUILD)/%.o: %.c jac-client.h | $(BUILD)
+$(BUILD)/%.o: %.c jac-client.h jac-client-values.h jac-client-strings.h | $(BUILD)
 	$(CC) $(CPPFLAGS) $(CFLAGS) $(SECTION_FLAGS) -c $< -o $@
 
 $(LIB): $(OBJECTS)
 	$(AR) rcs $@ $^
 
-$(BUILD)/client-%-test: ../../tests/client-%-test.c jac-client.h $(LIB)
+$(BUILD)/client-%-test: ../../tests/client-%-test.c jac-client.h jac-client-values.h $(LIB)
 	$(CC) $(CPPFLAGS) $(CFLAGS) $(SECTION_FLAGS) -I. $< $(LIB) $(LDFLAGS) -Wl,--gc-sections $(LDLIBS) -o $@
 
-test: $(BUILD)/client-tx-test $(BUILD)/client-rx-test
+test: $(BUILD)/client-tx-test $(BUILD)/client-rx-test $(BUILD)/client-values-test
 	$(BUILD)/client-tx-test
 	$(BUILD)/client-rx-test
+	$(BUILD)/client-values-test
 
 size: $(LIB)
 	$(SIZE) $(OBJECTS)

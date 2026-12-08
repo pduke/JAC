@@ -1,0 +1,121 @@
+/* JAC - JSON Automation Console
+ * Author: Paul Duke
+ * SPDX-License-Identifier: MIT
+ */
+#include "jac-client-strings.h"
+/* Older AVR GCC groups PROGMEM objects even with explicit section attributes. Unique
+ * sections allow --gc-sections to discard individual unused strings.
+ * The AVR linker places .progmem.* in flash, not in initialized SRAM. */
+#ifdef __AVR__
+#define JAC_DEFINE(name, text) const char name[] __attribute__((section(".progmem.data." #name))) = text
+#else
+#define JAC_DEFINE(name, text) const char name[] = text
+#endif
+/* Public values */
+JAC_DEFINE(jac_value_LEFT, "LEFT");
+JAC_DEFINE(jac_value_CENTER, "CENTER");
+JAC_DEFINE(jac_value_RIGHT, "RIGHT");
+JAC_DEFINE(jac_value_TOP, "TOP");
+JAC_DEFINE(jac_value_BOTTOM, "BOTTOM");
+JAC_DEFINE(jac_value_FILL, "FILL");
+JAC_DEFINE(jac_value_SMALL, "SMALL");
+JAC_DEFINE(jac_value_MEDIUM, "MEDIUM");
+JAC_DEFINE(jac_value_LARGE, "LARGE");
+JAC_DEFINE(jac_value_ON, "ON");
+JAC_DEFINE(jac_value_OFF, "OFF");
+JAC_DEFINE(jac_value_YES, "YES");
+JAC_DEFINE(jac_value_NO, "NO");
+JAC_DEFINE(jac_value_TEXT_NORMAL, "TEXT_NORMAL");
+JAC_DEFINE(jac_value_TEXT_UPPER, "TEXT_UPPER");
+JAC_DEFINE(jac_value_INTEGER, "INTEGER");
+JAC_DEFINE(jac_value_SIGNED_INTEGER, "SIGNED_INTEGER");
+JAC_DEFINE(jac_value_DECIMAL, "DECIMAL");
+JAC_DEFINE(jac_value_SIGNED_DECIMAL, "SIGNED_DECIMAL");
+JAC_DEFINE(jac_value_PASSWORD, "PASSWORD");
+JAC_DEFINE(jac_value_CIRCLE, "CIRCLE");
+JAC_DEFINE(jac_value_BOX, "BOX");
+JAC_DEFINE(jac_value_HORIZONTAL, "HORIZONTAL");
+JAC_DEFINE(jac_value_VERTICAL, "VERTICAL");
+JAC_DEFINE(jac_value_APPLICATION, "APPLICATION");
+JAC_DEFINE(jac_value_DEVELOPMENT, "DEVELOPMENT");
+
+/* Internal wire names */
+JAC_DEFINE(jac_wire_ACTION, "ACTION");
+JAC_DEFINE(jac_wire_ADDBUTTON, "ADDBUTTON");
+JAC_DEFINE(jac_wire_ADDCHECK, "ADDCHECK");
+JAC_DEFINE(jac_wire_ADDCOLOR, "ADDCOLOR");
+JAC_DEFINE(jac_wire_ADDCOLORDISPLAY, "ADDCOLORDISPLAY");
+JAC_DEFINE(jac_wire_ADDEDIT, "ADDEDIT");
+JAC_DEFINE(jac_wire_ADDLINE, "ADDLINE");
+JAC_DEFINE(jac_wire_ADDLIST, "ADDLIST");
+JAC_DEFINE(jac_wire_ADDLISTITEM, "ADDLISTITEM");
+JAC_DEFINE(jac_wire_ADDRADIOBUTTON, "ADDRADIOBUTTON");
+JAC_DEFINE(jac_wire_ADDSEEK, "ADDSEEK");
+JAC_DEFINE(jac_wire_ADDSPACE, "ADDSPACE");
+JAC_DEFINE(jac_wire_ADDSWITCH, "ADDSWITCH");
+JAC_DEFINE(jac_wire_ADDTEXT, "ADDTEXT");
+JAC_DEFINE(jac_wire_BLANK, "BLANK");
+JAC_DEFINE(jac_wire_COLOR, "COLOR");
+JAC_DEFINE(jac_wire_CONNECT, "CONNECT");
+JAC_DEFINE(jac_wire_DATETIME, "DATETIME");
+JAC_DEFINE(jac_wire_DAY, "DAY");
+JAC_DEFINE(jac_wire_DISCONNECT, "DISCONNECT");
+JAC_DEFINE(jac_wire_DURATION, "DURATION");
+JAC_DEFINE(jac_wire_GETBUTTON, "GETBUTTON");
+JAC_DEFINE(jac_wire_GETCHECK, "GETCHECK");
+JAC_DEFINE(jac_wire_GETCOLOR, "GETCOLOR");
+JAC_DEFINE(jac_wire_GETCONSOLE, "GETCONSOLE");
+JAC_DEFINE(jac_wire_GETEDIT, "GETEDIT");
+JAC_DEFINE(jac_wire_GETLIST, "GETLIST");
+JAC_DEFINE(jac_wire_GETLISTTEXT, "GETLISTTEXT");
+JAC_DEFINE(jac_wire_GETRADIOGROUP, "GETRADIOGROUP");
+JAC_DEFINE(jac_wire_GETSEEK, "GETSEEK");
+JAC_DEFINE(jac_wire_GETSWITCH, "GETSWITCH");
+JAC_DEFINE(jac_wire_GRAVITY, "GRAVITY");
+JAC_DEFINE(jac_wire_HEIGHT, "HEIGHT");
+JAC_DEFINE(jac_wire_HOUR, "HOUR");
+JAC_DEFINE(jac_wire_ID, "ID");
+JAC_DEFINE(jac_wire_INDEX, "INDEX");
+JAC_DEFINE(jac_wire_LENGTH, "LENGTH");
+JAC_DEFINE(jac_wire_LEVEL, "LEVEL");
+JAC_DEFINE(jac_wire_LISTTIMEZONES, "LISTTIMEZONES");
+JAC_DEFINE(jac_wire_LIVE, "LIVE");
+JAC_DEFINE(jac_wire_LOG, "LOG");
+JAC_DEFINE(jac_wire_MAX, "MAX");
+JAC_DEFINE(jac_wire_MIN, "MIN");
+JAC_DEFINE(jac_wire_MINUTE, "MINUTE");
+JAC_DEFINE(jac_wire_MODE, "MODE");
+JAC_DEFINE(jac_wire_MONTH, "MONTH");
+JAC_DEFINE(jac_wire_NEWLINE, "NEWLINE");
+JAC_DEFINE(jac_wire_ORIENTATION, "ORIENTATION");
+JAC_DEFINE(jac_wire_PLATFORM, "PLATFORM");
+JAC_DEFINE(jac_wire_RADIOGROUP, "RADIOGROUP");
+JAC_DEFINE(jac_wire_RATE, "RATE");
+JAC_DEFINE(jac_wire_REP, "REP");
+JAC_DEFINE(jac_wire_SECOND, "SECOND");
+JAC_DEFINE(jac_wire_SELECTED, "SELECTED");
+JAC_DEFINE(jac_wire_SETBUTTON, "SETBUTTON");
+JAC_DEFINE(jac_wire_SETCHECK, "SETCHECK");
+JAC_DEFINE(jac_wire_SETCOLOR, "SETCOLOR");
+JAC_DEFINE(jac_wire_SETCOLORDISPLAY, "SETCOLORDISPLAY");
+JAC_DEFINE(jac_wire_SETEDIT, "SETEDIT");
+JAC_DEFINE(jac_wire_SETLIST, "SETLIST");
+JAC_DEFINE(jac_wire_SETMODE, "SETMODE");
+JAC_DEFINE(jac_wire_SETRADIOGROUP, "SETRADIOGROUP");
+JAC_DEFINE(jac_wire_SETSEEK, "SETSEEK");
+JAC_DEFINE(jac_wire_SETSWITCH, "SETSWITCH");
+JAC_DEFINE(jac_wire_SETTEXT, "SETTEXT");
+JAC_DEFINE(jac_wire_SHAPE, "SHAPE");
+JAC_DEFINE(jac_wire_SIZE, "SIZE");
+JAC_DEFINE(jac_wire_STATE, "STATE");
+JAC_DEFINE(jac_wire_TEXT, "TEXT");
+JAC_DEFINE(jac_wire_TIMEZONE, "TIMEZONE");
+JAC_DEFINE(jac_wire_TITLE, "TITLE");
+JAC_DEFINE(jac_wire_TOAST, "TOAST");
+JAC_DEFINE(jac_wire_TYPE, "TYPE");
+JAC_DEFINE(jac_wire_VALIGN, "VALIGN");
+JAC_DEFINE(jac_wire_VERSION, "VERSION");
+JAC_DEFINE(jac_wire_WEEKDAY, "WEEKDAY");
+JAC_DEFINE(jac_wire_WEIGHT, "WEIGHT");
+JAC_DEFINE(jac_wire_WIDTH, "WIDTH");
+JAC_DEFINE(jac_wire_YEAR, "YEAR");

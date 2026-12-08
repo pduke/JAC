@@ -6,6 +6,14 @@
 #define JAC_ARDUINO_H
 #include <Arduino.h>
 #include "jac-client.h"
+#ifdef __AVR__
+/* Select the flash overload without copying the shared string. */
+#undef JAC_VALUE
+#define JAC_VALUE(name) reinterpret_cast<const __FlashStringHelper *>(jac_value_##name)
+inline int jac_value_is(const char *received, const __FlashStringHelper *expected) {
+    return jac_value_is(received, reinterpret_cast<const char *>(expected));
+}
+#endif
 /* One active stream. Caller configures serial speed before calling. */
 void jac_begin(Stream &stream);
 void jac_end();

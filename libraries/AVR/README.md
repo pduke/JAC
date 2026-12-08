@@ -1,32 +1,136 @@
 # JAC native AVR C client
 
-Paul Duke — MIT license. Initial development target: ATmega328P Nano with old bootloader, 16 MHz. ATmega168 is a second intended target; actual target compilation and hardware verification pending.
+Paul Duke — MIT license. Native C, without the Arduino runtime. Supported development targets are ATmega328P and ATmega168. The 16 MHz Nano and the standalone ATmega328P at 18.432 MHz have been hardware tested; standalone ATmega168 testing is still pending.
 
-## Build and test
+## Build and programming reference
 
-From this directory on Debian:
-
-```sh
-sudo apt install gcc-avr avr-libc binutils-avr avrdude
-make test
-make && make size
-```
-
-`make test` uses the host C compiler and simulated registers, flash access and interrupts. It checks driver and demo logic, not hardware timing. `make` builds a native ELF and HEX under `.build/`; no Arduino core or IDE is used. `make size` reports linked flash and static SRAM (not stack usage). `make library` builds the common core archive and optional UART object. `make clean` removes only local build output.
-
-Disconnect JAC before upload. For the previously tested old Nano with FTDI:
+All commands below run from `libraries/AVR` in the JAC repository. On the development desktop:
 
 ```sh
-make upload PORT=/dev/ttyUSB0
+cd ~/Documents/WebSites/gethub/JAC/libraries/AVR
 ```
 
-Defaults: `MCU=atmega328p F_CPU=16000000UL BAUD=115200 PROGRAMMER=arduino UPLOAD_BAUD=57600`. Override `UPLOAD_BAUD=115200` for a suitable newer bootloader. The upload target writes flash only, with no fuse operations. The bootloader baud is unrelated to the application baud. Confirm the actual serial port and bootloader before upload.
+On another computer, use the corresponding checkout directory. Install tools on Debian if needed:
 
 ```sh
-make MCU=atmega168 && make MCU=atmega168 size
+sudo apt install build-essential gcc-avr avr-libc binutils-avr avrdude
 ```
 
-Build directories are separated by MCU, clock, baud and buffer configuration. The 168 needs its own compiled HEX. Do not use the Nano upload defaults for a standalone ISP programmer; ISP setup and fuse configuration will be verified separately.
+### Makefile targets
+
+| Target | Purpose |
+| --- | --- |
+| `make` | Compile the demo and generate ELF and HEX files. |
+| `make library` | Build the common core archive and UART object. |
+| `make test` | Run host UART/demo simulations at 16 and 18.432 MHz (demo), plus host linker checks. |
+| `make size` | Report linked flash and static SRAM and individual object sizes. |
+| `make check-strings` | Verify actual AVR linker removal of unused strings. |
+| `make upload` | Build and upload via a serial bootloader; specify PORT. |
+| `make clean` | Remove local `.build/` output for all configurations. |
+
+### Configurable variables
+
+| Variable | Default | Meaning |
+| --- | --- | --- |
+| `MCU` | `atmega328p` | Target AVR; also `atmega168`. |
+| `F_CPU` | `16000000UL` | Actual processor clock in Hz. |
+| `BAUD` | `115200` | JAC application UART baud. |
+| `JAC_UART_RX_SIZE` | `64` | UART RX ring allocation. |
+| `JAC_RX_SIZE` | `64` | Common parser value buffer. |
+| `PORT` | unset | Serial programming device. |
+| `PROGRAMMER` | `arduino` | avrdude programmer protocol for upload. |
+| `UPLOAD_BAUD` | `57600` | Programmer/bootloader communication baud, not JAC baud. |
+
+Pass the same MCU, clock, baud and buffer overrides to each build, size and check command. Build output is separated by configuration under `.build/MCU-F_CPU-BAUD-JAC_UART_RX_SIZE-JAC_RX_SIZE/`. `F_CPU` does not set clock fuses or change the physical clock.
+
+### Native C on an older Arduino Nano (ATmega328P, 16 MHz)
+
+Disconnect the JAC console before uploading. The following uses the previously tested old bootloader and FTDI port (confirm your actual device):
+
+```sh
+make test && make MCU=atmega328p F_CPU=16000000UL && make size MCU=atmega328p F_CPU=16000000UL && make check-strings MCU=atmega328p F_CPU=16000000UL
+make upload MCU=atmega328p F_CPU=16000000UL PORT=/dev/ttyUSB0 UPLOAD_BAUD=57600
+```
+
+For a board with a compatible 115200 baud serial bootloader, such as a standard Uno, use `UPLOAD_BAUD=115200` and its actual port (example `/dev/ttyACM0`). This is a native C build, not an Arduino sketch. The standard Uno example has not been physically verified in this native development increment.
+
+```sh
+make upload MCU=atmega328p F_CPU=16000000UL PORT=/dev/ttyACM0 UPLOAD_BAUD=115200
+```
+
+### Standalone ATmega328P, 18.432 MHz (hardware tested)
+
+```sh
+make MCU=atmega328p F_CPU=18432000UL && make size MCU=atmega328p F_CPU=18432000UL && make check-strings MCU=atmega328p F_CPU=18432000UL
+```
+
+The generated firmware is `.build/atmega328p-18432000UL-115200-64-64/LibrarySmokeTest.hex`.
+
+Our tested ISP setup is a Pro Micro (ATmega32U4) running the separate ArduinoISP-v1.1 programmer firmware, using avrdude's `arduino` protocol at 115200 baud. The programmer firmware is not supplied by JAC. Do not substitute the stock Uno ArduinoISP settings without checking its protocol and baud. Identify the programming port and the separate JAC UART port:
+
+```sh
+ls -l /dev/serial/by-id/
+```
+
+The following examples assume the programmer is `/dev/ttyACM0`; substitute its actual port. Read signature and existing fuses before programming a new chip:
+
+```sh
+avrdude -p atmega328p -c arduino -P /dev/ttyACM0 -b 115200 \
+    -U lfuse:r:-:h -U hfuse:r:-:h -U efuse:r:-:h
+```
+
+Confirm the external crystal configuration, clock divider disabled, and reset vector configured for the application (no bootloader). Fuse settings depend on the exact device and hardware; the following flash command does not write fuses. It allows avrdude's normal erase and verification; ISP erase may also erase EEPROM depending on EESAVE. Back up any existing firmware/data if needed. Unlike bootloader upload, do not blindly use `-D` with ISP.
+
+```sh
+avrdude -p atmega328p -c arduino -P /dev/ttyACM0 -b 115200 \
+    -U flash:w:.build/atmega328p-18432000UL-115200-64-64/LibrarySmokeTest.hex:i
+```
+
+### Standalone ATmega168 (build example; physical validation pending)
+
+For a chip actually running at 16 MHz:
+
+```sh
+make MCU=atmega168 F_CPU=16000000UL && make size MCU=atmega168 F_CPU=16000000UL && make check-strings MCU=atmega168 F_CPU=16000000UL
+```
+
+For a chip actually running at 18.432 MHz:
+
+```sh
+make MCU=atmega168 F_CPU=18432000UL && make size MCU=atmega168 F_CPU=18432000UL && make check-strings MCU=atmega168 F_CPU=18432000UL
+```
+
+Example ISP upload for the latter configuration with the same Pro Micro programmer. Verify the signature and fuses first, using the read command above with `-p atmega168`. A 16 MHz build instead uses the `16000000UL` directory. Do not use a 328P HEX file or force a mismatched device signature.
+
+```sh
+avrdude -p atmega168 -c arduino -P /dev/ttyACM0 -b 115200 \
+    -U flash:w:.build/atmega168-18432000UL-115200-64-64/LibrarySmokeTest.hex:i
+```
+
+### Standalone serial connection and smoke test
+
+For the 28-pin DIP ATmega328P/168, use a logic-level UART adapter compatible with target voltage, not RS-232. Our original NerdKits cable wiring (verify if using another cable):
+
+| Cable | Target |
+| --- | --- |
+| Black (GND) | Common ground |
+| Yellow (adapter TX) | PD0/RXD, pin 2 |
+| Green (adapter RX) | PD1/TXD, pin 3 |
+| Red (+5 V) | Insulated, disconnected when target is powered by programmer |
+
+LED: PB5 (pin 19), with a series resistor. Provide appropriate power, decoupling, reset pull-up, crystal and load capacitors. Do not join independent power supplies. ISP and JAC UART use separate connections.
+
+Connect JAC to the UART adapter (not the ISP programmer) at 115200 baud, 8N1, no flow control. Verify screen construction, counter, reset button and LED switch. Disconnect/reconnect and confirm the standalone processor retains its state. Without DTR wired to RESET, reconnecting does not reset the target. The demo ignores connection notifications and does not rebuild its screen for a new console session automatically.
+
+### Recorded measurements
+
+| Native demo build | Flash | Static SRAM |
+| --- | ---: | ---: |
+| Original 16 MHz, 328P/168 | 5270 | 172 |
+| Shared strings, 16 MHz, 328P | 5198 | 172 |
+| Shared strings, 18.432 MHz, 328P | 5196 | 172 |
+
+The last build passed actual AVR linker checks and standalone hardware testing. Static SRAM excludes stack. Updated standalone ATmega168 and Arduino hardware regression tests remain pending. A permanent AVR distribution package is not yet available.
 
 ## UART transport
 
@@ -36,6 +140,24 @@ The maintained common source is in `../common/`. Link the archive with `jac-uart
 
 ## Demo
 
-Connect the JAC console at 115200 8N1, no flow control. The demo probes DATETIME once per second until a complete reply, then draws the existing Arduino smoke test screen. The counter increments each second, the button resets it, and the switch controls PB5 (Nano D13, DIP pin 19). CONNECT and DISCONNECT are intentionally ignored. Timer0 is configured for a 1 ms CTC interrupt and is owned by the demo only; supported clocks for this demo must divide exactly into a 1 ms tick at prescaler 64. UART RX/TX are PD0/PD1 (DIP pins 2/3). A standalone target needs the appropriate clock, power, reset, decoupling and logic-level UART adapter; no RS-232 voltage levels. No fuse or ISP settings are changed by the build.
+Connect the JAC console at 115200 8N1, no flow control. The demo probes DATETIME once per second until a complete reply, then draws the existing Arduino smoke test screen. The counter increments each second, the button resets it, and the switch controls PB5 (Nano D13, DIP pin 19). CONNECT and DISCONNECT are intentionally ignored. Timer0 is configured for a 1 ms CTC interrupt and is owned by the demo only; the demo selects prescaler 64 or 256 at compile time, requiring an exact 1 ms tick and 1–256 timer counts. At 16 MHz it uses 64 and OCR0A=249; at 18.432 MHz it uses 256 and OCR0A=71. UART RX/TX are PD0/PD1 (DIP pins 2/3). A standalone target needs the appropriate clock, power, reset, decoupling and logic-level UART adapter; no RS-232 voltage levels. No fuse or ISP settings are changed by the build.
 
-This is the first development increment. Hardware measurements, ISP setup and a permanent distributable AVR package are deferred until Nano verification.
+Standalone ATmega168 testing and a permanent distributable AVR package remain pending.
+
+## Shared protocol values
+
+```c
+jac_addtext_P(0, PSTR("Heading"));
+jac_size_P(JAC_LARGE);
+jac_gravity_P(JAC_CENTER);
+jac_send();
+```
+
+`JAC_CENTER` and the other symbolic values point directly into program memory.
+Use `_P` variants for these values and `jac_value_is(value, JAC_ON)` for
+received RAM strings. Do not call ordinary `strcmp` on a flash constant.
+The common library archive now includes `jac-client-strings.o` alongside TX/RX.
+`make check-strings` checks the linked ELF with `avr-nm`; it requires exactly
+the six public constants used by this demo and rejects unused public constants,
+selected duplicate/missing wire symbols, and shared strings in data/BSS.
+`make test` also runs a host section-GC simulation, not an AVR flash measurement.

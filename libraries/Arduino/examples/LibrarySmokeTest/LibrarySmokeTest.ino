@@ -13,28 +13,28 @@ static void paint() {
 
     // Center the heading across the available width.
     jac_addtext(0, F("JAC library smoke test"));
-    jac_size(F("LARGE")); jac_weight(1); jac_gravity(F("CENTER")); jac_send();
+    jac_size(JAC_LARGE); jac_weight(1); jac_gravity(JAC_CENTER); jac_send();
     jac_newline(); jac_send();
     jac_addline(); jac_send();
-    jac_addspace(); jac_height(F("SMALL")); jac_send();
+    jac_addspace(); jac_height(JAC_SMALL); jac_send();
 
     // Center the counter label and its larger numeric display.
     jac_addtext(0, F("Counter"));
-    jac_weight(1); jac_gravity(F("CENTER")); jac_send();
+    jac_weight(1); jac_gravity(JAC_CENTER); jac_send();
     jac_newline(); jac_send();
     jac_addtext(1, F("0"));
-    jac_size(F("LARGE")); jac_weight(1); jac_gravity(F("CENTER")); jac_send();
+    jac_size(JAC_LARGE); jac_weight(1); jac_gravity(JAC_CENTER); jac_send();
     jac_newline(); jac_send();
-    jac_addspace(); jac_height(F("MEDIUM")); jac_send();
+    jac_addspace(); jac_height(JAC_MEDIUM); jac_send();
     jac_addline(); jac_send();
-    jac_addspace(); jac_height(F("SMALL")); jac_send();
+    jac_addspace(); jac_height(JAC_SMALL); jac_send();
 
     // Flexible outer and middle spaces keep the controls balanced.
     jac_addspace(); jac_weight(1); jac_send();
     jac_addbutton(2, F("Reset counter")); jac_send();
     jac_addspace(); jac_weight(1); jac_send();
     jac_addswitch(3, F("Board LED"));
-    jac_state(enabled ? F("ON") : F("OFF")); jac_send();
+    jac_state(enabled ? JAC_ON : JAC_OFF); jac_send();
     jac_addspace(); jac_weight(1); jac_send();
     jac_newline(); jac_send();
 }
@@ -52,8 +52,8 @@ void jac_receive(uint8_t action, uint16_t id, uint8_t field, const char *value) 
     } else if (action == JAC_ACTION && ready) {
         if (id == 2 && field == JAC_END) resetPending = true;
         if (id == 3 && field == JAC_STATE && value) {
-            if (!strcmp(value,"ON")) enabled = true;
-            else if (!strcmp(value,"OFF")) enabled = false;
+            if (jac_value_is(value,JAC_ON)) enabled = true;
+            else if (jac_value_is(value,JAC_OFF)) enabled = false;
             else return;
             digitalWrite(LED_BUILTIN, enabled ? HIGH : LOW);
         }

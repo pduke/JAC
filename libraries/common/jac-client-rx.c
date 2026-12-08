@@ -6,12 +6,13 @@
  * SPDX-License-Identifier: MIT
  */
 #include "jac-client.h"
+#include "jac-client-strings.h"
 #include <stddef.h>
 #ifdef __AVR__
 #include <avr/pgmspace.h>
-#define EQ(s) (strcmp_P(buf,PSTR(s))==0)
+#define EQ(s) (strcmp_P(buf,jac_wire_##s)==0)
 #else
-#define EQ(s) (strcmp(buf,s)==0)
+#define EQ(s) (strcmp(buf,jac_wire_##s)==0)
 #endif
 #include <string.h>
 #if JAC_RX_SIZE < 12 || JAC_RX_SIZE > 65535
@@ -41,9 +42,9 @@ static void codepoint(uint32_t c) {
     else { append(0xf0|(c>>18)); append(0x80|((c>>12)&63)); append(0x80|((c>>6)&63)); append(0x80|(c&63)); }
 }
 static uint8_t field(void) {
-    if(EQ("REP")) return K_REP;
-    if(EQ("ID")) return K_ID;
-#define FIELD(s) if(EQ(#s)) return JAC_##s
+    if(EQ(REP)) return K_REP;
+    if(EQ(ID)) return K_ID;
+#define FIELD(s) if(EQ(s)) return JAC_##s
     FIELD(STATE); FIELD(TEXT); FIELD(LEVEL); FIELD(COLOR); FIELD(SELECTED); FIELD(INDEX);
     FIELD(YEAR); FIELD(MONTH); FIELD(DAY); FIELD(HOUR); FIELD(MINUTE); FIELD(SECOND); FIELD(WEEKDAY);
     FIELD(PLATFORM); FIELD(VERSION); FIELD(WIDTH); FIELD(HEIGHT);
@@ -53,11 +54,11 @@ static uint8_t field(void) {
 static void value(void) {
     if(key==K_REP) {
         if(action) { fail(); return; }
-        if(EQ("ACTION")) action=JAC_ACTION;
-        else if(EQ("DATETIME")) action=JAC_DATETIME;
-        else if(EQ("GETCONSOLE")) action=JAC_GETCONSOLE;
-        else if(EQ("CONNECT")) action=JAC_CONNECT;
-        else if(EQ("DISCONNECT")) action=JAC_DISCONNECT;
+        if(EQ(ACTION)) action=JAC_ACTION;
+        else if(EQ(DATETIME)) action=JAC_DATETIME;
+        else if(EQ(GETCONSOLE)) action=JAC_GETCONSOLE;
+        else if(EQ(CONNECT)) action=JAC_CONNECT;
+        else if(EQ(DISCONNECT)) action=JAC_DISCONNECT;
         else fail();
     } else if(key==K_ID) {
         uint32_t n=0; uint16_t i;

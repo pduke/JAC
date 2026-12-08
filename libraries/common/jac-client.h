@@ -8,6 +8,7 @@
 #ifndef JAC_H
 #define JAC_H
 #include <stdint.h>
+#include "jac-client-values.h"
 #ifdef __cplusplus
 extern "C" {
 #endif

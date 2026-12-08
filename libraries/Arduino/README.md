@@ -24,7 +24,7 @@ For an older ATmega328P Nano, select **Arduino Nano** and
 ## Developing JACClient (Linux)
 
 We use Arduino CLI and Makefiles rather than Arduino IDE to develop JACClient.
-The sole maintained common C sources (`jac-client-tx.c`, `jac-client-rx.c`, and `jac-client.h`) are in `../common`. The adapter is
+The sole maintained common C sources (`jac-client-tx.c`, `jac-client-rx.c`, `jac-client-strings.c`, and their headers) are in `../common`. The adapter is
 `JACClient.cpp` and `JACClient.h`. The Makefile stages an Arduino-compatible
 library under ignored `.build/` for compilation and distribution. No sketchbook
 installation or symbolic links are required. Do not edit generated files.
@@ -132,3 +132,21 @@ probes DATETIME until a validated response arrives. Other transports may need
 application-specific reconnection handling.
 
 Host simulation alone does not measure AVR memory or exercise real Arduino hardware.
+
+## Shared protocol values
+
+```cpp
+jac_addtext(0, F("Heading"));
+jac_size(JAC_LARGE);
+jac_gravity(JAC_CENTER);
+jac_send();
+```
+
+The symbolic values are shared with the native C API. On AVR Arduino the
+adapter selects the flash-string overload, so `F("CENTER")` is not needed for
+predefined protocol values. Keep using `F()` for other constant application
+strings as appropriate. Use `jac_value_is(value, JAC_ON)` to compare received
+RAM strings with predefined values; ordinary `strcmp` is not appropriate for
+AVR flash strings. The portable core supplies the single definitions; no
+runtime string table or lookup is required. `make test-avr-api` exercises the
+AVR overloads with host mocks, using the native AVR test flash shim.

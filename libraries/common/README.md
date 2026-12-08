@@ -6,19 +6,19 @@ Streaming transmission and reception. No platform adapter yet. Based on protocol
 jac_blank();
 jac_send();
 jac_addtext(0, "Temperature controller");
-jac_size("LARGE");
+jac_size(JAC_LARGE);
 jac_send();
 jac_newline();
 jac_send();
 jac_addbutton(10, "Reset");
 jac_weight(2);
-jac_valign("CENTER");
+jac_valign(JAC_CENTER);
 jac_send();
 ```
 
 ID 0 omits the optional ID for ADDTEXT and ADDCOLORDISPLAY; required IDs must be 1–65535. Weights are unsigned integers in this increment; fractional weights can be represented by scaling the relative integer weights. Call modifiers only where the protocol allows them; do not repeat fields. Strings are NUL-terminated UTF-8. The writer escapes JSON quotes, backslashes and ASCII control characters, but does not validate UTF-8, field semantics or enforce the console's total line length. The caller must keep messages within the protocol limit. Each call returns 0 or -1; applications should check results. Transport errors latch until abort or reset. `jac_abort()` writes NUL and LF (the protocol rejects that line); it may produce a console error, and cannot undo a message already accepted. Use `jac_reset_tx()` only after the transport has been reset and incomplete messages discarded. No acknowledgment waits.
 
-AVR builds keep protocol constants in program memory. `_P` variants accept `PSTR()` strings without copying them to SRAM. Arduino C++ convenience overloads will be supplied with the adapter. Compile with `-ffunction-sections -fdata-sections` and link with `-Wl,--gc-sections` to discard unused functions. No heap or transmit buffer; one static byte of TX state plus bounded call stack (including five digits for unsigned or ten for signed integer conversion). AVR compilation and measurement are pending.
+AVR builds keep protocol constants in program memory. `_P` variants accept `PSTR()` strings without copying them to SRAM. The Arduino C++ adapter supplies convenience overloads. Compile with `-ffunction-sections -fdata-sections` and link with `-Wl,--gc-sections` to discard unused functions. No heap or transmit buffer; one static byte of TX state plus bounded call stack (including five digits for unsigned or ten for signed integer conversion).
 
 ## Host test from repository root
 
@@ -40,7 +40,7 @@ jac_max(100);
 jac_level(0);
 jac_send();
 
-jac_setmode("APPLICATION");
+jac_setmode(JAC_APPLICATION);
 jac_title("Motor controller");
 jac_send();
 ```
@@ -57,7 +57,7 @@ void jac_receive(uint8_t action, uint16_t id, uint8_t field, const char *value)
     if (action == JAC_ACTION && id == 10 && field == JAC_END)
         reset_counter();
     if (action == JAC_ACTION && id == 20 && field == JAC_STATE)
-        motor_on = (strcmp(value, "ON") == 0);
+        motor_on = jac_value_is(value, JAC_ON);
 }
 ```
 
@@ -70,3 +70,25 @@ DATETIME and GETCONSOLE have no ID (callback ID zero). Their fields arrive provi
 The receiver accepts flat JSON string fields, checks message syntax, required fields, duplicate fields, REP-first and ID-before-payload ordering, UTF-8 and JSON escapes including surrogate pairs. It rejects unknown fields, embedded NUL, IDs outside 1–65535, and values larger than the buffer. It does not validate domain-specific values (e.g. calendar dates or slider ranges); applications should validate values before using them. The existing Linux console already emits the required order. Other console implementations must follow the same ordering. Errors are local callbacks, not transmitted replies. Bad lines are discarded through LF; blank lines and CRLF are accepted.
 
 Default RX storage is 64 bytes including NUL, plus 19 bytes of parser state on the tested host object. Configure at library build time, e.g. `make clean && make CPPFLAGS=-DJAC_RX_SIZE=128 test size`. Minimum 12 bytes, maximum 65535 (subject to target memory). No heap or full-message buffer. Actual stack and AVR measurements remain pending. Host tests exercise all reply forms, fragmented input, malformed lines, escaping, buffer overflow, and recovery.
+
+## Shared protocol strings
+
+`jac-client-values.h` defines the 26 symbolic protocol values for alignment,
+size/height, state, logging, edit type, indicator shape, orientation and
+console mode. Their single maintained definitions, together with internal TX/RX
+wire names, live in `jac-client-strings.c`; link that file with the TX/RX core.
+
+Use the ordinary C API on memory-mapped targets (`jac_gravity(JAC_CENTER)`),
+the `_P` API on native AVR (`jac_gravity_P(JAC_CENTER)`), or the Arduino
+adapter's overload (`jac_gravity(JAC_CENTER)`). On AVR these are flash pointers,
+not SRAM pointers: do not pass them to a native AVR RAM-string API or `strcmp`.
+`jac_value_is(received, JAC_ON)` compares a received RAM string with a shared
+constant on all targets, returning nonzero only on an exact match (NULL is false).
+Ordinary application strings and `PSTR()`/`F()` remain supported.
+
+Each AVR constant has its own `.progmem.data.*` section so repeated uses refer
+to the same storage and `--gc-sections` can discard unreferenced strings.
+`make -C libraries/AVR check-strings` verifies the final AVR demo ELF for the
+six used public constants, selected common wire names and unused-constant
+elimination. Actual memory usage must be measured on the AVR toolchain;
+the host simulation does not model Harvard memory or AVR instructions.

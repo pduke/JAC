@@ -15,8 +15,8 @@ static void expect_bytes(const char *s, size_t len) { assert(used==len && memcmp
 static void expect(const char *s) { expect_bytes(s,strlen(s)); }
 int main(void) {
     assert(!jac_blank()); expect("{\"REQ\":\"BLANK\""); assert(!jac_send()); expect("}\n");
-    assert(!jac_addtext(0,"Title")); assert(!jac_size("LARGE")); assert(!jac_send()); expect("{\"REQ\":\"ADDTEXT\",\"TEXT\":\"Title\",\"SIZE\":\"LARGE\"}\n");
-    assert(!jac_addbutton(65535,"A\"B\\C\n\t\r\001")); assert(!jac_weight(2)); assert(!jac_valign("TOP")); assert(!jac_send()); expect("{\"REQ\":\"ADDBUTTON\",\"ID\":\"65535\",\"TEXT\":\"A\\\"B\\\\C\\u000A\\u0009\\u000D\\u0001\",\"WEIGHT\":\"2\",\"VALIGN\":\"TOP\"}\n");
+    assert(!jac_addtext(0,"Title")); assert(!jac_size(JAC_LARGE)); assert(!jac_send()); expect("{\"REQ\":\"ADDTEXT\",\"TEXT\":\"Title\",\"SIZE\":\"LARGE\"}\n");
+    assert(!jac_addbutton(65535,"A\"B\\C\n\t\r\001")); assert(!jac_weight(2)); assert(!jac_valign(JAC_TOP)); assert(!jac_send()); expect("{\"REQ\":\"ADDBUTTON\",\"ID\":\"65535\",\"TEXT\":\"A\\\"B\\\\C\\u000A\\u0009\\u000D\\u0001\",\"WEIGHT\":\"2\",\"VALIGN\":\"TOP\"}\n");
     assert(!jac_settext(1,"72.5 \xC2\xB0")); assert(!jac_send()); expect("{\"REQ\":\"SETTEXT\",\"ID\":\"1\",\"TEXT\":\"72.5 \xC2\xB0\"}\n");
     assert(!jac_newline()); assert(!jac_weight(0)); assert(!jac_send()); expect("{\"REQ\":\"NEWLINE\",\"WEIGHT\":\"0\"}\n");
     assert(!jac_datetime()); assert(!jac_timezone("America/Chicago")); assert(!jac_send()); expect("{\"REQ\":\"DATETIME\",\"TIMEZONE\":\"America/Chicago\"}\n");
@@ -59,11 +59,11 @@ int main(void) {
     assert(!jac_toast("Test")); assert(!jac_send()); expect("{\"REQ\":\"TOAST\",\"TEXT\":\"Test\"}\n");
     assert(!jac_setmode("APPLICATION")); assert(!jac_send()); expect("{\"REQ\":\"SETMODE\",\"MODE\":\"APPLICATION\"}\n");
     assert(!jac_addseek(1)); assert(!jac_min(-2147483647)); assert(!jac_max(2147483647)); assert(!jac_level(-5)); assert(!jac_live("OFF")); assert(!jac_rate(20)); assert(!jac_send()); expect("{\"REQ\":\"ADDSEEK\",\"ID\":\"1\",\"MIN\":\"-2147483647\",\"MAX\":\"2147483647\",\"LEVEL\":\"-5\",\"LIVE\":\"OFF\",\"RATE\":\"20\"}\n");
-    assert(!jac_addedit(2,"")); assert(!jac_type("PASSWORD")); assert(!jac_length(12)); assert(!jac_log("NO")); assert(!jac_gravity("RIGHT")); assert(!jac_send()); expect("{\"REQ\":\"ADDEDIT\",\"ID\":\"2\",\"TEXT\":\"\",\"TYPE\":\"PASSWORD\",\"LENGTH\":\"12\",\"LOG\":\"NO\",\"GRAVITY\":\"RIGHT\"}\n");
+    assert(!jac_addedit(2,"")); assert(!jac_type(JAC_PASSWORD)); assert(!jac_length(12)); assert(!jac_log(JAC_NO)); assert(!jac_gravity(JAC_RIGHT)); assert(!jac_send()); expect("{\"REQ\":\"ADDEDIT\",\"ID\":\"2\",\"TEXT\":\"\",\"TYPE\":\"PASSWORD\",\"LENGTH\":\"12\",\"LOG\":\"NO\",\"GRAVITY\":\"RIGHT\"}\n");
     assert(!jac_addspace()); assert(!jac_height("SMALL")); assert(!jac_send()); expect("{\"REQ\":\"ADDSPACE\",\"HEIGHT\":\"SMALL\"}\n");
     assert(!jac_addcolordisplay(0)); assert(!jac_color("ABCDEF")); assert(!jac_shape("BOX")); assert(!jac_send()); expect("{\"REQ\":\"ADDCOLORDISPLAY\",\"COLOR\":\"ABCDEF\",\"SHAPE\":\"BOX\"}\n");
     assert(!jac_radiogroup(1)); assert(!jac_orientation("VERTICAL")); assert(!jac_send()); expect("{\"REQ\":\"RADIOGROUP\",\"ID\":\"1\",\"ORIENTATION\":\"VERTICAL\"}\n");
-    assert(!jac_addswitch(2,"Motor")); assert(!jac_state("ON")); assert(!jac_send()); expect("{\"REQ\":\"ADDSWITCH\",\"ID\":\"2\",\"TEXT\":\"Motor\",\"STATE\":\"ON\"}\n");
+    assert(!jac_addswitch(2,"Motor")); assert(!jac_state(JAC_ON)); assert(!jac_send()); expect("{\"REQ\":\"ADDSWITCH\",\"ID\":\"2\",\"TEXT\":\"Motor\",\"STATE\":\"ON\"}\n");
     assert(!jac_toast("OK")); assert(!jac_duration(60000)); assert(!jac_send()); expect("{\"REQ\":\"TOAST\",\"TEXT\":\"OK\",\"DURATION\":\"60000\"}\n");
     assert(!jac_setmode("APPLICATION")); assert(!jac_title("Test")); assert(!jac_send()); expect("{\"REQ\":\"SETMODE\",\"MODE\":\"APPLICATION\",\"TITLE\":\"Test\"}\n");
     assert(jac_setseek(1,INT32_MIN)<0); assert(jac_addswitch(0,"bad")<0); expect("");
