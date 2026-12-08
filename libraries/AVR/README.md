@@ -114,6 +114,10 @@ avrdude -p atmega168 -c arduino -P /dev/ttyACM0 -b 115200 \
 
 ### Standalone serial connection and smoke test
 
+![Top-down view of the standalone AVR breadboard wiring](images/standalone-avr-wiring.webp)
+
+*Top-down view of the Pro Micro ISP programmer and standalone ATmega328P, showing the breadboard jumpers, crystal, programmer status LEDs, application LED and serial cable connections.*
+
 For the 28-pin DIP ATmega328P/168, use a logic-level UART adapter compatible with target voltage, not RS-232. Our original NerdKits cable wiring (verify if using another cable):
 
 | Cable | Target |
@@ -136,6 +140,22 @@ Connect JAC to the UART adapter (not the ISP programmer) at 115200 baud, 8N1, no
 | Shared strings, 18.432 MHz, 328P | 5196 | 172 |
 
 The last build passed actual AVR linker checks and standalone hardware testing. Static SRAM excludes stack. The updated standalone ATmega168 and Arduino Nano also passed hardware regression testing. The updated Nano Arduino sketch reported 6062 bytes flash and 286 bytes global SRAM. The updated ATmega168 memory figures were not recorded separately.
+
+### Static SRAM breakdown
+
+The following measurements are from the linked native AVR smoke test at 16 MHz (172 bytes total):
+
+| Component | Static SRAM (bytes) |
+| --- | ---: |
+| Common JAC TX core | 1 |
+| Common JAC RX core (including 64-byte value buffer) | 83 |
+| Shared protocol strings | 0 |
+| **Common JAC client core subtotal** | **84** |
+| Native UART driver (including 64-byte RX ring) | 68 |
+| Demo application | 20 |
+| **Complete native demo** | **172** |
+
+The common core and supplied UART driver together use 152 bytes of static SRAM with the default buffer sizes. Shared protocol strings reside in flash; the AVR linker discards unused constants. The flash figures above describe the complete linked demo, not the library alone: unused functions and strings are removed at link time, and actual flash use depends on the application. Stack usage is additional and has not been measured.
 
 ## UART transport
 
