@@ -14,7 +14,45 @@
 #include <time.h>
 #include <signal.h>
 #include <errno.h>
+#include <fcntl.h>
+#include <unistd.h>
+#include <sys/ioctl.h>
+#include <linux/gpio.h>
+#include <limits.h>
 static bool ready, paintPending, resetPending, enabled;
+static int led_fd = -1;
+static int led_error;
+
+/* GPIO belongs to the demo, not the JAC transport or common core. */
+static int led_open(const char *chip, unsigned line) {
+    struct gpiohandle_request req = {0};
+    int fd = open(chip, O_RDONLY | O_CLOEXEC);
+    if (fd < 0) return -1;
+    req.lineoffsets[0] = line;
+    req.lines = 1;
+    req.flags = GPIOHANDLE_REQUEST_OUTPUT;
+    req.default_values[0] = 0;
+    snprintf(req.consumer_label, sizeof req.consumer_label, "JAC demo LED");
+    int result = ioctl(fd, GPIO_GET_LINEHANDLE_IOCTL, &req);
+    int saved = errno;
+    close(fd);
+    if (result < 0) { errno = saved; return -1; }
+    led_fd = req.fd;
+    return 0;
+}
+static int led_set(bool on) {
+    struct gpiohandle_data data = {0};
+    if (led_fd < 0) return 0;
+    data.values[0] = on;
+    return ioctl(led_fd, GPIOHANDLE_SET_LINE_VALUES_IOCTL, &data);
+}
+static void led_close(void) {
+    if (led_fd >= 0) {
+        if (led_set(false) < 0) perror("GPIO LED off");
+        close(led_fd);
+        led_fd = -1;
+    }
+}
 static uint32_t lastProbe, lastUpdate;
 static volatile sig_atomic_t stop;
 static void quit(int sig) { (void)sig; stop = 1; }
@@ -50,7 +88,7 @@ static void paint(void) {
     jac_addspace(); jac_weight(1); send_and_poll();
     jac_addbutton(2, "Reset counter"); send_and_poll();
     jac_addspace(); jac_weight(1); send_and_poll();
-    jac_addswitch(3, "Software LED");
+    jac_addswitch(3, led_fd >= 0 ? "Board LED" : "Software LED");
     jac_state(enabled ? JAC_ON : JAC_OFF); send_and_poll();
     jac_addspace(); jac_weight(1); send_and_poll();
     jac_newline(); send_and_poll();
@@ -69,10 +107,13 @@ void jac_receive(uint8_t action, uint16_t id, uint8_t field, const char *value) 
     } else if (action == JAC_ACTION && ready) {
         if (id == 2 && field == JAC_END) resetPending = true;
         if (id == 3 && field == JAC_STATE && value) {
-            if (jac_value_is(value,JAC_ON)) enabled = true;
-            else if (jac_value_is(value,JAC_OFF)) enabled = false;
+            bool next;
+            if (jac_value_is(value,JAC_ON)) next = true;
+            else if (jac_value_is(value,JAC_OFF)) next = false;
             else return;
-            printf("Software LED: %s\n", enabled ? JAC_ON : JAC_OFF);
+            if (led_set(next) < 0) { led_error = errno; return; }
+            enabled = next;
+            printf("%s LED: %s\n", led_fd >= 0 ? "Board" : "Software", enabled ? JAC_ON : JAC_OFF);
             fflush(stdout);
         }
     }
@@ -95,17 +136,30 @@ static void loop(void) {
 }
 
 int main(int argc, char **argv) {
-    if (argc != 2) { fprintf(stderr,"Usage: %s DEVICE\n",argv[0]); return 2; }
-    if (jac_serial_open(argv[1],115200,8,'N',1,'N') < 0) { perror(argv[1]); return 1; }
+    if (argc != 2 && argc != 4) {
+        fprintf(stderr,"Usage: %s DEVICE [GPIOCHIP LINE]\n",argv[0]); return 2;
+    }
+    if (argc == 4) {
+        char *end;
+        errno = 0;
+        unsigned long line = strtoul(argv[3], &end, 10);
+        if (argv[3][0] < '0' || argv[3][0] > '9' || *end || errno || line > UINT_MAX) {
+            fprintf(stderr,"Invalid GPIO line: %s\n",argv[3]); return 2;
+        }
+        if (led_open(argv[2], (unsigned)line) < 0) { perror(argv[2]); return 1; }
+    }
+    if (jac_serial_open(argv[1],115200,8,'N',1,'N') < 0) { perror(argv[1]); led_close(); return 1; }
     signal(SIGINT,quit); signal(SIGTERM,quit);
     lastProbe = millis() - 1000U;
-    while (!stop && !jac_serial_error()) {
+    while (!stop && !jac_serial_error() && !led_error) {
         loop();
         const struct timespec delay = {0,10000000};
         nanosleep(&delay,NULL);
     }
     int error = jac_serial_error();
     jac_serial_close();
+    led_close();
+    if (led_error) { fprintf(stderr,"GPIO LED: %s\n",strerror(led_error)); return 1; }
     if (error) { fprintf(stderr,"Serial transport: %s\n",strerror(error)); return 1; }
     return 0;
 }

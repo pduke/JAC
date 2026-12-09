@@ -15,11 +15,61 @@ make -C libraries/Linux
 make -C libraries/Linux test
 ```
 
-`make` produces `.build/libjacclient.a` and `.build/LibrarySmokeTest` under
+`make` produces `.build/native/libjacclient.a` and `.build/native/LibrarySmokeTest` under
 `libraries/Linux/`. `make test` runs the common regression suite, real Linux
 pseudoterminal (PTY) transport tests and a demo with a simulated console.
-`make clean` removes local build outputs. `CC`, `AR`, `CFLAGS`, `LDFLAGS` and
+`make clean` removes the selected target build directory. The default is
+`TARGET=native`; use `make TARGET=pi-zero clean` for the cross-build. `CC`, `AR`, `CFLAGS`, `LDFLAGS` and
 `LDLIBS` may be overridden. Build natively on the Pi with the same commands.
+
+## Cross-compiling for the original Pi Zero / Zero W (ARMv6)
+
+The original Zero runs ARMv6, not ARMv7. Use an ARMv6 hard-float toolchain
+with compatible Raspberry Pi OS runtime libraries. Our target is 32-bit
+Bookworm, GCC 12.2.0 and glibc 2.36. The ordinary Debian armhf cross-toolchain
+may contain ARMv7 runtime code even when CPU flags select ARMv6.
+
+On the x86-64 development machine, install the third-party [Raspberry Pi GCC
+12.2.0 Bookworm cross-toolchain](https://sourceforge.net/projects/raspberry-pi-cross-compilers/files/Raspberry%20Pi%20GCC%20Cross-Compiler%20Toolchains/Bookworm/GCC%2012.2.0/)
+for Raspberry Pi 1 / Zero (`cross-gcc-12.2.0-pi_0-1.tar.gz`). Verify the download
+against publisher checksums if available, then extract under `~/toolchains`.
+The expected compiler is
+`~/toolchains/cross-pi-gcc-12.2.0-0/bin/arm-linux-gnueabihf-gcc`.
+A simple cross-compiled hello-world executable has been run successfully on
+our Pi Zero. The cross-built JAC demo has also run successfully on the Zero over its hardware UART.
+
+From the repository root on the i5:
+
+```sh
+make -C libraries/Linux TARGET=pi-zero
+file libraries/Linux/.build/pi-zero/LibrarySmokeTest
+scp libraries/Linux/.build/pi-zero/LibrarySmokeTest paul@pi-zero-1:~/
+```
+
+Override `PI_ZERO_TOOLCHAIN=/absolute/path/to/toolchain` if installed elsewhere.
+The compiler and archiver both come from the selected toolchain. CPU flags
+select ARM1176JZF-S, VFP and hard-float. Native outputs live in `.build/native/`
+and cross outputs in `.build/pi-zero/`; no cleaning is required when switching
+between targets. Old flat `.build/` outputs from previous versions are not used.
+Run `make -C libraries/Linux test` on the i5 for native regressions. The
+cross-target `test` deliberately rejects host execution of ARM binaries.
+
+On the Pi, after enabling the UART (serial login disabled), run:
+
+```sh
+~/LibrarySmokeTest /dev/serial0
+```
+
+On the i5 select the physical USB serial adapter in JAC and use 115200 8N1,
+no flow control. Stop any manual serial readers before running JAC. The
+original Pi Zero W has been tested with `/dev/serial0` pointing to `/dev/ttyS0`,
+GPIO14 TX (pin 8), GPIO15 RX (pin 10), and common ground (pin 6). The NerdKits
+adapter's TX (yellow) is connected through a 1 kΩ series / 10 kΩ to ground
+voltage divider, measured at 3.23 V; adapter RX (green) connects to Pi TX.
+The black ground wire is connected and the red power wire is disconnected.
+This divider is specific to the measured 3.545 V adapter, not a 5 V adapter.
+Raw serial data and JAC application communication have been verified on the Zero.
+Physical LED control from the updated demo remains to be hardware tested.
 
 ## Virtual serial cable
 
@@ -36,7 +86,7 @@ repository root, run:
 
 ```sh
 cd libraries/Linux
-.build/LibrarySmokeTest /tmp/jac-client
+.build/native/LibrarySmokeTest /tmp/jac-client
 ```
 
 The client requests DATETIME until it receives a valid reply, paints the familiar
@@ -71,19 +121,51 @@ bytes. The demo polls every 10 ms and exits on transport failure. Automatic
 transport reconnection is deliberately deferred; application may implement it.
 
 For your own C application, supply `jac_receive`, include `../common` and this
-folder, and link `.build/libjacclient.a` after your application object(s).
+folder, and link `.build/native/libjacclient.a` after your application object(s).
 For example, from this folder:
 
 ```sh
-cc -std=c99 -I. -I../common myapp.c .build/libjacclient.a -o myapp
+cc -std=c99 -I. -I../common myapp.c .build/native/libjacclient.a -o myapp
 ```
 
-## Physical serial (next hardware test)
+## Physical serial
 
 Use the same executable with the Pi's enabled UART device path, e.g.
-`.build/LibrarySmokeTest /dev/serial0` on a Pi where that alias points to the
+`.build/native/LibrarySmokeTest /dev/serial0` on a Pi where that alias points to the
 GPIO UART. Disable the serial login console for that UART first. Verify exact
 model and device path; use a 3.3 V logic adapter, cross TX/RX and connect GND,
-not the power wire. Do not connect 5 V logic directly to Pi GPIO. Hardware UART,
-USB gadget, Bluetooth and alternate physical settings have not yet been tested
-with this client. TCP/IP is a future transport.
+not the power wire. Do not connect 5 V logic directly to Pi GPIO. Hardware UART has been tested on the Zero.
+USB gadget, Bluetooth and alternate physical settings remain untested. TCP/IP is a future transport.
+
+## Optional physical LED
+
+The same executable supports a software LED (one argument) or an active-high
+GPIO output (three arguments). On the Zero, connect GPIO17 (physical pin 11)
+through a current-limiting resistor and LED to ground. GPIO17 is line 17 on
+`/dev/gpiochip0` on our Zero. Other boards may use different chip numbers;
+check `gpioinfo`. The GPIO character-device v1 ioctl interface requires
+Linux UAPI headers at build time (`linux-libc-dev` on Debian), but no
+libgpiod or WiringPi library at runtime. The kernel must support GPIO ABI v1.
+
+On the i5, from the repository root:
+
+```sh
+make -C libraries/Linux test
+make -C libraries/Linux TARGET=pi-zero
+scp libraries/Linux/.build/pi-zero/LibrarySmokeTest paul@pi-zero-1:~/
+```
+
+Stop any previous demo on the Pi with Ctrl+C before copying. On the Pi:
+
+```sh
+~/LibrarySmokeTest /dev/serial0 /dev/gpiochip0 17
+```
+
+The Board LED switch controls the real LED; the program also prints the state.
+The line is requested exclusively, initially low, and set low before release
+on orderly exit. The kernel may change its configuration after release. If
+GPIO access fails the demo reports an error rather than silently simulating.
+Check `id`, `ls -l /dev/gpiochip0`, and `gpioinfo` for permissions or busy lines.
+On Raspberry Pi OS the gpio group typically grants access. Without the last
+two arguments the original software LED behavior is unchanged. GPIO handling
+is entirely in the demo application, not the client library.
