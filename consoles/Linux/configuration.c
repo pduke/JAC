@@ -14,6 +14,7 @@
 #include <string.h>
 #include <unistd.h>
 #include <stdlib.h>
+#include <sys/stat.h>
 #if defined(JAC_HAVE_X11) && defined(GDK_WINDOWING_X11)
 #include <gdk/x11/gdkx.h>
 #include <X11/Xlib.h>
@@ -22,6 +23,8 @@
 struct JacConfiguration {
     GtkWidget *page, *led, *device, *status, *settings[5], *autoconnect, *reconnect;
     GtkStringList *devices;
+    GtkWidget *custom_entry;
+    gboolean custom;
     GtkWidget *connect, *grid, *host_status;
     JacCommunications *comm;
     JacApplication *application;
@@ -54,6 +57,7 @@ static void save(JacConfiguration *c) {
     if (!o) return;
     cJSON_AddStringToObject(o,"transport","USB Serial");
     cJSON_AddStringToObject(o,"device",c->selected ? c->selected : "");
+    cJSON_AddBoolToObject(o,"custom_device",c->custom);
     for (guint i=0;i<G_N_ELEMENTS(keys);i++) {
         guint n=gtk_drop_down_get_selected(GTK_DROP_DOWN(c->settings[i]));
         if(n<g_list_model_get_n_items(gtk_drop_down_get_model(GTK_DROP_DOWN(c->settings[i])))) cJSON_AddStringToObject(o,keys[i],options[i][n]);
@@ -81,15 +85,36 @@ static void save(JacConfiguration *c) {
     g_free(dir); cJSON_free(json);
 }
 static void update_connection(JacConfiguration *c);
+static gboolean refresh(gpointer data);
+/* Follow device aliases (including socat PTY links), but reject ordinary files. */
+static gboolean custom_available(const char *path) {
+    GStatBuf st;
+    return path && g_path_is_absolute(path) && g_stat(path,&st)==0 && S_ISCHR(st.st_mode);
+}
+static void custom_changed(GtkEditable *entry,gpointer data) {
+    JacConfiguration *c=data;
+    if(c->refreshing || !c->custom) return;
+    g_free(c->selected);c->selected=g_strdup(gtk_editable_get_text(entry));
+    /* Never replace the dropdown model from an edit notification. */
+    save(c);
+    if(c->comm) update_connection(c);
+}
 static void changed(GObject *obj,GParamSpec *spec,gpointer data) {
     (void)spec; JacConfiguration *c=data;
     if(c->refreshing) return;
     if(obj==G_OBJECT(c->device)) {
         guint n=gtk_drop_down_get_selected(GTK_DROP_DOWN(c->device));
-        if(n<c->paths->len) {
+        if(n>c->paths->len) return;
+        gboolean was_custom=c->custom;
+        c->custom=n==c->paths->len;
+        g_free(c->selected);
+        if(c->custom) c->selected=g_strdup(gtk_editable_get_text(GTK_EDITABLE(c->custom_entry)));
+        else c->selected=g_strdup(g_ptr_array_index(c->paths,n));
+        if(!was_custom && !c->custom)
             c->missing=c->missing && n==c->paths->len-1;
-            g_free(c->selected);c->selected=g_strdup(g_ptr_array_index(c->paths,n));
-        }
+        else c->missing=FALSE;
+        gtk_widget_set_visible(c->custom_entry,c->custom);
+        /* The periodic scan reconciles the model outside this notification. */
     }
     save(c);
     if(c->comm) update_connection(c);
@@ -141,7 +166,7 @@ static gboolean refresh(gpointer data) {
     for(guint i=0;i<list->len;) {
         const char *path=g_ptr_array_index(list,i);
         gboolean known=g_ptr_array_find_with_equal_func(c->paths,path,g_str_equal,NULL);
-        if(c->missing && c->paths->len && !g_strcmp0(path,g_ptr_array_index(c->paths,c->paths->len-1))) known=FALSE;
+        if(!c->custom && c->missing && c->paths->len && !g_strcmp0(path,g_ptr_array_index(c->paths,c->paths->len-1))) known=FALSE;
         if(known || !c->paths->len) {
             g_hash_table_remove(c->pending_devices,path);i++;continue;
         }
@@ -157,15 +182,21 @@ static gboolean refresh(gpointer data) {
     g_ptr_array_insert(list,0,g_strdup(""));
     gboolean missing=FALSE;
     guint index=0;
-    if(c->selected && *c->selected) {
+    if(c->custom) {
+        index=list->len;missing=!custom_available(c->selected);
+    } else if(c->selected && *c->selected) {
         for(guint i=1;i<list->len;i++) if(!g_strcmp0(c->selected,g_ptr_array_index(list,i))) {index=i;break;}
         if(!index) {missing=TRUE;index=list->len;g_ptr_array_add(list,g_strdup(c->selected));}
     }
-    if(paths_equal(list,c->paths) && missing==c->missing) {
-        g_ptr_array_unref(list);return G_SOURCE_CONTINUE;
+    if(paths_equal(list,c->paths) && (c->custom || missing==c->missing)) {
+        gboolean availability_changed=missing!=c->missing;
+        c->missing=missing;
+        g_ptr_array_unref(list);
+        if(availability_changed && c->comm) update_connection(c);
+        return G_SOURCE_CONTINUE;
     }
     c->refreshing=TRUE;
-    char **labels=g_new0(char *,list->len+1);
+    char **labels=g_new0(char *,list->len+2);
     for(guint i=0;i<list->len;i++) {
         const char *path=g_ptr_array_index(list,i);
         char *label;
@@ -177,10 +208,13 @@ static gboolean refresh(gpointer data) {
         } else label=g_strdup(path);
         labels[i]=label;
     }
+    labels[list->len]=g_strdup("Custom device...");
+    g_signal_handlers_block_by_func(c->device,G_CALLBACK(changed),c);
     gtk_string_list_splice(c->devices,0,g_list_model_get_n_items(G_LIST_MODEL(c->devices)),(const char *const *)labels);
     g_strfreev(labels);
     g_ptr_array_unref(c->paths);c->paths=list;c->missing=missing;
     gtk_drop_down_set_selected(GTK_DROP_DOWN(c->device),index);
+    g_signal_handlers_unblock_by_func(c->device,G_CALLBACK(changed),c);
     c->refreshing=FALSE;if(c->comm) update_connection(c);return G_SOURCE_CONTINUE;
 }
 static void refresh_clicked(GtkButton *b,gpointer data) {(void)b;refresh(data);}
@@ -215,7 +249,8 @@ JacConfiguration *jac_configuration_new(void) {
     c->window_position=cJSON_IsNumber(x)&&cJSON_IsNumber(y);
     if(c->window_position) {c->window_x=x->valueint;c->window_y=y->valueint;}
     c->window_maximized=cJSON_IsTrue(cJSON_GetObjectItemCaseSensitive(geometry,"maximized"));
-    c->selected=g_strdup(field(o,"device"));c->paths=g_ptr_array_new_with_free_func(g_free);
+    c->selected=g_strdup(field(o,"device"));
+    c->custom=cJSON_IsTrue(cJSON_GetObjectItemCaseSensitive(o,"custom_device"));c->paths=g_ptr_array_new_with_free_func(g_free);
     c->pending_devices=g_hash_table_new_full(g_str_hash,g_str_equal,g_free,g_free);
     c->page=gtk_scrolled_window_new();
     GtkScrolledWindow *scroll=GTK_SCROLLED_WINDOW(c->page);
@@ -240,7 +275,17 @@ JacConfiguration *jac_configuration_new(void) {
     const char *types[]={"USB Serial",NULL};attach(GTK_GRID(grid),0,"Connection type",gtk_drop_down_new_from_strings(types));
     c->devices=gtk_string_list_new(NULL);c->device=gtk_drop_down_new(G_LIST_MODEL(g_object_ref(c->devices)),NULL);
     GtkWidget *devrow=gtk_box_new(GTK_ORIENTATION_HORIZONTAL,6);gtk_widget_set_hexpand(c->device,TRUE);gtk_box_append(GTK_BOX(devrow),c->device);
-    GtkWidget *button=gtk_button_new_from_icon_name("view-refresh-symbolic");gtk_widget_set_tooltip_text(button,"Refresh serial devices");gtk_box_append(GTK_BOX(devrow),button);g_signal_connect(button,"clicked",G_CALLBACK(refresh_clicked),c);attach(GTK_GRID(grid),1,"Serial device",devrow);
+    GtkWidget *button=gtk_button_new_from_icon_name("view-refresh-symbolic");gtk_widget_set_tooltip_text(button,"Refresh serial devices");gtk_box_append(GTK_BOX(devrow),button);g_signal_connect(button,"clicked",G_CALLBACK(refresh_clicked),c);
+    GtkWidget *devbox=gtk_box_new(GTK_ORIENTATION_VERTICAL,6);
+    gtk_box_append(GTK_BOX(devbox),devrow);
+    c->custom_entry=gtk_entry_new();
+    gtk_entry_set_placeholder_text(GTK_ENTRY(c->custom_entry),"/tmp/jac-console or /dev/rfcomm0");
+    gtk_widget_set_tooltip_text(c->custom_entry,"Absolute path to a serial device; saved as entered");
+    if(c->custom && c->selected)gtk_editable_set_text(GTK_EDITABLE(c->custom_entry),c->selected);
+    gtk_widget_set_visible(c->custom_entry,c->custom);
+    gtk_box_append(GTK_BOX(devbox),c->custom_entry);
+    g_signal_connect(c->custom_entry,"changed",G_CALLBACK(custom_changed),c);
+    attach(GTK_GRID(grid),1,"Serial device",devbox);
     const char *labels[]={"Baud rate","Data bits","Parity","Stop bits","Flow control"};
     for(guint i=0;i<G_N_ELEMENTS(keys);i++) {
         c->settings[i]=gtk_drop_down_new_from_strings(options[i]);guint n=defaults[i];const char *v=field(o,keys[i]);
@@ -393,6 +438,7 @@ static const char *setting(JacConfiguration *c,guint i) {
     return n<g_list_model_get_n_items(gtk_drop_down_get_model(GTK_DROP_DOWN(c->settings[i])))?options[i][n]:options[i][defaults[i]];
 }
 static gboolean available(JacConfiguration *c) {
+    if(c->custom)return custom_available(c->selected);
     return c->selected && *c->selected && !c->missing &&
         g_ptr_array_find_with_equal_func(c->paths,c->selected,g_str_equal,NULL) &&
         g_file_test(c->selected,G_FILE_TEST_EXISTS);
