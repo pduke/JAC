@@ -6,6 +6,7 @@
 #include <fcntl.h>
 #include <pty.h>
 #include <stdio.h>
+#include <stdlib.h>
 #include <string.h>
 #include <unistd.h>
 static unsigned lines, errors;
@@ -19,8 +20,13 @@ int main(void){
     int master,slave;char path[128],buf[128]={0};
     assert(openpty(&master,&slave,path,NULL,NULL)==0);
     close(slave);assert(fcntl(master,F_SETFL,O_NONBLOCK)==0);
+    /* Custom device paths may be stable aliases to dynamically allocated PTYs. */
+    char dir[]="/tmp/jac-serial-test-XXXXXX", alias[256];
+    assert(mkdtemp(dir));
+    assert(snprintf(alias,sizeof alias,"%s/console",dir)>0);
+    assert(symlink(path,alias)==0);
     JacCommunications *c=jac_comm_new(line,error,NULL);assert(c);
-    assert(jac_comm_open(c,path,115200,8,"None",1,"None"));
+    assert(jac_comm_open(c,alias,115200,8,"None",1,"None"));
     put(c,master,"{\"REQ\":",7);assert(lines==0);
     const char *tail="\"DATETIME\"}\r\n\n";put(c,master,tail,strlen(tail));
     assert(lines==1&&!strcmp(received,"{\"REQ\":\"DATETIME\"}"));
@@ -31,7 +37,7 @@ int main(void){
     put(c,master,big,sizeof big);put(c,master,"\nOK\n",4);assert(errors==1&&lines==3&&!strcmp(received,"OK"));
     put(c,master,"bad\0data\nOK\n",12);assert(errors==2&&lines==4&&!strcmp(received,"OK"));
     put(c,master,"partial",7);assert(jac_comm_send(c,"stale"));jac_comm_close(c);
-    assert(!jac_comm_send(c,"not connected"));assert(jac_comm_open(c,path,9600,8,"None",1,"None"));
+    assert(!jac_comm_send(c,"not connected"));assert(jac_comm_open(c,alias,9600,8,"None",1,"None"));
     put(c,master,"new\n",4);assert(lines==5&&!strcmp(received,"new"));
     assert(jac_comm_poll(c));assert(read(master,buf,sizeof buf)<0&&errno==EAGAIN);
     assert(jac_comm_send(c,"{\"REP\":\"CONNECT\"}"));
@@ -39,7 +45,8 @@ int main(void){
     assert(jac_comm_flush(c,250));jac_comm_close(c);
     memset(buf,0,sizeof buf);n=read(master,buf,sizeof buf-1);
     assert(n>0&&!strcmp(buf,"{\"REP\":\"CONNECT\"}\n{\"REP\":\"DISCONNECT\"}\n"));
-    assert(jac_comm_open(c,path,115200,8,"None",1,"None"));
+    assert(jac_comm_open(c,alias,115200,8,"None",1,"None"));
     close(master);assert(!jac_comm_poll(c));assert(!jac_comm_connected(c));
+    assert(unlink(alias)==0);assert(rmdir(dir)==0);
     jac_comm_free(c);puts("Serial transport tests passed");return 0;
 }
