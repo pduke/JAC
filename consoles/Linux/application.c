@@ -171,7 +171,11 @@ static void layout_append(GtkWidget *parent, GtkWidget *child, double weight, Gt
 
 struct JacApplication {
     JacDiagnostics *diagnostics;
-    GtkWidget *page, *content, *row, *radio_group;
+    GtkWidget *page, *viewport, *content, *row, *radio_group;
+    GtkWidget *test_content, *test_row, *test_radio_group;
+    GHashTable *test_controls;
+    char *test_title;
+    gboolean switching;
     GHashTable *controls;
     gboolean receiving;
     char *pending_reply;
@@ -201,16 +205,21 @@ static void blank(JacApplication *a)
         gtk_widget_unparent(child);
     new_row(a);
 }
+static GtkWidget *new_content(void)
+{
+    GtkWidget *content = layout_new(GTK_ORIENTATION_VERTICAL);
+    gtk_widget_set_valign(content, GTK_ALIGN_FILL);
+    gtk_widget_set_hexpand(content, TRUE);
+    gtk_widget_set_vexpand(content, TRUE);
+    return content;
+}
 JacApplication *jac_application_new(JacDiagnostics *d, GtkOverlay *overlay)
 {
     JacApplication *a = g_new0(JacApplication, 1);
     a->diagnostics = d;
     a->controls = g_hash_table_new_full(g_str_hash, g_str_equal, g_free, g_object_unref);
     a->page = gtk_scrolled_window_new();
-    a->content = layout_new(GTK_ORIENTATION_VERTICAL);
-    gtk_widget_set_valign(a->content, GTK_ALIGN_FILL);
-    gtk_widget_set_hexpand(a->content, TRUE);
-    gtk_widget_set_vexpand(a->content, TRUE);
+    a->content = new_content();
     GtkScrolledWindow *scroll = GTK_SCROLLED_WINDOW(a->page);
     gtk_scrolled_window_set_policy(scroll, GTK_POLICY_AUTOMATIC, GTK_POLICY_AUTOMATIC);
     /* Keep conventional scrollbars visible whenever content overflows. */
@@ -220,7 +229,7 @@ JacApplication *jac_application_new(JacDiagnostics *d, GtkOverlay *overlay)
     gtk_scrolled_window_set_min_content_height(scroll, 0);
     gtk_scrolled_window_set_propagate_natural_width(scroll, FALSE);
     gtk_scrolled_window_set_propagate_natural_height(scroll, FALSE);
-    GtkWidget *viewport = gtk_viewport_new(NULL, NULL);
+    GtkWidget *viewport = a->viewport = gtk_viewport_new(NULL, NULL);
     gtk_scrollable_set_hscroll_policy(GTK_SCROLLABLE(viewport), GTK_SCROLL_MINIMUM);
     gtk_scrollable_set_vscroll_policy(GTK_SCROLLABLE(viewport), GTK_SCROLL_MINIMUM);
     gtk_viewport_set_child(GTK_VIEWPORT(viewport), a->content);
@@ -242,7 +251,24 @@ JacApplication *jac_application_new(JacDiagnostics *d, GtkOverlay *overlay)
     return a;
 }
 GtkWidget *jac_application_page(JacApplication *a) { return a->page; }
-void jac_application_free(JacApplication *a) { if (a->toast_timer) g_source_remove(a->toast_timer); g_object_unref(a->toast); cancel_all_seek(a); cancel_all_color(a); g_hash_table_destroy(a->controls); g_free(a->pending_reply); g_free(a); }
+void jac_application_free(JacApplication *a)
+{
+    a->switching = TRUE;
+    if (a->toast_timer) g_source_remove(a->toast_timer);
+    g_object_unref(a->toast);
+    cancel_all_seek(a); cancel_all_color(a);
+    g_hash_table_remove_all(a->controls);
+    g_hash_table_destroy(a->controls);
+    /* The parked test screen has no active timers or dialogs. */
+    if (a->test_controls) {
+        g_hash_table_remove_all(a->test_controls);
+        g_hash_table_destroy(a->test_controls);
+        g_object_unref(a->test_content);
+    }
+    g_free(a->test_title);
+    g_free(a->pending_reply);
+    g_free(a);
+}
 static const char *value(const cJSON *o, const char *key, const char *fallback)
 {
     const char *s = jac_field(o, key);
@@ -340,19 +366,28 @@ static void send_action(JacApplication *a, const char *id,
                                     "INTERNAL: unable to construct ACTION");
     cJSON_Delete(o);
 }
+static gboolean active_control(JacApplication *a, GtkWidget *widget)
+{
+    if (a->switching) return FALSE;
+    const char *id = g_object_get_data(G_OBJECT(widget), "jac-id");
+    return id && g_hash_table_lookup(a->controls, id) == widget;
+}
 static void switch_changed(GObject *widget, GParamSpec *pspec, gpointer data)
 {
     (void)pspec;
+    if (!active_control(data, GTK_WIDGET(widget))) return;
     send_action(data, g_object_get_data(widget, "jac-id"), "STATE",
                 gtk_switch_get_active(GTK_SWITCH(widget)) ? "ON" : "OFF");
 }
 static void check_changed(GtkCheckButton *widget, gpointer data)
 {
+    if (!active_control(data, GTK_WIDGET(widget))) return;
     send_action(data, g_object_get_data(G_OBJECT(widget), "jac-id"), "STATE",
                 gtk_check_button_get_active(widget) ? "ON" : "OFF");
 }
 static void button_clicked(GtkButton *widget, gpointer data)
 {
+    if (!active_control(data, GTK_WIDGET(widget))) return;
     send_action(data, g_object_get_data(G_OBJECT(widget), "jac-id"), NULL, NULL);
 }
 static void bind_control(GtkWidget *widget, const char *id,
@@ -542,8 +577,7 @@ static void edit_changed(GtkEditable *w, gpointer data)
 }
 static void edit_complete(GtkWidget *w, JacApplication *a)
 {
-    if (a->receiving || !gtk_widget_get_root(w) ||
-        g_hash_table_lookup(a->controls, g_object_get_data(G_OBJECT(w), "jac-id")) != w) return;
+    if (a->receiving || !active_control(a, w) || !gtk_widget_get_root(w)) return;
     EditState *e = g_object_get_data(G_OBJECT(w), "jac-edit");
     const char *text = gtk_editable_get_text(GTK_EDITABLE(w));
     if (!edit_valid(e->type, text, FALSE)) {
@@ -689,7 +723,7 @@ static void seek_free(gpointer data)
 static void seek_emit(SeekState *s)
 {
     int n = seek_level(s);
-    if (n == s->sent || !gtk_widget_get_root(s->widget)) return;
+    if (n == s->sent || !active_control(s->a, s->widget) || !gtk_widget_get_root(s->widget)) return;
     char text[32];
     g_snprintf(text, sizeof text, "%d", n);
     s->sent = n;
@@ -710,7 +744,7 @@ static void seek_unrealize(GtkWidget *widget, gpointer data)
 static void seek_changed(GtkRange *range, gpointer data)
 {
     SeekState *s = data;
-    if (s->updating) return;
+    if (s->updating || !active_control(s->a, s->widget)) return;
     double v = gtk_range_get_value(range);
     int n = (int)(v < 0 ? v - 0.5 : v + 0.5);
     if (v != n) {
@@ -729,6 +763,7 @@ static gboolean seek_event(GtkEventControllerLegacy *controller, GdkEvent *event
 {
     (void)controller;
     SeekState *s = data;
+    if (!active_control(s->a, s->widget)) return FALSE;
     GdkEventType type = gdk_event_get_event_type(event);
     if ((type == GDK_BUTTON_PRESS && gdk_button_event_get_button(event) == GDK_BUTTON_PRIMARY) || type == GDK_TOUCH_BEGIN)
         s->dragging = TRUE;
@@ -885,7 +920,7 @@ static void color_cancel_timer(ColorState *s)
 }
 static void color_emit(ColorState *s, guint32 rgb)
 {
-    if (rgb == s->sent) return;
+    if (rgb == s->sent || !active_control(s->a, s->widget)) return;
     char text[7]; color_text(rgb, text);
     s->sent = rgb;
     s->last_time = g_get_monotonic_time();
@@ -947,6 +982,7 @@ static gboolean color_close_request(GtkWindow *dialog, gpointer data)
 static void color_clicked(GtkButton *button, gpointer data)
 {
     ColorState *s = data;
+    if (!active_control(s->a, s->widget)) return;
     if (s->dialog) { gtk_window_present(GTK_WINDOW(s->dialog)); return; }
     GtkRoot *root = gtk_widget_get_root(GTK_WIDGET(button));
     if (!GTK_IS_WINDOW(root)) return;
@@ -1065,7 +1101,7 @@ static const char *color_command(JacApplication *a, const cJSON *o, const char *
 static void radio_changed(GtkCheckButton *button, gpointer data)
 {
     JacApplication *a = data;
-    if (a->receiving || !gtk_check_button_get_active(button)) return;
+    if (a->receiving || !active_control(a, GTK_WIDGET(button)) || !gtk_check_button_get_active(button)) return;
     GtkWidget *group = g_object_get_data(G_OBJECT(button), "jac-radio-group");
     send_action(a, g_object_get_data(G_OBJECT(group), "jac-radio-id"),
                 "SELECTED", g_object_get_data(G_OBJECT(button), "jac-id"));
@@ -1150,7 +1186,7 @@ static void list_changed(GObject *object, GParamSpec *pspec, gpointer data)
 {
     (void)pspec;
     JacApplication *a = data;
-    if (a->receiving) return;
+    if (a->receiving || !active_control(a, GTK_WIDGET(object))) return;
     guint index = gtk_drop_down_get_selected(GTK_DROP_DOWN(object));
     char text[32];
     if (index == GTK_INVALID_LIST_POSITION) strcpy(text, "-1");
@@ -1537,7 +1573,52 @@ void jac_application_receive(JacApplication *a, const char *line)
     cJSON_Delete(o);
 }
 
-void jac_application_set_sender(JacApplication *a, JacSend send, gpointer data) {
-    cancel_all_seek(a);cancel_all_color(a);
-    a->send=send;a->send_data=data;
+/* The viewport is shared, but its test and live widget trees never share
+ * IDs or callbacks capable of sending into the other session. */
+void jac_application_set_sender(JacApplication *a, JacSend send, gpointer data)
+{
+    if (!!a->send == !!send) {
+        a->send = send; a->send_data = data;
+        return;
+    }
+    a->switching = TRUE;
+    cancel_all_seek(a);
+    cancel_all_color(a);
+    if (a->toast_timer) { g_source_remove(a->toast_timer); a->toast_timer = 0; }
+    gtk_widget_set_visible(a->toast, FALSE);
+    g_clear_pointer(&a->pending_reply, g_free);
+    if (send) {
+        GtkRoot *root = gtk_widget_get_root(a->page);
+        a->test_title = g_strdup(GTK_IS_WINDOW(root) ? gtk_window_get_title(GTK_WINDOW(root)) : "JAC 1.0");
+        a->test_content = g_object_ref(a->content);
+        a->test_row = a->row;
+        a->test_radio_group = a->radio_group;
+        a->test_controls = a->controls;
+        gtk_viewport_set_child(GTK_VIEWPORT(a->viewport), NULL);
+        a->controls = g_hash_table_new_full(g_str_hash, g_str_equal, g_free, g_object_unref);
+        a->content = new_content();
+        a->radio_group = NULL;
+        new_row(a);
+        gtk_viewport_set_child(GTK_VIEWPORT(a->viewport), a->content);
+    } else {
+        /* Drop live controls while event routing is still suppressed. */
+        g_hash_table_remove_all(a->controls);
+        gtk_viewport_set_child(GTK_VIEWPORT(a->viewport), NULL);
+        g_hash_table_destroy(a->controls);
+        a->controls = a->test_controls;
+        a->content = a->test_content;
+        a->row = a->test_row;
+        a->radio_group = a->test_radio_group;
+        gtk_viewport_set_child(GTK_VIEWPORT(a->viewport), a->content);
+        g_object_unref(a->test_content);
+        a->test_content = a->test_row = a->test_radio_group = NULL;
+        a->test_controls = NULL;
+    }
+    a->send = send; a->send_data = data;
+    /* A remote application must not leave the disconnected console locked
+     * in application-only presentation. Restore the test title as well. */
+    if (a->mode_handler)
+        a->mode_handler(a->host_data, FALSE, send ? "JAC 1.0" : a->test_title);
+    if (!send) g_clear_pointer(&a->test_title, g_free);
+    a->switching = FALSE;
 }

@@ -22,6 +22,8 @@ void jac_application_set_host(JacApplication *a, GtkWidget *display, JacModeHand
 GtkWidget *jac_application_page(JacApplication *a);
 void jac_application_receive(JacApplication *a, const char *line);
 typedef gboolean (*JacSend)(gpointer data, const char *line);
+/* Attaching a sender parks the local test screen and creates a blank live
+ * screen; detaching discards the live screen and restores local testing. */
 void jac_application_set_sender(JacApplication *a, JacSend send, gpointer data);
 void jac_application_free(JacApplication *a);
 #endif

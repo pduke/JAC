@@ -18,3 +18,36 @@ Author: Paul Duke · Created: 2026-11-30 · License: MIT
 
 The earlier individual test documents remain useful for additional cases.
 The edit-field test uses dummy credentials only. No hardware is required.
+
+## Live/test screen isolation (GTK console)
+
+Use the same Application page throughout; no additional window or test-mode
+switch is needed. The disconnected test screen is kept in memory until the
+console exits. A successful connection starts with a blank live screen; a
+failed or cancelled connection attempt does not change the test screen.
+
+1. With no connection, paint All controls in Diagnostics, then set distinctive
+   switch, edit, list and slider values. Note the values and control IDs.
+2. Connect to the Linux smoke test over TCP. Verify the live interface replaces
+   the entire test screen, manual request entry/Paint Screen/simulated tests
+   are disabled, and the remote application's controls work normally.
+3. Disconnect normally. Verify the original test controls and values return,
+   no live controls remain, and manual testing is enabled. Operate the restored
+   controls and verify ACTION replies appear locally in Diagnostics only.
+4. Reconnect: the remote application redraws from its current state, with no
+   test controls or stale ACTION replies sent to it. Repeat with a lost
+   connection, including automatic reconnection.
+5. Repeat with serial and RFCOMM. Test a connection refused or cancelled
+   attempt: the test screen must remain intact.
+6. Disconnect while a live color chooser or slider interaction is active. The
+   chooser must close and pending events must not reach the other screen.
+   Repeat with a test chooser open and an automatic connection.
+7. Exercise SETMODE APPLICATION with a custom title on the live screen. Lose
+   the connection; development navigation must return, with the prior test
+   title restored. The remote may set presentation again on reconnect.
+8. Close the console while connected (with a parked test screen), and while
+   disconnected. Check for GTK warnings or crashes.
+
+Transient dialogs and toasts are dismissed on a screen transition. Scroll
+position and application-only presentation are not preserved; test control
+values are retained. GTK 4.8 build and these GUI tests are pending.

@@ -531,8 +531,8 @@ static void connection_finished(JacConfiguration *c,gboolean ok,gboolean retry,c
     c->connecting=FALSE;
     if(ok) {
         c->retry=FALSE;
-        jac_application_set_sender(c->application,outgoing,c);
         jac_diagnostics_set_connected(c->diagnostics,TRUE);
+        jac_application_set_sender(c->application,outgoing,c);
         char *msg=is_tcp(c)?g_strdup_printf("Connected to %s:%u over TCP/IP",tcp_host(c),tcp_port(c)):
             g_strdup_printf("Connected to %s at %s baud, %s data bits, %s parity, %s stop bits, %s flow control",c->selected,setting(c,0),setting(c,1),setting(c,2),setting(c,3),setting(c,4));
         jac_diagnostics_log_safe(c->diagnostics,JAC_INFO,msg);g_free(msg);
