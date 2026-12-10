@@ -69,7 +69,9 @@ voltage divider, measured at 3.23 V; adapter RX (green) connects to Pi TX.
 The black ground wire is connected and the red power wire is disconnected.
 This divider is specific to the measured 3.545 V adapter, not a 5 V adapter.
 Raw serial data and JAC application communication have been verified on the Zero.
-Physical LED control from the updated demo remains to be hardware tested.
+Physical GPIO17 LED control has also been verified on the Zero.
+
+![Pi Zero W with hardware UART adapter, voltage divider and lit GPIO17 LED](images/pi-zero-uart.webp)
 
 ## Virtual serial cable
 
@@ -135,7 +137,8 @@ Use the same executable with the Pi's enabled UART device path, e.g.
 GPIO UART. Disable the serial login console for that UART first. Verify exact
 model and device path; use a 3.3 V logic adapter, cross TX/RX and connect GND,
 not the power wire. Do not connect 5 V logic directly to Pi GPIO. Hardware UART has been tested on the Zero.
-USB gadget, Bluetooth and alternate physical settings remain untested. TCP/IP is a future transport.
+USB gadget serial has also been tested (see below). Bluetooth and alternate
+physical settings remain untested. TCP/IP is a future transport.
 
 ## Optional physical LED
 
@@ -169,3 +172,79 @@ Check `id`, `ls -l /dev/gpiochip0`, and `gpioinfo` for permissions or busy lines
 On Raspberry Pi OS the gpio group typically grants access. Without the last
 two arguments the original software LED behavior is unchanged. GPIO handling
 is entirely in the demo application, not the client library.
+
+
+## USB gadget serial (Raspberry Pi Zero W)
+
+The same ARMv6 executable and GPIO17 LED were tested successfully using USB
+CDC ACM gadget serial on Raspberry Pi OS Bookworm. A single USB data cable
+provides power and communications from the i5. No UART adapter, voltage divider,
+or JAC source changes are needed.
+
+![Pi Zero W with lit GPIO17 LED and a single USB cable to the i5](images/pi-zero-usb-gadget.webp)
+
+On the Zero, back up the boot configuration:
+
+```sh
+sudo cp /boot/firmware/config.txt /boot/firmware/config.txt.bak
+sudo nano /boot/firmware/config.txt
+```
+
+Add the overlay under the existing `[all]` section (do not duplicate an existing
+DWC2 overlay that applies to the Zero). Keep `enable_uart=1` if hardware UART
+support is also wanted. The existing `[cm4]` and `[cm5]` USB host settings do
+not apply to the Zero and can remain unchanged.
+
+```ini
+[all]
+enable_uart=1
+dtoverlay=dwc2,dr_mode=peripheral
+```
+
+Reboot, reconnect over SSH, and load the gadget driver:
+
+```sh
+sudo reboot
+```
+
+```sh
+sudo modprobe g_serial
+ls -l /dev/ttyGS0
+ls /sys/class/udc/
+```
+
+On our Zero the USB device controller appears as `20980000.usb`.
+Shut down with `sudo poweroff`, remove the separate power supply and UART
+adapter, and connect a USB data cable from the host to the Zero's **USB data
+port**, not PWR IN. Use a host port capable of supplying sufficient power.
+Keep the GPIO17 LED and its current-limiting resistor connected.
+
+After boot, reconnect over SSH and run `sudo modprobe g_serial` again.
+On the host, locate the new serial port:
+
+```sh
+ls -l /dev/ttyACM*
+```
+
+Select that port in JAC (our i5 used `/dev/ttyACM0`), with 115200, 8N1 and
+no flow control. Device numbers may differ on other hosts. Run the previously
+cross-built executable on the Zero:
+
+```sh
+~/LibrarySmokeTest /dev/ttyGS0 /dev/gpiochip0 17
+```
+
+The counter, reset button and physical LED were verified by the developer
+on this setup. The nominal baud setting is not a physical UART bit-rate limit
+for CDC ACM USB transfers. Observed responsiveness was faster than hardware
+UART; quantitative throughput has not been measured.
+
+To load the gadget driver automatically on subsequent boots:
+
+```sh
+echo g_serial | sudo tee /etc/modules-load.d/jac-gadget.conf
+```
+
+Automatic loading after reboot has not yet been independently confirmed in this
+test sequence. Wi-Fi and SSH are unaffected by the gadget setup; no change to
+`cmdline.txt` is required. Shut down the Zero before unplugging its USB power.
