@@ -1,4 +1,4 @@
-# Linux TCP/IP initial test
+# Linux TCP/IP and recovery test
 
 ## Automated host regressions
 
@@ -12,8 +12,12 @@ cc -Wall -Wextra -Werror -O2 tests/linux-tcp-transport-test.c consoles/Linux/com
 /tmp/jac-tcp-test
 ```
 
-These passed in the native sandbox. The GTK and ARMv6 builds require the
-project development machine; GUI and Pi behavior below are not yet verified.
+The initial TCP GUI and Pi Zero connection passed on the project machines.
+Native managed TCP and PTY recovery tests passed in the sandbox. On
+December 10, 2026, the developer confirmed physical TCP recovery on the Pi
+Zero, RFCOMM link recovery, USB gadget cable removal/reconnection and the
+hardware UART regression. The checklist below remains useful for repeat
+testing; individual GUI edge cases have not all been separately confirmed.
 
 ## GTK console and Pi Zero
 
@@ -24,11 +28,13 @@ project development machine; GUI and Pi behavior below are not yet verified.
 3. Connect. Verify LED green, diagnostics report TCP connection, the
    familiar screen paints, the counter increments, Reset works and the
    physical LED follows the switch. Confirm no serial settings are visible.
-4. Disconnect. The initial TCP demo should exit with a transport error;
-   this is a known limitation pending generalized recovery. Restart the
-   demo, reconnect and verify screen painting. Kill the demo and verify
-   the console detects the loss. With auto-reconnect enabled, restart the
-   demo and verify the console reconnects.
+4. Turn the LED on, disconnect and wait several seconds. Confirm the demo
+   process remains running and the physical LED stays on. Reconnect and verify
+   a fresh screen with the LED on and a counter advanced by the elapsed time.
+   Repeat, including closing and reopening the console. Start the demo with
+   no console and verify the first screen shows a nonzero count after waiting.
+   Kill the demo and verify the console detects the loss. With auto-reconnect
+   enabled, restart the demo and verify the console reconnects.
 5. Try a closed port and an invalid hostname; the GUI should remain
    responsive. Cancel a pending connection attempt; it must not subsequently
    attach. Close the console during a connection attempt; check for crashes.
@@ -40,3 +46,15 @@ project development machine; GUI and Pi behavior below are not yet verified.
 
 Do not expose TCP port 50000 to the public Internet. No authentication or
 transport encryption is implemented.
+
+## Serial and RFCOMM recovery
+
+Start the demo with `/dev/rfcomm0` even before that device exists. Restore the
+RFCOMM link using the Linux README instructions. The demo should open the
+new device within about one second. Connect JAC and turn on the LED. Disconnect
+and reconnect the console alone; verify a fresh screen with current state.
+Explicitly release the host RFCOMM device with `sudo rfcomm release 0`,
+wait several seconds, recreate the link and reconnect. Merely stopping the
+rfcomm command may leave the link active while the console holds it open.
+The application must remain running and the LED must remain on throughout.
+Repeat with USB gadget serial or socat device replacement where practical.

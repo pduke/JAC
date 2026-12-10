@@ -5,9 +5,10 @@
  */
 #ifndef JAC_TCP_H
 #define JAC_TCP_H
-/* Listen on IPv4 interfaces and wait for one connection. Returns 0 or -1
- * with errno. Listener closes after accept. No automatic recovery yet. */
+/* Open a persistent nonblocking IPv4 listener. Returns 0 or -1 with errno. */
 int jac_tcp_open(unsigned port);
+/* Accept if idle: 1 new connection, 0 no connection, -1 error. */
+int jac_tcp_poll(void);
 void jac_tcp_close(void);
 int jac_tcp_error(void);
 #endif

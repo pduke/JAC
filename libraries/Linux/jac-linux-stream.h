@@ -5,6 +5,8 @@
  */
 #ifndef JAC_LINUX_STREAM_H
 #define JAC_LINUX_STREAM_H
+int jac_serial_validate(const char *path, unsigned baud, unsigned bits, char parity, unsigned stop, char flow);
+void jac_linux_stream_nonblocking(int enabled);
 int jac_linux_stream_busy(void);
 int jac_linux_stream_adopt_tcp(int socket_fd);
 #endif

@@ -50,4 +50,8 @@ failed or cancelled connection attempt does not change the test screen.
 
 Transient dialogs and toasts are dismissed on a screen transition. Scroll
 position and application-only presentation are not preserved; test control
-values are retained. GTK 4.8 build and these GUI tests are pending.
+values are retained. On December 10, 2026, the developer confirmed the
+updated console working on paul-i5, including TCP and RFCOMM live/test
+screen switching, and subsequent USB gadget and UART regression tests.
+The individual transient-dialog, cancellation, presentation and shutdown
+edge cases above have not all been separately confirmed.

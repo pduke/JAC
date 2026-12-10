@@ -8,6 +8,7 @@
 #include "jac-client.h"
 #include "jac-serial.h"
 #include "jac-tcp.h"
+#include "jac-connection.h"
 #include <stdbool.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -20,7 +21,7 @@
 #include <sys/ioctl.h>
 #include <linux/gpio.h>
 #include <limits.h>
-static bool ready, paintPending, resetPending, enabled;
+static bool ready, paintPending, resetPending, enabled, session;
 static int led_fd = -1;
 static int led_error;
 
@@ -62,37 +63,37 @@ static uint32_t millis(void) {
     if (clock_gettime(CLOCK_MONOTONIC, &t) < 0) { perror("clock_gettime"); exit(1); }
     return (uint32_t)((uint64_t)t.tv_sec * 1000 + t.tv_nsec / 1000000);
 }
-static void send_and_poll(void) { jac_send(); jac_poll(); }
+static void send_request(void) { jac_send(); }
 static uint32_t count;
 static void paint(void) {
-    jac_blank(); send_and_poll();
+    jac_blank(); send_request();
 
     // Center the heading across the available width.
     jac_addtext(0, "JAC library smoke test");
-    jac_size(JAC_LARGE); jac_weight(1); jac_gravity(JAC_CENTER); send_and_poll();
-    jac_newline(); send_and_poll();
-    jac_addline(); send_and_poll();
-    jac_addspace(); jac_height(JAC_SMALL); send_and_poll();
+    jac_size(JAC_LARGE); jac_weight(1); jac_gravity(JAC_CENTER); send_request();
+    jac_newline(); send_request();
+    jac_addline(); send_request();
+    jac_addspace(); jac_height(JAC_SMALL); send_request();
 
     // Center the counter label and its larger numeric display.
     jac_addtext(0, "Counter");
-    jac_weight(1); jac_gravity(JAC_CENTER); send_and_poll();
-    jac_newline(); send_and_poll();
+    jac_weight(1); jac_gravity(JAC_CENTER); send_request();
+    jac_newline(); send_request();
     jac_addtext(1, "0");
-    jac_size(JAC_LARGE); jac_weight(1); jac_gravity(JAC_CENTER); send_and_poll();
-    jac_newline(); send_and_poll();
-    jac_addspace(); jac_height(JAC_MEDIUM); send_and_poll();
-    jac_addline(); send_and_poll();
-    jac_addspace(); jac_height(JAC_SMALL); send_and_poll();
+    jac_size(JAC_LARGE); jac_weight(1); jac_gravity(JAC_CENTER); send_request();
+    jac_newline(); send_request();
+    jac_addspace(); jac_height(JAC_MEDIUM); send_request();
+    jac_addline(); send_request();
+    jac_addspace(); jac_height(JAC_SMALL); send_request();
 
     // Flexible outer and middle spaces keep the controls balanced.
-    jac_addspace(); jac_weight(1); send_and_poll();
-    jac_addbutton(2, "Reset counter"); send_and_poll();
-    jac_addspace(); jac_weight(1); send_and_poll();
+    jac_addspace(); jac_weight(1); send_request();
+    jac_addbutton(2, "Reset counter"); send_request();
+    jac_addspace(); jac_weight(1); send_request();
     jac_addswitch(3, led_fd >= 0 ? "Board LED" : "Software LED");
-    jac_state(enabled ? JAC_ON : JAC_OFF); send_and_poll();
-    jac_addspace(); jac_weight(1); send_and_poll();
-    jac_newline(); send_and_poll();
+    jac_state(enabled ? JAC_ON : JAC_OFF); send_request();
+    jac_addspace(); jac_weight(1); send_request();
+    jac_newline(); send_request();
 }
 static void update(void) {
     char digits[11];
@@ -103,7 +104,12 @@ static void update(void) {
     jac_settext(1, p); jac_send();
 }
 void jac_receive(uint8_t action, uint16_t id, uint8_t field, const char *value) {
-    if (action == JAC_DATETIME && field == JAC_END) {
+    if (action == JAC_CONNECT && field == JAC_END) {
+        ready = false; paintPending = false; session = true;
+        lastProbe = millis() - 1000U;
+    } else if (action == JAC_DISCONNECT && field == JAC_END) {
+        ready = false; paintPending = false; session = false;
+    } else if (action == JAC_DATETIME && field == JAC_END && session) {
         if (!ready) paintPending = true;
     } else if (action == JAC_ACTION && ready) {
         if (id == 2 && field == JAC_END) resetPending = true;
@@ -120,20 +126,26 @@ void jac_receive(uint8_t action, uint16_t id, uint8_t field, const char *value) 
     }
 }
 static void loop(void) {
-    jac_poll();
     uint32_t now = millis();
-    if (paintPending) {
-        paintPending = false; ready = true; paint(); lastUpdate = now;
+    bool changed = false;
+    /* Application state advances even without a transport or console. */
+    if (resetPending) { resetPending = false; count = 0; lastUpdate = now; changed = true; }
+    uint32_t elapsed = now - lastUpdate;
+    if (elapsed >= 1000U) {
+        count += elapsed / 1000U; lastUpdate += (elapsed / 1000U) * 1000U; changed = true;
     }
-    if (!ready && now - lastProbe >= 1000UL) {
+    if (jac_connection_poll()) {
+        ready = false; paintPending = false; session = true; lastProbe = now - 1000U;
+    }
+    if (!jac_connection_connected()) { ready = false; paintPending = false; session = false; return; }
+    jac_poll();
+    if (!jac_connection_connected()) return;
+    if (paintPending && session) {
+        paintPending = false; ready = true; paint();
+        if (ready && jac_connection_connected()) update();
+    } else if (session && !ready && now - lastProbe >= 1000U) {
         lastProbe = now; jac_datetime(); jac_send();
-    }
-    if (ready && resetPending) {
-        resetPending = false; count = 0; update(); lastUpdate = now;
-    }
-    if (ready && now - lastUpdate >= 1000UL) {
-        lastUpdate = now; ++count; update();
-    }
+    } else if (ready && changed) update();
 }
 
 int main(int argc, char **argv) {
@@ -159,19 +171,17 @@ int main(int argc, char **argv) {
         }
         if (led_open(argv[2], (unsigned)line) < 0) { perror(argv[2]); return 1; }
     }
+    if ((tcp?jac_connection_tcp((unsigned)port):jac_connection_serial(argv[1],115200,8,'N',1,'N')) < 0) { perror(argv[1]); led_close(); return 1; }
     if(tcp) { printf("Waiting for TCP connection on port %lu\n",port);fflush(stdout); }
-    if ((tcp?jac_tcp_open((unsigned)port):jac_serial_open(argv[1],115200,8,'N',1,'N')) < 0) { perror(argv[1]); led_close(); return 1; }
     signal(SIGINT,quit); signal(SIGTERM,quit);
-    lastProbe = millis() - 1000U;
-    while (!stop && !(tcp?jac_tcp_error():jac_serial_error()) && !led_error) {
+    lastUpdate = millis();
+    while (!stop && !led_error) {
         loop();
         const struct timespec delay = {0,10000000};
         nanosleep(&delay,NULL);
     }
-    int error = tcp?jac_tcp_error():jac_serial_error();
-    if(tcp)jac_tcp_close();else jac_serial_close();
+    jac_connection_close();
     led_close();
     if (led_error) { fprintf(stderr,"GPIO LED: %s\n",strerror(led_error)); return 1; }
-    if (error) { fprintf(stderr,"%s transport: %s\n",tcp?"TCP":"Serial",strerror(error)); return 1; }
     return 0;
 }

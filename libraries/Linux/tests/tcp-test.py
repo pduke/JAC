@@ -16,6 +16,7 @@ sock = None
 try:
     assert select.select([proc.stdout], [], [], 3)[0]
     assert proc.stdout.readline() == f'Waiting for TCP connection on port {port}\n'.encode()
+    time.sleep(1.2)
     deadline = time.monotonic() + 3
     while True:
         try:
@@ -45,17 +46,34 @@ try:
     sock.sendall(b'TIME","YEAR":"2026","MONTH":"12","DAY":"10","HOUR":"12","MINUTE":"0","SECOND":"0","WEEKDAY":"4"}\n')
     receive(lambda x: x['REQ']=='BLANK')
     receive(lambda x: x['REQ']=='ADDSWITCH' and x['ID']=='3')
-    receive(lambda x: x['REQ']=='SETTEXT' and x['TEXT']=='1')
+    receive(lambda x: x['REQ']=='SETTEXT' and int(x['TEXT'])>=1)
     send(REP='ACTION', ID='3', STATE='ON')
     assert select.select([proc.stdout], [], [], 3)[0]
     assert proc.stdout.readline()==b'Software LED: ON\n'
     send(REP='ACTION', ID='2')
     receive(lambda x: x['REQ']=='SETTEXT' and x['TEXT']=='0')
-    # Known initial limitation: closing the socket terminates the demo.
+    # Lose the transport with a partial inbound JSON line.
+    sock.sendall(b'{"REP":"ACT')
     sock.shutdown(socket.SHUT_RDWR)
     stream.close(); sock.close(); sock=None
-    assert proc.wait(timeout=3)==1
-    assert b'TCP transport:' in proc.stderr.read()
+    time.sleep(2.2)
+    assert proc.poll() is None
+    for attempt in range(2):
+        sock = socket.create_connection(('127.0.0.1', port), timeout=3)
+        sock.settimeout(5)
+        stream = sock.makefile('rb')
+        send(REP='CONNECT')
+        receive(lambda x: x['REQ']=='DATETIME')
+        send(REP='DATETIME', YEAR='2026', MONTH='12', DAY='10', HOUR='12', MINUTE='0', SECOND='0', WEEKDAY='4')
+        receive(lambda x: x['REQ']=='BLANK')
+        receive(lambda x: x['REQ']=='ADDSWITCH' and x['ID']=='3' and x['STATE']=='ON')
+        receive(lambda x: x['REQ']=='SETTEXT' and int(x['TEXT'])>=2)
+        sock.shutdown(socket.SHUT_RDWR)
+        stream.close(); sock.close(); sock=None
+        time.sleep(.1)
+        assert proc.poll() is None
+    proc.terminate()
+    assert proc.wait(timeout=3)==0
     print('Linux demo TCP loopback regression passed')
 finally:
     if sock is not None:

@@ -15,7 +15,8 @@
 #include <unistd.h>
 #include <sys/socket.h>
 #include "jac-linux-stream.h"
-static int fd = -1, failure, tcp;
+static int fd = -1, failure, tcp, nonblocking_writes;
+void jac_linux_stream_nonblocking(int enabled) { nonblocking_writes=enabled; }
 static int fail(int error) { failure = error; errno = error; return -1; }
 int jac_linux_stream_busy(void) { return fd >= 0; }
 int jac_linux_stream_adopt_tcp(int socket_fd) {
@@ -31,16 +32,21 @@ static speed_t speed(unsigned baud) {
     case 1200: return B1200; default: return 0;
     }
 }
+int jac_serial_validate(const char *path, unsigned baud, unsigned bits, char parity,
+                        unsigned stop, char flow) {
+    if (!path || !*path || !speed(baud) || (bits != 7 && bits != 8) ||
+        (parity != 'N' && parity != 'E' && parity != 'O') ||
+        (stop != 1 && stop != 2) || (flow != 'N' && flow != 'S' && flow != 'H')) {
+        errno = EINVAL; return -1;
+    }
+    return 0;
+}
 int jac_serial_open(const char *path, unsigned baud, unsigned bits, char parity,
                     unsigned stop, char flow) {
     struct termios t;
     speed_t s = speed(baud);
     if (fd >= 0) { errno = EBUSY; return -1; }
-    if (!path || !*path || !s || (bits != 7 && bits != 8) ||
-        (parity != 'N' && parity != 'E' && parity != 'O') ||
-        (stop != 1 && stop != 2) || (flow != 'N' && flow != 'S' && flow != 'H')) {
-        errno = EINVAL; return -1;
-    }
+    if (jac_serial_validate(path,baud,bits,parity,stop,flow)<0) return -1;
     fd = open(path, O_RDWR | O_NOCTTY | O_NONBLOCK | O_CLOEXEC);
     if (fd < 0) return fail(errno);
     if (tcgetattr(fd, &t) < 0) goto bad;
@@ -81,6 +87,11 @@ static long long millis(void) {
 int jac_write(uint8_t ch) {
     if (fd < 0) return fail(EBADF);
     if (failure) return fail(failure);
+    if (nonblocking_writes) {
+        ssize_t n = tcp ? send(fd,&ch,1,MSG_NOSIGNAL) : write(fd,&ch,1);
+        if (n==1) return 0;
+        return fail(n<0?errno:EIO);
+    }
     long long start = millis();
     if (start < 0) return fail(errno);
     for (;;) {

@@ -95,10 +95,11 @@ cd libraries/Linux
 The client requests DATETIME until it receives a valid reply, paints the familiar
 counter screen, updates once per second and accepts Reset counter and Software
 LED actions. LED changes are printed to the client terminal. Stop with Ctrl+C.
-The demo ignores protocol CONNECT/DISCONNECT, just like the AVR demo; reconnecting
-to the same console should retain the running counter. A fresh console will not
-receive a new screen automatically. Restart the demo for a fresh screen.
-Stopping socat breaks the transport; restart socat and the client to recover.
+The demo handles protocol CONNECT/DISCONNECT to redraw the interface after a
+new DATETIME exchange, and suppresses screen updates while disconnected.
+The counter runs independently. Stopping socat breaks the transport; restart
+socat and the console connection without restarting the client. The client
+retries opening its configured device every second.
 
 ## Serial API
 
@@ -120,8 +121,38 @@ byte for output readiness on backpressure (not a whole-message timeout).
 Check the return values of JAC requests and `jac_send` in production code;
 stop sending on failure. The adapter uses no user-space TX buffer; the kernel
 provides buffering. The common core's default receive field limit remains 64
-bytes. The demo polls every 10 ms and exits on transport failure. Automatic
-transport reconnection is deliberately deferred; application may implement it.
+bytes. The low-level API above retains its original bounded write behavior. The demo
+instead uses the managed connection API below and polls every 10 ms.
+
+## Managed connection API
+
+```c
+#include "jac-connection.h"
+/* Start once; the serial path must remain valid until close. */
+int result = jac_connection_serial("/tmp/jac-client", 115200, 8, 'N', 1, 'N');
+/* Alternatively: jac_connection_tcp(50000); */
+/* Optional: jac_connection_retry(1000); */
+/* In each application loop, after advancing independent application state: */
+/* if (jac_connection_poll()) { reset_screen_session(); } */
+/* if (jac_connection_connected()) { jac_poll(); ... } */
+/* On application shutdown: jac_connection_close(); */
+```
+
+Start returns zero or -1 with errno for invalid configuration or TCP listener
+setup failure. A missing serial device is retried, including at startup.
+`jac_connection_poll()` returns 1 once per newly opened stream, resetting both
+common parser states; otherwise it returns 0. It uses a monotonic clock and
+never sleeps for the retry interval (default 1000 ms). TCP accepts on a
+persistent nonblocking listener. `jac_connection_connected()` reports stream
+availability, not completion of a JAC handshake. Do not mix managed and manual
+transport calls. Managed writes do not wait on backpressure: any failed byte
+write invalidates the stream and triggers recovery on the next poll; there is
+no application output queue. The demo redraws after a fresh DATETIME handshake,
+including after protocol CONNECT on an otherwise intact serial stream. An
+explicit DISCONNECT suppresses updates without changing application state.
+Abrupt console-only loss on an intact serial link cannot always be detected;
+a subsequent CONNECT notification triggers redraw. TCP has no idle-peer timeout.
+
 
 For your own C application, supply `jac_receive`, include `../common` and this
 folder, and link `.build/native/libjacclient.a` after your application object(s).
@@ -254,7 +285,7 @@ test sequence. Wi-Fi and SSH are unaffected by the gadget setup; no change to
 ## Bluetooth Classic RFCOMM (manual serial transport)
 
 Tested on December 10, 2026 between paul-i5 and pi-zero-1 using the existing
-serial adapter and console, without source changes. Both machines had BlueZ
+serial transport and console, without source changes. Both machines had BlueZ
 and the `rfcomm` utility installed. Bluetooth addresses in the commands below
 are specific to our test machines; substitute your own addresses.
 
@@ -314,21 +345,23 @@ Stop all manual readers before starting JAC. On the Pi:
 On the console select USB Serial, Custom device, `/dev/rfcomm0`, 115200
 8N1, no flow control. Baud is nominal for RFCOMM. Bidirectional text,
 the JAC application, console disconnect/reconnect and buffering were verified.
-Actual RFCOMM teardown causes the console to report disconnected and the
-Linux demo to exit on transport error. Restart the connection and demo to
-recover; automatic transport recovery remains pending. If a device remains
-busy, stop readers and RFCOMM processes on both machines, then run
+Actual RFCOMM teardown previously terminated the demo. With managed recovery,
+recreate the RFCOMM connection and reconnect the console without restarting
+the demo. Physical RFCOMM recovery passed on December 10, 2026: the console
+returned to the test screen on link loss and automatically restored the live
+screen after the link was recreated, without restarting the demo. Stopping
+the host rfcomm command alone did not necessarily break an open link;
+`sudo rfcomm release 0` on the host did. If a device remains busy, stop readers and RFCOMM processes on both machines, then run
 `sudo rfcomm release 0` on each before restarting the listener and connection.
 Native Bluetooth discovery and connection management are planned separately.
 
-## TCP/IP (initial Linux transport)
+## TCP/IP (Linux transport)
 
 The same LibrarySmokeTest executable accepts `--tcp PORT` in place of a
 serial device. The application listens on all IPv4 interfaces, accepts one
-console connection, closes its listening socket and exchanges the same
-newline-delimited JSON over TCP. The initial open waits for a connection;
-connected reads are nonblocking and writes retain the existing approximately
-250 ms per-byte readiness timeout. TCP_NODELAY is enabled. The common client,
+console connection at a time and exchanges the same newline-delimited JSON
+over TCP. The listener stays open throughout the application lifetime; accept,
+reads and managed writes are nonblocking. TCP_NODELAY is enabled. The common client,
 AVR and Arduino sources are unchanged. No extra native client dependencies.
 
 On the i5, from the repository root:
@@ -361,13 +394,30 @@ accepts the first connection without authentication or encryption. Do not
 forward the port or expose it on an untrusted network. See the project's
 [security notes](../../docs/Client-Applications-and-Security.md).
 
-The initial implementation deliberately exits the demo on loss of TCP, even
-when the operator selects Disconnect. Restart the demo before reconnecting.
-No general transport recovery, idle-peer timeout, IPv6 or multi-console
-support has been implemented. These limitations are not intended as the final
-JAC behavior. Next: general recovery preserving application state.
+The initial TCP implementation was tested successfully on the Pi Zero. The
+managed recovery version keeps the application running during disconnects,
+preserves LED and counter state and repaints on reconnection. Native TCP and
+PTY recovery regressions passed; physical TCP recovery on the Pi Zero with
+GPIO17 also passed on December 10, 2026. No idle-peer timeout, IPv6 or multi-console support is provided.
+See [TCP test procedure](../../tests/linux-tcp-test.md).
 
-The native TCP loopback regression and console POSIX TCP framing regression
-passed in the development sandbox. GTK console compilation, GUI behavior,
-ARMv6 cross-build and physical Pi testing remain to be verified on the
-project machines. See [TCP test procedure](../../tests/linux-tcp-test.md).
+## Physical transport regression — December 10, 2026
+
+Tested on paul-i5 and the original Pi Zero W using the same managed Linux
+LibrarySmokeTest executable and the GTK console with live/test screen switching.
+
+| Transport | Pi device / endpoint | Console endpoint | Result |
+| --- | --- | --- | --- |
+| Hardware UART | `/dev/serial0` | `/dev/ttyUSB0` | Communications and reconnect passed |
+| USB gadget serial | `/dev/ttyGS0` | `/dev/ttyACM0` | Communications and cable unplug/replug followed by reconnect passed |
+| Bluetooth Classic RFCOMM | `/dev/rfcomm0` | `/dev/rfcomm0` | Link release/recreation and automatic reconnect passed |
+| TCP/IP | `--tcp 50000` | `pi-zero-1:50000` | Disconnect/reconnect and recovery passed |
+
+The TCP and RFCOMM tests verified application continuity and restoration of
+current state on reconnection. Actual RFCOMM link loss restored the test
+screen. For a USB cable removal test, keep the Pi independently powered;
+removing its only power source is not a transport recovery test. For hardware
+UART, retain the tested voltage divider on adapter TX and the common ground.
+
+Native Bluetooth connection management remains planned. These results do not
+claim exhaustive coverage of all console GUI edge cases or a throughput benchmark.

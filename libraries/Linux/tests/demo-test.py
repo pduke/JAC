@@ -8,9 +8,14 @@ import select
 import subprocess
 import sys
 import time
+import tempfile
 
 master, slave = pty.openpty()
-proc = subprocess.Popen([sys.argv[1], os.ttyname(slave)], stdout=subprocess.PIPE)
+tmp = tempfile.TemporaryDirectory()
+path = os.path.join(tmp.name, "serial")
+proc = subprocess.Popen([sys.argv[1], path], stdout=subprocess.PIPE)
+time.sleep(1.2)
+os.symlink(os.ttyname(slave), path)
 buffer = b''
 def receive(predicate):
     global buffer
@@ -31,16 +36,38 @@ try:
     send(REP='DATETIME', YEAR='2026', MONTH='12', DAY='8', HOUR='19', MINUTE='0', SECOND='0', WEEKDAY='2')
     receive(lambda x: x['REQ']=='BLANK')
     receive(lambda x: x['REQ']=='ADDSWITCH' and x['ID']=='3' and x['STATE']=='OFF')
-    receive(lambda x: x['REQ']=='SETTEXT' and x['TEXT']=='1')
+    receive(lambda x: x['REQ']=='SETTEXT' and int(x['TEXT'])>=1)
     send(REP='ACTION', ID='3', STATE='ON')
     assert select.select([proc.stdout], [], [], 3)[0]
     assert proc.stdout.readline()==b'Software LED: ON\n'
     send(REP='DISCONNECT')
-    receive(lambda x: x['REQ']=='SETTEXT' and int(x['TEXT'])>=2)
+    time.sleep(.2)
+    # Drain any already queued traffic, then verify silence while disconnected.
+    while select.select([master], [], [], 0)[0]:
+        os.read(master,4096)
+    buffer=b''
+    assert not select.select([master], [], [], 1.2)[0]
     send(REP='CONNECT')
+    receive(lambda x: x['REQ']=='DATETIME')
+    send(REP='DATETIME', YEAR='2026', MONTH='12', DAY='8', HOUR='19', MINUTE='0', SECOND='0', WEEKDAY='2')
+    receive(lambda x: x['REQ']=='BLANK')
+    receive(lambda x: x['REQ']=='ADDSWITCH' and x['STATE']=='ON')
     receive(lambda x: x['REQ']=='SETTEXT' and int(x['TEXT'])>=3)
     send(REP='ACTION', ID='2')
     receive(lambda x: x['REQ']=='SETTEXT' and x['TEXT']=='0')
+    # Replace the PTY behind the configured device path, like RFCOMM recreation.
+    os.unlink(path)
+    os.close(master); os.close(slave)
+    master, slave = pty.openpty()
+    buffer=b''
+    time.sleep(2.2)
+    assert proc.poll() is None
+    os.symlink(os.ttyname(slave), path)
+    receive(lambda x: x['REQ']=='DATETIME')
+    send(REP='DATETIME', YEAR='2026', MONTH='12', DAY='8', HOUR='19', MINUTE='0', SECOND='0', WEEKDAY='2')
+    receive(lambda x: x['REQ']=='BLANK')
+    receive(lambda x: x['REQ']=='ADDSWITCH' and x['STATE']=='ON')
+    receive(lambda x: x['REQ']=='SETTEXT' and int(x['TEXT'])>=2)
     proc.terminate()
     assert proc.wait(timeout=3)==0
     print('Linux demo PTY regression passed')
@@ -48,3 +75,4 @@ finally:
     if proc.poll() is None:
         proc.kill(); proc.wait()
     os.close(master); os.close(slave)
+    tmp.cleanup()

@@ -21,8 +21,8 @@ else
   $(error Unknown TARGET '$(TARGET)'; use native or pi-zero)
 endif
 COMMON := jac-client-tx jac-client-rx jac-client-strings
-OBJECTS := $(addprefix $(BUILD)/,$(addsuffix .o,$(COMMON))) $(BUILD)/jac-serial.o $(BUILD)/jac-tcp.o
-HEADERS := $(wildcard ../common/*.h) jac-serial.h jac-tcp.h jac-linux-stream.h
+OBJECTS := $(addprefix $(BUILD)/,$(addsuffix .o,$(COMMON))) $(BUILD)/jac-serial.o $(BUILD)/jac-tcp.o $(BUILD)/jac-connection.o
+HEADERS := $(wildcard ../common/*.h) jac-serial.h jac-tcp.h jac-linux-stream.h jac-connection.h
 LIB := $(BUILD)/libjacclient.a
 DEMO := $(BUILD)/LibrarySmokeTest
 .PHONY: all test clean

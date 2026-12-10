@@ -43,13 +43,20 @@ make
 
 The Linux console has been built and tested on Debian 12 (x86-64, GTK 4.8.3) and Raspberry Pi OS based on Debian 13 (ARM64, GTK 4.18.6). The initial ARM64 build required no architecture-specific source changes. The newer GTK version produced API deprecation warnings; modernization remains planned. This records the initial portability test, not a complete regression test of subsequent changes.
 
+On December 10, 2026, physical communications and reconnection tests passed
+between the Linux console on paul-i5 and the original Raspberry Pi Zero W
+over hardware UART, USB gadget serial, manual Bluetooth Classic RFCOMM and
+TCP/IP. The managed Linux client preserves application state across connection
+loss, and the console switches automatically between live and test screens.
+See the [Linux client test results](libraries/Linux/README.md#physical-transport-regression--december-10-2026).
+
 ## Downloads
 
 - [Arduino JACClient library ZIP](downloads/JACClient-Arduino.zip) — install using Arduino IDE’s Add .ZIP Library feature.
 - [Native AVR JACClient library ZIP](downloads/JACClient-AVR.zip) — standalone C source distribution.
 - [Native AVR build and programming instructions](libraries/AVR/README.md).
 - [Arduino installation and development instructions](libraries/Arduino/README.md).
-- [Native Linux client, serial, Bluetooth RFCOMM and initial TCP/IP instructions](libraries/Linux/README.md).
+- [Native Linux client, serial, Bluetooth RFCOMM, TCP/IP and recovery instructions](libraries/Linux/README.md).
 
 Developers can regenerate the Arduino ZIP with `make -C libraries/Arduino package` and the native AVR ZIP with `make -C libraries/AVR package`. Finished packages are tracked in `downloads/`; temporary build files are ignored and removed by `make clean`. The Linux console still launches as `./jac`.
 

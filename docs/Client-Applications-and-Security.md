@@ -2,7 +2,7 @@
 
 JAC 1.0 is a free, open-source graphical interface system for applications ranging from small AVR microcontrollers to Linux computers. A client constructs and manages its interface at runtime using JSON messages; JAC supplies native graphical controls and returns operator actions. A client need not be headless and can use JAC as a supplementary interface. JAC is not a web application framework.
 
-Official native AVR C, Arduino C/C++ and Linux C client libraries are available in the source tree. No library is mandatory for applications implementing the protocol directly. Serial is implemented in the Linux console, including manually established Bluetooth RFCOMM. Initial TCP/IP support is under test; native Bluetooth management is planned.
+Official native AVR C, Arduino C/C++ and Linux C client libraries are available in the source tree. No library is mandatory for applications implementing the protocol directly. Serial is implemented in the Linux console, including manually established Bluetooth RFCOMM. TCP/IP and managed transport recovery have been tested on the Pi Zero, including hardware UART, USB gadget serial and manual RFCOMM. Native Bluetooth management is planned.
 
 ## Security and communications
 
