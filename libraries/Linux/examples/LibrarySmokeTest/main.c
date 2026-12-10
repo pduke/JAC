@@ -7,6 +7,7 @@
  */
 #include "jac-client.h"
 #include "jac-serial.h"
+#include "jac-tcp.h"
 #include <stdbool.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -136,8 +137,18 @@ static void loop(void) {
 }
 
 int main(int argc, char **argv) {
+    bool tcp = argc>1 && !strcmp(argv[1],"--tcp");
+    if (tcp) { --argc; ++argv; }
     if (argc != 2 && argc != 4) {
-        fprintf(stderr,"Usage: %s DEVICE [GPIOCHIP LINE]\n",argv[0]); return 2;
+        fprintf(stderr,"Usage: LibrarySmokeTest DEVICE [GPIOCHIP LINE]\n"
+                       "       LibrarySmokeTest --tcp PORT [GPIOCHIP LINE]\n"); return 2;
+    }
+    unsigned long port=0;
+    if(tcp) {
+        char *end;errno=0;port=strtoul(argv[1],&end,10);
+        if(argv[1][0]<'0'||argv[1][0]>'9'||*end||errno||!port||port>65535) {
+            fprintf(stderr,"Invalid TCP port: %s\n",argv[1]);return 2;
+        }
     }
     if (argc == 4) {
         char *end;
@@ -148,18 +159,19 @@ int main(int argc, char **argv) {
         }
         if (led_open(argv[2], (unsigned)line) < 0) { perror(argv[2]); return 1; }
     }
-    if (jac_serial_open(argv[1],115200,8,'N',1,'N') < 0) { perror(argv[1]); led_close(); return 1; }
+    if(tcp) { printf("Waiting for TCP connection on port %lu\n",port);fflush(stdout); }
+    if ((tcp?jac_tcp_open((unsigned)port):jac_serial_open(argv[1],115200,8,'N',1,'N')) < 0) { perror(argv[1]); led_close(); return 1; }
     signal(SIGINT,quit); signal(SIGTERM,quit);
     lastProbe = millis() - 1000U;
-    while (!stop && !jac_serial_error() && !led_error) {
+    while (!stop && !(tcp?jac_tcp_error():jac_serial_error()) && !led_error) {
         loop();
         const struct timespec delay = {0,10000000};
         nanosleep(&delay,NULL);
     }
-    int error = jac_serial_error();
-    jac_serial_close();
+    int error = tcp?jac_tcp_error():jac_serial_error();
+    if(tcp)jac_tcp_close();else jac_serial_close();
     led_close();
     if (led_error) { fprintf(stderr,"GPIO LED: %s\n",strerror(led_error)); return 1; }
-    if (error) { fprintf(stderr,"Serial transport: %s\n",strerror(error)); return 1; }
+    if (error) { fprintf(stderr,"%s transport: %s\n",tcp?"TCP":"Serial",strerror(error)); return 1; }
     return 0;
 }

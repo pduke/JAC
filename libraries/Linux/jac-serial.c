@@ -13,8 +13,15 @@
 #include <termios.h>
 #include <time.h>
 #include <unistd.h>
-static int fd = -1, failure;
+#include <sys/socket.h>
+#include "jac-linux-stream.h"
+static int fd = -1, failure, tcp;
 static int fail(int error) { failure = error; errno = error; return -1; }
+int jac_linux_stream_busy(void) { return fd >= 0; }
+int jac_linux_stream_adopt_tcp(int socket_fd) {
+    if (fd >= 0) { close(socket_fd); errno = EBUSY; return -1; }
+    fd = socket_fd; tcp = 1; failure = 0; jac_reset_tx(); jac_reset_rx(); return 0;
+}
 static speed_t speed(unsigned baud) {
     switch (baud) {
     case 9600: return B9600; case 19200: return B19200;
@@ -48,13 +55,13 @@ int jac_serial_open(const char *path, unsigned baud, unsigned bits, char parity,
     if (flow == 'H') t.c_cflag |= CRTSCTS;
     t.c_cc[VMIN] = 1; t.c_cc[VTIME] = 0;
     if (cfsetispeed(&t,s) < 0 || cfsetospeed(&t,s) < 0 || tcsetattr(fd,TCSANOW,&t) < 0) goto bad;
-    failure = 0; jac_reset_tx(); jac_reset_rx(); return 0;
+    tcp = 0; failure = 0; jac_reset_tx(); jac_reset_rx(); return 0;
 bad:;
     int error = errno; close(fd); fd = -1; return fail(error);
 }
 void jac_serial_close(void) {
     if (fd >= 0) close(fd);
-    fd = -1; jac_reset_tx(); jac_reset_rx();
+    fd = -1; tcp = 0; jac_reset_tx(); jac_reset_rx();
 }
 int jac_serial_error(void) { return failure; }
 int jac_read(void) {
@@ -77,7 +84,7 @@ int jac_write(uint8_t ch) {
     long long start = millis();
     if (start < 0) return fail(errno);
     for (;;) {
-        ssize_t n = write(fd,&ch,1);
+        ssize_t n = tcp ? send(fd,&ch,1,MSG_NOSIGNAL) : write(fd,&ch,1);
         if (n == 1) return 0;
         if (n < 0 && errno != EAGAIN && errno != EWOULDBLOCK && errno != EINTR) return fail(errno);
         long long now = millis();

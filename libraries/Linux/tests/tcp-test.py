@@ -1,0 +1,64 @@
+# JAC - JSON Automation Console
+# File: tcp-test.py | Description: Loopback TCP demonstration regression
+# Copyright (c) 2026 Paul Duke | SPDX-License-Identifier: MIT
+import json
+import socket
+import select
+import subprocess
+import sys
+import time
+
+with socket.socket() as probe:
+    probe.bind(('127.0.0.1', 0))
+    port = probe.getsockname()[1]
+proc = subprocess.Popen([sys.argv[1], '--tcp', str(port)], stdout=subprocess.PIPE, stderr=subprocess.PIPE)
+sock = None
+try:
+    assert select.select([proc.stdout], [], [], 3)[0]
+    assert proc.stdout.readline() == f'Waiting for TCP connection on port {port}\n'.encode()
+    deadline = time.monotonic() + 3
+    while True:
+        try:
+            sock = socket.create_connection(('127.0.0.1', port), timeout=3)
+            break
+        except ConnectionRefusedError:
+            if time.monotonic() >= deadline:
+                raise
+            time.sleep(.01)
+    sock.settimeout(5)
+    stream = sock.makefile('rb')
+    def receive(predicate):
+        deadline = time.monotonic() + 5
+        while time.monotonic() < deadline:
+            line = stream.readline()
+            assert line, 'Unexpected TCP EOF'
+            item = json.loads(line)
+            if predicate(item):
+                return item
+        raise AssertionError('Expected request not received')
+    def send(**fields):
+        sock.sendall((json.dumps(fields)+'\n').encode())
+    receive(lambda x: x['REQ']=='DATETIME')
+    # Fragment a reply across two separate writes.
+    sock.sendall(b'{"REP":"DATE')
+    time.sleep(.02)
+    sock.sendall(b'TIME","YEAR":"2026","MONTH":"12","DAY":"10","HOUR":"12","MINUTE":"0","SECOND":"0","WEEKDAY":"4"}\n')
+    receive(lambda x: x['REQ']=='BLANK')
+    receive(lambda x: x['REQ']=='ADDSWITCH' and x['ID']=='3')
+    receive(lambda x: x['REQ']=='SETTEXT' and x['TEXT']=='1')
+    send(REP='ACTION', ID='3', STATE='ON')
+    assert select.select([proc.stdout], [], [], 3)[0]
+    assert proc.stdout.readline()==b'Software LED: ON\n'
+    send(REP='ACTION', ID='2')
+    receive(lambda x: x['REQ']=='SETTEXT' and x['TEXT']=='0')
+    # Known initial limitation: closing the socket terminates the demo.
+    sock.shutdown(socket.SHUT_RDWR)
+    stream.close(); sock.close(); sock=None
+    assert proc.wait(timeout=3)==1
+    assert b'TCP transport:' in proc.stderr.read()
+    print('Linux demo TCP loopback regression passed')
+finally:
+    if sock is not None:
+        sock.close()
+    if proc.poll() is None:
+        proc.kill(); proc.wait()

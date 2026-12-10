@@ -1,7 +1,7 @@
 # Native Linux C client
 
 JAC uses the same common C core as the AVR and Arduino clients. The optional
-POSIX serial adapter provides `jac_write()` and `jac_read()`; it requires no GTK,
+POSIX serial and TCP adapters provide `jac_write()` and `jac_read()`; it requires no GTK,
 Arduino, threads or external runtime libraries beyond libc. The application owns
 its timing and callback. One connection per process, single-threaded.
 
@@ -17,7 +17,8 @@ make -C libraries/Linux test
 
 `make` produces `.build/native/libjacclient.a` and `.build/native/LibrarySmokeTest` under
 `libraries/Linux/`. `make test` runs the common regression suite, real Linux
-pseudoterminal (PTY) transport tests and a demo with a simulated console.
+pseudoterminal (PTY) transport tests, a demo with a simulated console and a
+TCP loopback demo regression.
 `make clean` removes the selected target build directory. The default is
 `TARGET=native`; use `make TARGET=pi-zero clean` for the cross-build. `CC`, `AR`, `CFLAGS`, `LDFLAGS` and
 `LDLIBS` may be overridden. Build natively on the Pi with the same commands.
@@ -137,8 +138,8 @@ Use the same executable with the Pi's enabled UART device path, e.g.
 GPIO UART. Disable the serial login console for that UART first. Verify exact
 model and device path; use a 3.3 V logic adapter, cross TX/RX and connect GND,
 not the power wire. Do not connect 5 V logic directly to Pi GPIO. Hardware UART has been tested on the Zero.
-USB gadget serial has also been tested (see below). Bluetooth and alternate
-physical settings remain untested. TCP/IP is a future transport.
+USB gadget serial and manual Bluetooth Classic RFCOMM have also been tested
+(see below). Alternate physical serial settings remain untested.
 
 ## Optional physical LED
 
@@ -248,3 +249,125 @@ echo g_serial | sudo tee /etc/modules-load.d/jac-gadget.conf
 Automatic loading after reboot has not yet been independently confirmed in this
 test sequence. Wi-Fi and SSH are unaffected by the gadget setup; no change to
 `cmdline.txt` is required. Shut down the Zero before unplugging its USB power.
+
+
+## Bluetooth Classic RFCOMM (manual serial transport)
+
+Tested on December 10, 2026 between paul-i5 and pi-zero-1 using the existing
+serial adapter and console, without source changes. Both machines had BlueZ
+and the `rfcomm` utility installed. Bluetooth addresses in the commands below
+are specific to our test machines; substitute your own addresses.
+
+On the Pi, enter `bluetoothctl`, then enter these commands individually:
+
+```text
+agent on
+default-agent
+pairable on
+discoverable-timeout 0
+discoverable on
+```
+
+On the console host, enter `bluetoothctl`, then enter each command individually:
+
+```text
+agent on
+default-agent
+scan on
+```
+
+After the Pi appears, **keep scanning** and enter `pair B8:27:EB:29:93:6F`.
+Confirm matching passkeys if requested on both machines. Stopping scanning
+before pairing removed the unpaired device in our test. After pairing,
+enter `scan off`, then `trust B8:27:EB:29:93:6F` on the host. On the Pi,
+enter `trust 00:1A:7D:DA:71:13`, `discoverable off`, and
+`discoverable-timeout 180`. Use `info ADDRESS` on each to verify Paired
+and Trusted are both yes. Exit both bluetoothctl sessions with `quit`.
+
+On the Pi, leave this running in its own terminal:
+
+```sh
+sudo rfcomm listen 0 1
+```
+
+On the host, leave this running in its own terminal:
+
+```sh
+sudo rfcomm connect 0 B8:27:EB:29:93:6F 1
+```
+
+Both systems should now have `/dev/rfcomm0`. For manual testing only, set
+raw mode on both before transmitting to avoid a terminal echo loop:
+
+```sh
+stty -F /dev/rfcomm0 raw -echo
+```
+
+Use `cat /dev/rfcomm0` on the receiving side and
+`echo 'Hello' > /dev/rfcomm0` on the sending side, then reverse directions.
+Stop all manual readers before starting JAC. On the Pi:
+
+```sh
+~/LibrarySmokeTest /dev/rfcomm0 /dev/gpiochip0 17
+```
+
+On the console select USB Serial, Custom device, `/dev/rfcomm0`, 115200
+8N1, no flow control. Baud is nominal for RFCOMM. Bidirectional text,
+the JAC application, console disconnect/reconnect and buffering were verified.
+Actual RFCOMM teardown causes the console to report disconnected and the
+Linux demo to exit on transport error. Restart the connection and demo to
+recover; automatic transport recovery remains pending. If a device remains
+busy, stop readers and RFCOMM processes on both machines, then run
+`sudo rfcomm release 0` on each before restarting the listener and connection.
+Native Bluetooth discovery and connection management are planned separately.
+
+## TCP/IP (initial Linux transport)
+
+The same LibrarySmokeTest executable accepts `--tcp PORT` in place of a
+serial device. The application listens on all IPv4 interfaces, accepts one
+console connection, closes its listening socket and exchanges the same
+newline-delimited JSON over TCP. The initial open waits for a connection;
+connected reads are nonblocking and writes retain the existing approximately
+250 ms per-byte readiness timeout. TCP_NODELAY is enabled. The common client,
+AVR and Arduino sources are unchanged. No extra native client dependencies.
+
+On the i5, from the repository root:
+
+```sh
+make -C libraries/Linux test
+make -C consoles/Linux
+make -C libraries/Linux TARGET=pi-zero
+scp libraries/Linux/.build/pi-zero/LibrarySmokeTest paul@pi-zero-1:~/
+```
+
+On the Pi (stop any previous demo first):
+
+```sh
+~/LibrarySmokeTest --tcp 50000 /dev/gpiochip0 17
+```
+
+Omit the GPIO arguments for a software LED. On the console host launch JAC,
+choose TCP/IP in Configuration, set Host to `pi-zero-1` (or its IPv4 address),
+Port to `50000`, and Connect. Serial settings are hidden in TCP mode and
+retained for later serial use. Host and port are saved independently of the
+serial settings. The console uses asynchronous GIO hostname resolution and
+connection attempts, with cancellation and the existing auto-connect / retry
+controls. Use `hostname -I` on the Pi if hostname resolution is unavailable.
+For a local software LED test, run `.build/native/LibrarySmokeTest --tcp 50000`
+from libraries/Linux and connect to `127.0.0.1`.
+
+**Trusted local network only:** the listener binds all IPv4 interfaces and
+accepts the first connection without authentication or encryption. Do not
+forward the port or expose it on an untrusted network. See the project's
+[security notes](../../docs/Client-Applications-and-Security.md).
+
+The initial implementation deliberately exits the demo on loss of TCP, even
+when the operator selects Disconnect. Restart the demo before reconnecting.
+No general transport recovery, idle-peer timeout, IPv6 or multi-console
+support has been implemented. These limitations are not intended as the final
+JAC behavior. Next: general recovery preserving application state.
+
+The native TCP loopback regression and console POSIX TCP framing regression
+passed in the development sandbox. GTK console compilation, GUI behavior,
+ARMv6 cross-build and physical Pi testing remain to be verified on the
+project machines. See [TCP test procedure](../../tests/linux-tcp-test.md).

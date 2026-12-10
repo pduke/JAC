@@ -21,8 +21,8 @@ else
   $(error Unknown TARGET '$(TARGET)'; use native or pi-zero)
 endif
 COMMON := jac-client-tx jac-client-rx jac-client-strings
-OBJECTS := $(addprefix $(BUILD)/,$(addsuffix .o,$(COMMON))) $(BUILD)/jac-serial.o
-HEADERS := $(wildcard ../common/*.h) jac-serial.h
+OBJECTS := $(addprefix $(BUILD)/,$(addsuffix .o,$(COMMON))) $(BUILD)/jac-serial.o $(BUILD)/jac-tcp.o
+HEADERS := $(wildcard ../common/*.h) jac-serial.h jac-tcp.h jac-linux-stream.h
 LIB := $(BUILD)/libjacclient.a
 DEMO := $(BUILD)/LibrarySmokeTest
 .PHONY: all test clean
@@ -31,7 +31,7 @@ $(BUILD):
 	mkdir -p $@
 $(BUILD)/jac-client-%.o: ../common/jac-client-%.c $(HEADERS) Makefile | $(BUILD)
 	$(CC) $(CPPFLAGS) $(CFLAGS) $(ARCH_FLAGS) $(SECTION_FLAGS) -c $< -o $@
-$(BUILD)/jac-serial.o: jac-serial.c $(HEADERS) Makefile | $(BUILD)
+$(BUILD)/jac-%.o: jac-%.c $(HEADERS) Makefile | $(BUILD)
 	$(CC) $(CPPFLAGS) $(CFLAGS) $(ARCH_FLAGS) $(SECTION_FLAGS) -c $< -o $@
 $(LIB): $(OBJECTS)
 	$(AR) rcs $@ $^
@@ -44,6 +44,7 @@ test: $(BUILD)/serial-test $(DEMO)
 	$(MAKE) -C ../common test
 	$(BUILD)/serial-test
 	python3 tests/demo-test.py $(DEMO)
+	python3 tests/tcp-test.py $(DEMO)
 else
 test:
 	@echo "Cross-built executables must be tested on the target Pi; use make TARGET=native test for host tests." >&2

@@ -49,6 +49,7 @@ The Linux console has been built and tested on Debian 12 (x86-64, GTK 4.8.3) and
 - [Native AVR JACClient library ZIP](downloads/JACClient-AVR.zip) — standalone C source distribution.
 - [Native AVR build and programming instructions](libraries/AVR/README.md).
 - [Arduino installation and development instructions](libraries/Arduino/README.md).
+- [Native Linux client, serial, Bluetooth RFCOMM and initial TCP/IP instructions](libraries/Linux/README.md).
 
 Developers can regenerate the Arduino ZIP with `make -C libraries/Arduino package` and the native AVR ZIP with `make -C libraries/AVR package`. Finished packages are tracked in `downloads/`; temporary build files are ignored and removed by `make clean`. The Linux console still launches as `./jac`.
 

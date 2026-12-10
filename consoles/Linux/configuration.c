@@ -15,6 +15,10 @@
 #include <unistd.h>
 #include <stdlib.h>
 #include <sys/stat.h>
+#include <errno.h>
+#include <fcntl.h>
+
+typedef struct { JacConfiguration *owner; GCancellable *cancel; gboolean retry; } TcpAttempt;
 #if defined(JAC_HAVE_X11) && defined(GDK_WINDOWING_X11)
 #include <gdk/x11/gdkx.h>
 #include <X11/Xlib.h>
@@ -23,7 +27,8 @@
 struct JacConfiguration {
     GtkWidget *page, *led, *device, *status, *settings[5], *autoconnect, *reconnect;
     GtkStringList *devices;
-    GtkWidget *custom_entry;
+    GtkWidget *custom_entry, *transport, *tcp_host, *tcp_port;
+    TcpAttempt *attempt;
     gboolean custom;
     GtkWidget *connect, *grid, *host_status;
     JacCommunications *comm;
@@ -52,10 +57,28 @@ static const char *field(cJSON *o, const char *key) {
     cJSON *v = cJSON_GetObjectItemCaseSensitive(o,key);
     return cJSON_IsString(v) ? v->valuestring : NULL;
 }
+static gboolean is_tcp(JacConfiguration *c) {
+    return gtk_drop_down_get_selected(GTK_DROP_DOWN(c->transport))==1;
+}
+static const char *tcp_host(JacConfiguration *c) {
+    return gtk_editable_get_text(GTK_EDITABLE(c->tcp_host));
+}
+static unsigned tcp_port(JacConfiguration *c) {
+    return (unsigned)gtk_spin_button_get_value_as_int(GTK_SPIN_BUTTON(c->tcp_port));
+}
+static void cancel_attempt(JacConfiguration *c) {
+    if(c->attempt) {
+        TcpAttempt *a=c->attempt;c->attempt=NULL;a->owner=NULL;
+        g_cancellable_cancel(a->cancel);
+    }
+    c->connecting=FALSE;
+}
 static void save(JacConfiguration *c) {
     cJSON *o = cJSON_CreateObject();
     if (!o) return;
-    cJSON_AddStringToObject(o,"transport","USB Serial");
+    cJSON_AddStringToObject(o,"transport",is_tcp(c)?"TCP/IP":"USB Serial");
+    cJSON_AddStringToObject(o,"tcp_host",tcp_host(c));
+    cJSON_AddNumberToObject(o,"tcp_port",tcp_port(c));
     cJSON_AddStringToObject(o,"device",c->selected ? c->selected : "");
     cJSON_AddBoolToObject(o,"custom_device",c->custom);
     for (guint i=0;i<G_N_ELEMENTS(keys);i++) {
@@ -99,9 +122,22 @@ static void custom_changed(GtkEditable *entry,gpointer data) {
     save(c);
     if(c->comm) update_connection(c);
 }
+static void transport_visibility(JacConfiguration *c) {
+    gboolean tcp=is_tcp(c);
+    for(int row=1;row<=8;row++)for(int col=0;col<2;col++) {
+        GtkWidget *w=gtk_grid_get_child_at(GTK_GRID(c->grid),col,row);
+        if(w)gtk_widget_set_visible(w,row<=6?!tcp:tcp);
+    }
+}
+static void tcp_changed(GtkWidget *widget,gpointer data) {
+    (void)widget;JacConfiguration *c=data;
+    if(c->refreshing)return;
+    save(c);if(c->comm)update_connection(c);
+}
 static void changed(GObject *obj,GParamSpec *spec,gpointer data) {
     (void)spec; JacConfiguration *c=data;
     if(c->refreshing) return;
+    if(obj==G_OBJECT(c->transport))transport_visibility(c);
     if(obj==G_OBJECT(c->device)) {
         guint n=gtk_drop_down_get_selected(GTK_DROP_DOWN(c->device));
         if(n>c->paths->len) return;
@@ -272,7 +308,10 @@ JacConfiguration *jac_configuration_new(void) {
     gtk_widget_set_margin_start(box,16);gtk_widget_set_margin_end(box,16);gtk_widget_set_margin_top(box,16);gtk_widget_set_margin_bottom(box,16);
     GtkWidget *heading=gtk_label_new("Communications");gtk_widget_set_halign(heading,GTK_ALIGN_START);gtk_widget_add_css_class(heading,"title-2");gtk_box_append(GTK_BOX(box),heading);
     GtkWidget *grid=gtk_grid_new();c->grid=grid;gtk_grid_set_row_spacing(GTK_GRID(grid),8);gtk_grid_set_column_spacing(GTK_GRID(grid),16);gtk_box_append(GTK_BOX(box),grid);
-    const char *types[]={"USB Serial",NULL};attach(GTK_GRID(grid),0,"Connection type",gtk_drop_down_new_from_strings(types));
+    const char *types[]={"USB Serial","TCP/IP",NULL};
+    c->transport=gtk_drop_down_new_from_strings(types);
+    gtk_drop_down_set_selected(GTK_DROP_DOWN(c->transport),!g_strcmp0(field(o,"transport"),"TCP/IP")?1:0);
+    attach(GTK_GRID(grid),0,"Connection type",c->transport);
     c->devices=gtk_string_list_new(NULL);c->device=gtk_drop_down_new(G_LIST_MODEL(g_object_ref(c->devices)),NULL);
     GtkWidget *devrow=gtk_box_new(GTK_ORIENTATION_HORIZONTAL,6);gtk_widget_set_hexpand(c->device,TRUE);gtk_box_append(GTK_BOX(devrow),c->device);
     GtkWidget *button=gtk_button_new_from_icon_name("view-refresh-symbolic");gtk_widget_set_tooltip_text(button,"Refresh serial devices");gtk_box_append(GTK_BOX(devrow),button);g_signal_connect(button,"clicked",G_CALLBACK(refresh_clicked),c);
@@ -293,6 +332,17 @@ JacConfiguration *jac_configuration_new(void) {
         gtk_drop_down_set_selected(GTK_DROP_DOWN(c->settings[i]),n);attach(GTK_GRID(grid),i+2,labels[i],c->settings[i]);
         g_signal_connect(c->settings[i],"notify::selected",G_CALLBACK(changed),c);
     }
+    c->tcp_host=gtk_entry_new();gtk_entry_set_placeholder_text(GTK_ENTRY(c->tcp_host),"Hostname or IPv4 address");
+    gtk_editable_set_text(GTK_EDITABLE(c->tcp_host),field(o,"tcp_host")?field(o,"tcp_host"):"localhost");
+    attach(GTK_GRID(grid),7,"Host",c->tcp_host);
+    c->tcp_port=gtk_spin_button_new_with_range(1,65535,1);
+    cJSON *port=cJSON_GetObjectItemCaseSensitive(o,"tcp_port");
+    gtk_spin_button_set_value(GTK_SPIN_BUTTON(c->tcp_port),cJSON_IsNumber(port)&&port->valueint>=1&&port->valueint<=65535?port->valueint:50000);
+    attach(GTK_GRID(grid),8,"Port",c->tcp_port);
+    transport_visibility(c);
+    g_signal_connect(c->transport,"notify::selected",G_CALLBACK(changed),c);
+    g_signal_connect(c->tcp_host,"changed",G_CALLBACK(tcp_changed),c);
+    g_signal_connect(c->tcp_port,"value-changed",G_CALLBACK(tcp_changed),c);
     c->autoconnect=gtk_check_button_new_with_label("Connect automatically at startup");c->reconnect=gtk_check_button_new_with_label("Reconnect automatically after device loss");
     gtk_check_button_set_active(GTK_CHECK_BUTTON(c->autoconnect),cJSON_IsTrue(cJSON_GetObjectItemCaseSensitive(o,"auto_connect")));
     gtk_check_button_set_active(GTK_CHECK_BUTTON(c->reconnect),cJSON_IsTrue(cJSON_GetObjectItemCaseSensitive(o,"auto_reconnect")));cJSON_Delete(o);
@@ -310,7 +360,7 @@ JacConfiguration *jac_configuration_new(void) {
 }
 GtkWidget *jac_configuration_page(JacConfiguration *c){return c->page;}
 GtkWidget *jac_configuration_led(JacConfiguration *c){return c->led;}
-void jac_configuration_free(JacConfiguration *c){if(!c)return;if(c->comm_timer)g_source_remove(c->comm_timer);jac_comm_free(c->comm);if(c->geometry_timer)g_source_remove(c->geometry_timer);g_source_remove(c->refresh_timer);g_source_remove(c->blink_timer);g_object_unref(c->devices);g_ptr_array_unref(c->paths);g_hash_table_unref(c->pending_devices);g_free(c->selected);g_free(c->filename);g_free(c);}
+void jac_configuration_free(JacConfiguration *c){if(!c)return;cancel_attempt(c);if(c->comm_timer)g_source_remove(c->comm_timer);jac_comm_free(c->comm);if(c->geometry_timer)g_source_remove(c->geometry_timer);g_source_remove(c->refresh_timer);g_source_remove(c->blink_timer);g_object_unref(c->devices);g_ptr_array_unref(c->paths);g_hash_table_unref(c->pending_devices);g_free(c->selected);g_free(c->filename);g_free(c);}
 
 /* Geometry is expressed in GTK logical pixels. Position is best-effort on X11;
  * Wayland intentionally delegates window placement to the compositor. */
@@ -412,6 +462,7 @@ static gboolean save_on_close(GtkWindow *window,gpointer data) {
     c->window_maximized=gtk_window_is_maximized(window);
     save(c);
     if(c->comm_timer){g_source_remove(c->comm_timer);c->comm_timer=0;}
+    cancel_attempt(c);
     if(c->comm){notify_disconnect(c);jac_comm_close(c->comm);}
     return FALSE;
 }
@@ -438,6 +489,7 @@ static const char *setting(JacConfiguration *c,guint i) {
     return n<g_list_model_get_n_items(gtk_drop_down_get_model(GTK_DROP_DOWN(c->settings[i])))?options[i][n]:options[i][defaults[i]];
 }
 static gboolean available(JacConfiguration *c) {
+    if(is_tcp(c))return *tcp_host(c)!=0;
     if(c->custom)return custom_available(c->selected);
     return c->selected && *c->selected && !c->missing &&
         g_ptr_array_find_with_equal_func(c->paths,c->selected,g_str_equal,NULL) &&
@@ -445,7 +497,7 @@ static gboolean available(JacConfiguration *c) {
 }
 static void update_connection(JacConfiguration *c) {
     gboolean live=jac_comm_connected(c->comm), busy=c->connecting||c->retry;
-    const char *state=live?"Connected":busy?"Connecting / waiting for device":"Disconnected";
+    const char *state=live?"Connected":busy?"Connecting / waiting for connection":"Disconnected";
     gtk_label_set_text(GTK_LABEL(c->status),state);
     gtk_label_set_text(GTK_LABEL(c->host_status),state);
     const char *button_label=live?"Disconnect":busy?"Cancel":"Connect";
@@ -458,7 +510,8 @@ static void update_connection(JacConfiguration *c) {
     gtk_widget_set_sensitive(c->grid,!live&&!busy);
     gtk_widget_set_sensitive(c->autoconnect,!live&&!busy);
     gtk_widget_set_sensitive(c->reconnect,!live&&!busy);
-    char *tip=g_strdup_printf("%s — %s at %s baud",state,c->selected&&*c->selected?c->selected:"No device",setting(c,0));
+    char *tip=is_tcp(c)?g_strdup_printf("%s — %s:%u",state,tcp_host(c),tcp_port(c)):
+        g_strdup_printf("%s — %s at %s baud",state,c->selected&&*c->selected?c->selected:"No device",setting(c,0));
     gtk_widget_set_tooltip_text(c->led,tip);g_free(tip);gtk_widget_queue_draw(c->led);
 }
 static void incoming(void *data,const char *line) {JacConfiguration *c=data;jac_application_receive(c->application,line);}
@@ -471,33 +524,65 @@ static void disconnected(JacConfiguration *c,gboolean lost) {
     jac_diagnostics_set_connected(c->diagnostics,FALSE);
     c->retry=lost && gtk_check_button_get_active(GTK_CHECK_BUTTON(c->reconnect));
     c->connecting=FALSE;c->next_attempt=g_get_monotonic_time()+5*G_USEC_PER_SEC;
-    jac_diagnostics_log_safe(c->diagnostics,JAC_INFO,lost?"Serial connection lost":"Disconnected by operator");
+    jac_diagnostics_log_safe(c->diagnostics,JAC_INFO,lost?"Connection lost":"Disconnected by operator");
     update_connection(c);
 }
-static void connect_device(JacConfiguration *c) {
-    if(!available(c))return;
-    gboolean retry=c->retry && gtk_check_button_get_active(GTK_CHECK_BUTTON(c->reconnect));c->connecting=TRUE;update_connection(c);
-    gboolean ok=jac_comm_open(c->comm,c->selected,atoi(setting(c,0)),atoi(setting(c,1)),setting(c,2),atoi(setting(c,3)),setting(c,4));
+static void connection_finished(JacConfiguration *c,gboolean ok,gboolean retry,const char *error) {
     c->connecting=FALSE;
     if(ok) {
         c->retry=FALSE;
         jac_application_set_sender(c->application,outgoing,c);
         jac_diagnostics_set_connected(c->diagnostics,TRUE);
-        char *msg=g_strdup_printf("Connected to %s at %s baud, %s data bits, %s parity, %s stop bits, %s flow control",c->selected,setting(c,0),setting(c,1),setting(c,2),setting(c,3),setting(c,4));
+        char *msg=is_tcp(c)?g_strdup_printf("Connected to %s:%u over TCP/IP",tcp_host(c),tcp_port(c)):
+            g_strdup_printf("Connected to %s at %s baud, %s data bits, %s parity, %s stop bits, %s flow control",c->selected,setting(c,0),setting(c,1),setting(c,2),setting(c,3),setting(c,4));
         jac_diagnostics_log_safe(c->diagnostics,JAC_INFO,msg);g_free(msg);
         send_notification(c,"{\"REP\":\"CONNECT\"}");
     } else {
         c->retry=retry;c->next_attempt=g_get_monotonic_time()+5*G_USEC_PER_SEC;
-        char *msg=g_strdup_printf("Cannot open %s: %s",c->selected,jac_comm_error(c->comm));
+        char *msg=g_strdup_printf("Cannot connect to %s: %s",is_tcp(c)?tcp_host(c):c->selected,error);
         jac_diagnostics_log_safe(c->diagnostics,JAC_ERROR,msg);g_free(msg);
     }
     update_connection(c);
-    if(!ok&&!c->retry)gtk_label_set_text(GTK_LABEL(c->status),jac_comm_error(c->comm));
+    if(!ok&&!c->retry)gtk_label_set_text(GTK_LABEL(c->status),error);
+}
+static void tcp_connected(GObject *source,GAsyncResult *result,gpointer data) {
+    TcpAttempt *a=data;GError *error=NULL;
+    GSocketConnection *connection=g_socket_client_connect_finish(G_SOCKET_CLIENT(source),result,&error);
+    JacConfiguration *c=a->owner;
+    if(c) {
+        c->attempt=NULL;
+        gboolean ok=FALSE;
+        const char *message=error?error->message:"TCP connection failed";
+        if(connection) {
+            int fd=fcntl(g_socket_get_fd(g_socket_connection_get_socket(connection)),F_DUPFD_CLOEXEC,0);
+            if(fd<0)message=g_strerror(errno);
+            else {ok=jac_comm_adopt_tcp(c->comm,fd);message=jac_comm_error(c->comm);}
+        }
+        connection_finished(c,ok,a->retry,message);
+    }
+    g_clear_object(&connection);g_clear_error(&error);g_object_unref(a->cancel);g_free(a);
+}
+static void connect_device(JacConfiguration *c) {
+    if(!available(c)||c->connecting)return;
+    gboolean retry=c->retry && gtk_check_button_get_active(GTK_CHECK_BUTTON(c->reconnect));c->connecting=TRUE;update_connection(c);
+    if(is_tcp(c)) {
+        GSocketClient *client=g_socket_client_new();
+        g_socket_client_set_enable_proxy(client,FALSE);
+        g_socket_client_set_family(client,G_SOCKET_FAMILY_IPV4);
+        g_socket_client_set_timeout(client,5);
+        GSocketConnectable *address=g_network_address_new(tcp_host(c),tcp_port(c));
+        TcpAttempt *a=g_new0(TcpAttempt,1);a->owner=c;a->retry=retry;a->cancel=g_cancellable_new();c->attempt=a;
+        g_socket_client_connect_async(client,address,a->cancel,tcp_connected,a);
+        g_object_unref(address);g_object_unref(client);
+    } else {
+        gboolean ok=jac_comm_open(c->comm,c->selected,atoi(setting(c,0)),atoi(setting(c,1)),setting(c,2),atoi(setting(c,3)),setting(c,4));
+        connection_finished(c,ok,retry,jac_comm_error(c->comm));
+    }
 }
 static void connect_clicked(GtkButton *b,gpointer data) {
     (void)b;JacConfiguration *c=data;
     if(jac_comm_connected(c->comm))disconnected(c,FALSE);
-    else if(c->retry){c->retry=FALSE;update_connection(c);}
+    else if(c->retry||c->connecting){c->retry=FALSE;cancel_attempt(c);update_connection(c);}
     else connect_device(c);
 }
 static gboolean poll_comm(gpointer data) {
@@ -507,16 +592,16 @@ static gboolean poll_comm(gpointer data) {
             jac_diagnostics_log_safe(c->diagnostics,JAC_ERROR,jac_comm_error(c->comm));
             disconnected(c,TRUE);
         }
-    } else if(c->retry && available(c) && g_get_monotonic_time()>=c->next_attempt)connect_device(c);
+    } else if(!c->connecting && c->retry && available(c) && g_get_monotonic_time()>=c->next_attempt)connect_device(c);
     return G_SOURCE_CONTINUE;
 }
 void jac_configuration_start(JacConfiguration *c,JacApplication *a,JacDiagnostics *d,GtkWidget *status) {
     c->application=a;c->diagnostics=d;c->host_status=status;
     c->comm=jac_comm_new(incoming,framing_error,c);
-    if(!c->comm){jac_diagnostics_log_safe(d,JAC_ERROR,"Cannot allocate serial transport");return;}
+    if(!c->comm){jac_diagnostics_log_safe(d,JAC_ERROR,"Cannot allocate communications transport");return;}
     g_signal_connect(c->connect,"clicked",G_CALLBACK(connect_clicked),c);
     g_signal_connect(jac_diagnostics_connection_button(d),"clicked",G_CALLBACK(connect_clicked),c);
-    c->retry=c->selected&&*c->selected&&gtk_check_button_get_active(GTK_CHECK_BUTTON(c->autoconnect));
+    c->retry=(is_tcp(c)?*tcp_host(c)!=0:c->selected&&*c->selected)&&gtk_check_button_get_active(GTK_CHECK_BUTTON(c->autoconnect));
     c->next_attempt=g_get_monotonic_time();
     c->comm_timer=g_timeout_add(10,poll_comm,c);update_connection(c);
 }
