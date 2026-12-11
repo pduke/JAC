@@ -75,10 +75,23 @@ loss, and the console switches automatically between live and test screens.
 Subsequent testing confirmed native Bluetooth RFCOMM communication using
 pre-paired devices and explicit channel selection, after introducing a shared
 nonblocking transmit ring. The console now opens on Configuration, selects
-Application on connection, and Diagnostics on disconnection. Native Bluetooth
-link-loss recovery and automatic service discovery/pairing remain to be tested
-or implemented as appropriate.
+Application on connection, and Diagnostics on disconnection only when the
+Application page is visible. Configuration and Diagnostics stay selected
+when disconnected from those pages. Native Bluetooth
+link-loss recovery remains to be physically tested.
 See the [Linux client test results](libraries/Linux/README.md#physical-transport-regression--december-10-2026).
+
+The Linux console includes a Bluetooth device scan and selection UI using
+BlueZ/GIO. See [Bluetooth discovery testing](tests/linux-bluetooth-discovery-test.md)
+for prerequisites, limitations and hardware verification. Device discovery
+and selection, pairing with terminal authentication agents, and subsequent
+native communication were verified on December 11. JAC now provides its own
+temporary graphical confirmation agent, physically verified on December 11.
+Standard SPP service registration, automatic channel lookup with retry,
+headless automatic pairing acceptance in temporary pairing mode, and
+reconnection after application restart were verified on December 11. The
+final continuous pairing mode is implemented; its hardware verification is pending. See the
+[SPP setup and test procedure](libraries/Linux/README.md#standard-bluetooth-spp).
 
 ## Downloads
 

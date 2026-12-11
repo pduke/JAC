@@ -469,3 +469,96 @@ separately confirmed; the earlier manual RFCOMM recovery tests are not a
 substitute. Repeat physical regression tests for serial and TCP after the
 shared buffering change. SDP advertisement, UUID discovery and pairing
 management remain planned.
+
+
+## Standard Bluetooth SPP
+
+The Linux application can now advertise standard Bluetooth Classic Serial Port
+Profile UUID `00001101-0000-1000-8000-00805F9B34FB`. BlueZ manages the service
+registration and passes an authenticated RFCOMM socket to the existing native
+C transport over a private inherited Unix socket. The common JSON library is
+unchanged. The Linux-only helper is not used by serial, TCP, or explicit-channel
+Bluetooth operation. The existing ARMv6 cross-toolchain needs no additional
+libraries to compile the client.
+
+Prerequisites: Bluetooth powered on, BlueZ running, and its normal D-Bus
+permissions. On the Pi install `python3-dbus` and `python3-gi` if absent. The
+console's automatic channel lookup uses BlueZ's `sdptool` executable (normally
+provided by the Debian `bluez` package). No daemon compatibility-mode changes
+or manual RFCOMM virtual serial devices are needed.
+
+From the repository root on the development desktop:
+
+```sh
+make -C libraries/Linux TARGET=pi-zero
+scp libraries/Linux/.build/pi-zero/{LibrarySmokeTest,jac-spp-helper.py} paul@pi-zero-1:~/
+```
+
+On the Pi stop any previous demonstration, then start (first-time and previously paired peers use the same command):
+
+```sh
+~/LibrarySmokeTest --bluetooth /dev/gpiochip0 17
+```
+
+The helper must be next to the executable (or set `JAC_SPP_HELPER` to its path).
+Omit GPIO arguments for the software LED. Select Bluetooth in JAC, choose the
+device, Pair if necessary, set RFCOMM channel to **0 (Auto)**, and Connect. Existing saved
+explicit channel values are preserved; change to zero once. SDP is searched
+for the standard Serial Port service on each connection attempt, with a
+15-second lookup timeout. The console logs lookup start, resolved channel
+and RFCOMM errors. If the resolved channel refuses the connection, it retries
+once after one second with fresh SDP discovery, even for a manual Connect.
+Cancel stops the pending retry. Further retries follow the existing automatic
+reconnection policy. If several distinct SPP channels are advertised,
+select the intended channel manually. The old `--bluetooth CHANNEL` command
+remains available for direct-channel tests; it does not advertise SPP.
+
+For first-time pairing, use the same startup command above. No separate
+pairing mode or terminal input is required. The helper makes the powered
+adapter discoverable and pairable and automatically accepts incoming pairing
+requests for the application's lifetime. Scan, select, Pair if necessary,
+confirm on the console if prompted, and Connect. Pairing does not close
+discovery or require an application restart. Previously paired consoles can
+reconnect directly.
+
+Use on a dedicated headless controller: any nearby device may pair, and
+there is no independent passkey comparison on the client. The helper needs
+permission to register a default BlueZ agent and change adapter properties;
+exactly one powered adapter is currently supported. Close leftover terminal
+Bluetooth agents before testing. The helper attempts to restore the previous
+adapter settings on exit. Only one paired SPP peer may connect at a time;
+legacy PIN and keyboard passkey methods are not supported. A stopped helper
+or BlueZ daemon requires an application restart to restore advertisement;
+application processing continues after helper loss. This is not application
+authentication.
+
+### Verification status
+
+On December 11, 2026, the operator verified SPP advertisement on channel 3,
+automatic channel discovery, successful retry after a transient connection
+refusal, graphical console pairing, headless pairing with manual confirmation
+and then automatic Pi-side acceptance in the temporary pairing mode, normal
+operation after pairing, automatic reconnection after application restart,
+and corrected screen navigation. Earlier intermittent authentication failures
+were not conclusively diagnosed; closing leftover agents and retrying worked.
+The one-second SPP retry recovered the observed transient refusal; its root
+cause is not established.
+
+The final always-available pairing mode still needs physical verification:
+
+1. Start the Pi application with the ordinary Bluetooth command and no terminal
+   authentication agent. Remove only the intended test pairing using each
+   adapter's current address, if present. A device not available response
+   means there is no entry to remove.
+2. Wait more than two minutes, then scan, select, pair and connect. No Pi
+   terminal input or restart should be required.
+3. Disconnect/reconnect and verify current application state. Restart the
+   application and verify console automatic reconnection.
+4. Verify another new pairing is possible after the first successful pairing.
+5. Test actual adapter loss, console rejection, cancellation during SPP retry,
+   service removal and adapter settings restoration separately.
+6. Repeat physical serial, TCP and explicit-channel Bluetooth regression tests
+   after the shared buffering change.
+
+Native tests cover descriptor handoff, reconnection, common client, serial,
+TCP and transmit buffering. The helper passes Python syntax compilation.

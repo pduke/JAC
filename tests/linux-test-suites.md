@@ -29,14 +29,14 @@ console exits. A successful connection starts with a blank live screen; a
 failed or cancelled connection attempt does not change the test screen.
 On successful connection (including automatic reconnection), the console
 selects Application automatically. On manual disconnect or connection loss,
-it selects Diagnostics automatically; the retained test screen is available
+it selects Diagnostics automatically only if Application is visible.
+Configuration and Diagnostics remain selected if already visible; the retained test screen is available
 via the Application navigation button. Manual navigation remains available
 between connection transitions. Failed or cancelled attempts do not switch pages.
 On startup, Configuration (connection settings) is selected; successful auto-connect switches to
 Application. On December 10, 2026, the developer confirmed the corrected
 Configuration startup page and smoother navigation on paul-i5, following
-confirmation that connection selects Application. Disconnect selects
-Diagnostics by design. Startup with auto-connect, automatic reconnection
+confirmation that connection selects Application. Disconnect from Application selects Diagnostics by design. Startup with auto-connect, automatic reconnection
 and application-mode transitions have not all been separately retested after
 the navigation changes.
 
@@ -46,13 +46,14 @@ the navigation changes.
    automatically and the live interface replaces
    the entire test screen, manual request entry/Paint Screen/simulated tests
    are disabled, and the remote application's controls work normally.
-3. Disconnect normally. Verify Diagnostics is selected automatically. Select
+3. Disconnect from Application. Verify Diagnostics is selected automatically. Select
    Application manually and verify the original test controls and values return,
    no live controls remain, and manual testing is enabled. Operate the restored
    controls and verify ACTION replies appear locally in Diagnostics only.
 4. Reconnect: the remote application redraws from its current state, with no
    test controls or stale ACTION replies sent to it. Repeat with a lost
-   connection, including automatic reconnection.
+   connection, including automatic reconnection. Also disconnect from
+   Configuration and Diagnostics; verify the current page remains selected.
 5. Repeat with serial and RFCOMM. Test a connection refused or cancelled
    attempt: the test screen must remain intact.
 6. Disconnect while a live color chooser or slider interaction is active. The

@@ -7,11 +7,12 @@
 #include "jac-serial.h"
 #include "jac-tcp.h"
 #include "jac-bluetooth.h"
+#include "jac-spp.h"
 #include "jac-linux-stream.h"
 #include <errno.h>
 #include <stdint.h>
 #include <time.h>
-static enum { NONE, SERIAL, TCP, BLUETOOTH } mode;
+static enum { NONE, SERIAL, TCP, BLUETOOTH, SPP } mode;
 static const char *device;
 static unsigned rate, bits, stops, interval=1000;
 static char parity, flow;
@@ -36,16 +37,23 @@ int jac_connection_bluetooth(unsigned channel) {
     if(jac_bluetooth_open(channel)<0)return -1;
     mode=BLUETOOTH;jac_linux_stream_nonblocking(1);return 0;
 }
+int jac_connection_spp(void) {
+    if(mode!=NONE || jac_linux_stream_busy()){errno=EBUSY;return -1;}
+    if(jac_spp_open()<0)return -1;
+    mode=SPP;jac_linux_stream_nonblocking(1);return 0;
+}
 void jac_connection_retry(unsigned ms) { interval=ms?ms:1; }
 int jac_connection_connected(void) { return mode!=NONE && jac_linux_stream_busy() && !jac_serial_error(); }
 int jac_connection_poll(void) {
     if(mode==NONE) return 0;
+    if(mode==SPP && jac_spp_poll()>0)return 1;
     if(jac_linux_stream_busy()) {
         if(!jac_serial_error() && jac_linux_stream_flush()==0) return 0;
         jac_serial_close();next=millis()+interval;
     }
     if(mode==TCP) return jac_tcp_poll()>0;
     if(mode==BLUETOOTH) return jac_bluetooth_poll()>0;
+    if(mode==SPP)return 0;
     uint64_t now=millis();
     if(now<next) return 0;
     next=now+interval;
@@ -54,6 +62,7 @@ int jac_connection_poll(void) {
 void jac_connection_close(void) {
     if(mode==TCP) jac_tcp_close();
     else if(mode==BLUETOOTH) jac_bluetooth_close();
+    else if(mode==SPP) jac_spp_close();
     else if(mode==SERIAL) jac_serial_close();
     if(mode!=NONE) jac_linux_stream_nonblocking(0);
     mode=NONE;

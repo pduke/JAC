@@ -13,6 +13,7 @@
 #include <poll.h>
 #include <cjson/cJSON.h>
 #include <glib/gstdio.h>
+#include <gio/gio.h>
 #include <string.h>
 #include <unistd.h>
 #include <stdlib.h>
@@ -21,6 +22,10 @@
 #include <fcntl.h>
 
 typedef struct { JacConfiguration *owner; GCancellable *cancel; gboolean retry; } TcpAttempt;
+typedef struct { JacConfiguration *owner; GSubprocess *process; guint timeout; } BtSdp;
+typedef struct { JacConfiguration *owner; GCancellable *cancel; } BtScan;
+typedef struct { char *address, *label, *path; gboolean paired; } BtDevice;
+typedef struct { JacConfiguration *owner; GCancellable *cancel; char *path, *adapter, *bluez; GError *failure; GDBusConnection *bus; guint agent_id, stage; gint64 deadline; GtkWidget *dialog, *message; GDBusMethodInvocation *prompt; } BtPair;
 #if defined(JAC_HAVE_X11) && defined(GDK_WINDOWING_X11)
 #include <gdk/x11/gdkx.h>
 #include <X11/Xlib.h>
@@ -30,8 +35,15 @@ struct JacConfiguration {
     GtkWidget *page, *led, *device, *status, *settings[5], *autoconnect, *reconnect;
     GtkStringList *devices;
     GtkWidget *custom_entry, *transport, *tcp_host, *tcp_port, *bt_address, *bt_channel;
+    GtkWidget *bt_devices, *bt_scan_button, *bt_scan_status, *bt_pair_button;
+    GPtrArray *bt_results;
+    BtScan *bt_scan;
+    BtPair *bt_pair;
+    BtSdp *bt_sdp;
+    unsigned bt_resolved_channel;
     int bt_fd;
-    gint64 bt_deadline;
+    gint64 bt_deadline, bt_retry_at;
+    unsigned bt_sdp_retries;
     gboolean bt_retry;
     TcpAttempt *attempt;
     gboolean custom;
@@ -76,6 +88,8 @@ static unsigned tcp_port(JacConfiguration *c) {
     return (unsigned)gtk_spin_button_get_value_as_int(GTK_SPIN_BUTTON(c->tcp_port));
 }
 static void cancel_attempt(JacConfiguration *c) {
+    c->bt_retry_at=0;
+    if(c->bt_sdp){BtSdp *a=c->bt_sdp;c->bt_sdp=NULL;a->owner=NULL;g_subprocess_force_exit(a->process);}
     if(c->bt_fd>=0){close(c->bt_fd);c->bt_fd=-1;}
     if(c->attempt) {
         TcpAttempt *a=c->attempt;c->attempt=NULL;a->owner=NULL;
@@ -136,15 +150,393 @@ static void custom_changed(GtkEditable *entry,gpointer data) {
 }
 static void transport_visibility(JacConfiguration *c) {
     gboolean tcp=is_tcp(c),bt=is_bt(c);
-    for(int row=1;row<=10;row++)for(int col=0;col<2;col++) {
+    for(int row=1;row<=12;row++)for(int col=0;col<2;col++) {
         GtkWidget *w=gtk_grid_get_child_at(GTK_GRID(c->grid),col,row);
         if(w)gtk_widget_set_visible(w,row<=6?!tcp&&!bt:row<=8?tcp:bt);
     }
 }
 static void tcp_changed(GtkWidget *widget,gpointer data) {
-    (void)widget;JacConfiguration *c=data;
+    JacConfiguration *c=data;
     if(c->refreshing)return;
+    if(widget==c->bt_address && c->bt_devices) {
+        guint n=gtk_drop_down_get_selected(GTK_DROP_DOWN(c->bt_devices));
+        if(n>0 && n<=c->bt_results->len) {
+            BtDevice *d=g_ptr_array_index(c->bt_results,n-1);
+            if(g_ascii_strcasecmp(d->address,bt_address(c))) {
+                c->refreshing=TRUE;
+                gtk_drop_down_set_selected(GTK_DROP_DOWN(c->bt_devices),0);
+                c->refreshing=FALSE;
+            }
+        }
+    }
     save(c);if(c->comm)update_connection(c);
+}
+/* BlueZ discovery is Linux-specific; RFCOMM and the JAC stream remain
+ * independent of D-Bus. Use a private bus connection so our discovery
+ * session is released even if the worker is cancelled or JAC exits. */
+static void bt_device_free(gpointer data) {
+    BtDevice *d=data;g_free(d->address);g_free(d->label);g_free(d->path);g_free(d);
+}
+static gint bt_device_compare(gconstpointer a,gconstpointer b) {
+    const BtDevice *da=*(BtDevice *const *)a,*db=*(BtDevice *const *)b;
+    return g_strcmp0(da->label,db->label);
+}
+static GVariant *bt_objects(GDBusConnection *bus,GCancellable *cancel,GError **error) {
+    return g_dbus_connection_call_sync(bus,"org.bluez","/",
+        "org.freedesktop.DBus.ObjectManager","GetManagedObjects",NULL,
+        G_VARIANT_TYPE("(a{oa{sa{sv}}})"),G_DBUS_CALL_FLAGS_NONE,5000,cancel,error);
+}
+static GVariant *bt_adapter_call(GDBusConnection *bus,const char *adapter,
+        const char *method,GVariant *args,GCancellable *cancel,GError **error) {
+    return g_dbus_connection_call_sync(bus,"org.bluez",adapter,"org.bluez.Adapter1",
+        method,args,G_VARIANT_TYPE("()"),G_DBUS_CALL_FLAGS_NONE,5000,cancel,error);
+}
+static void bt_scan_worker(GTask *task,gpointer source,gpointer task_data,GCancellable *cancel) {
+    (void)source;(void)task_data;
+    GError *error=NULL; GDBusConnection *bus=NULL; GVariant *objects=NULL,*reply=NULL;
+    char *adapter=NULL; gboolean started=FALSE;
+    GPtrArray *results=g_ptr_array_new_with_free_func(bt_device_free);
+    char *address=g_dbus_address_get_for_bus_sync(G_BUS_TYPE_SYSTEM,cancel,&error);
+    if(!address)goto done;
+    bus=g_dbus_connection_new_for_address_sync(address,
+        G_DBUS_CONNECTION_FLAGS_AUTHENTICATION_CLIENT|G_DBUS_CONNECTION_FLAGS_MESSAGE_BUS_CONNECTION,
+        NULL,cancel,&error);g_free(address);
+    if(!bus)goto done;
+    g_dbus_connection_set_exit_on_close(bus,FALSE);
+    objects=bt_objects(bus,cancel,&error);if(!objects)goto done;
+    GVariantIter *it=NULL; const char *path; GVariant *interfaces;
+    g_variant_get(objects,"(a{oa{sa{sv}}})",&it);
+    while(g_variant_iter_next(it,"{&o@a{sa{sv}}}",&path,&interfaces)) {
+        GVariant *props=g_variant_lookup_value(interfaces,"org.bluez.Adapter1",G_VARIANT_TYPE_VARDICT);
+        gboolean powered=FALSE;
+        if(props && g_variant_lookup(props,"Powered","b",&powered) && powered &&
+           (!adapter || g_strcmp0(path,adapter)<0)) {g_free(adapter);adapter=g_strdup(path);}
+        g_clear_pointer(&props,g_variant_unref);g_variant_unref(interfaces);
+    }
+    g_variant_iter_free(it);g_clear_pointer(&objects,g_variant_unref);
+    if(!adapter){g_set_error_literal(&error,G_IO_ERROR,G_IO_ERROR_NOT_FOUND,"No powered Bluetooth adapter");goto done;}
+    GVariantBuilder filter;g_variant_builder_init(&filter,G_VARIANT_TYPE_VARDICT);
+    g_variant_builder_add(&filter,"{sv}","Transport",g_variant_new_string("bredr"));
+    reply=bt_adapter_call(bus,adapter,"SetDiscoveryFilter",g_variant_new("(a{sv})",&filter),cancel,&error);
+    if(!reply)goto done;
+    g_clear_pointer(&reply,g_variant_unref);
+    reply=bt_adapter_call(bus,adapter,"StartDiscovery",NULL,cancel,&error);
+    if(!reply)goto done;
+    started=TRUE;g_clear_pointer(&reply,g_variant_unref);
+    gint64 deadline=g_get_monotonic_time()+10*G_USEC_PER_SEC;
+    while(!g_cancellable_is_cancelled(cancel) && g_get_monotonic_time()<deadline)g_usleep(100000);
+    if(g_cancellable_set_error_if_cancelled(cancel,&error))goto done;
+    objects=bt_objects(bus,cancel,&error);if(!objects)goto done;
+    g_variant_get(objects,"(a{oa{sa{sv}}})",&it);
+    while(g_variant_iter_next(it,"{&o@a{sa{sv}}}",&path,&interfaces)) {
+        GVariant *props=g_variant_lookup_value(interfaces,"org.bluez.Device1",G_VARIANT_TYPE_VARDICT);
+        const char *mac=NULL,*name=NULL,*parent=NULL,*type=NULL; gboolean paired=FALSE;
+        if(props && g_variant_lookup(props,"Adapter","&o",&parent) && !g_strcmp0(parent,adapter) &&
+           g_variant_lookup(props,"Address","&s",&mac)) {
+            struct jac_rfcomm_addr parsed;
+            g_variant_lookup(props,"AddressType","&s",&type);
+            if(g_strcmp0(type,"random") && jac_rfcomm_address(&parsed,mac,1)==0) {
+                g_variant_lookup(props,"Alias","&s",&name);
+                g_variant_lookup(props,"Paired","b",&paired);
+                BtDevice *d=g_new0(BtDevice,1);d->address=g_strdup(mac);d->path=g_strdup(path);d->paired=paired;
+                d->label=g_strdup_printf("%s (%s)%s",name&&*name?name:mac,mac,paired?" — paired":"");
+                g_ptr_array_add(results,d);
+            }
+        }
+        g_clear_pointer(&props,g_variant_unref);g_variant_unref(interfaces);
+    }
+    g_variant_iter_free(it);g_ptr_array_sort(results,bt_device_compare);
+ done:
+    if(started){GVariant *stop=bt_adapter_call(bus,adapter,"StopDiscovery",NULL,NULL,NULL);g_clear_pointer(&stop,g_variant_unref);}
+    g_clear_pointer(&objects,g_variant_unref);g_clear_pointer(&reply,g_variant_unref);g_free(adapter);
+    if(bus){g_dbus_connection_close_sync(bus,NULL,NULL);g_object_unref(bus);}
+    if(error){g_ptr_array_unref(results);g_task_return_error(task,error);}
+    else g_task_return_pointer(task,results,(GDestroyNotify)g_ptr_array_unref);
+}
+static BtDevice *bt_selected(JacConfiguration *c) {
+    guint n=gtk_drop_down_get_selected(GTK_DROP_DOWN(c->bt_devices));
+    if(n==0 || n>c->bt_results->len)return NULL;
+    BtDevice *d=g_ptr_array_index(c->bt_results,n-1);
+    return g_ascii_strcasecmp(d->address,bt_address(c))?NULL:d;
+}
+static void bt_pair_sensitivity(JacConfiguration *c) {
+    BtDevice *d=bt_selected(c);
+    gboolean idle=!c->bt_scan&&!c->bt_pair&&!c->connecting&&!c->retry&&is_bt(c)&&
+        !(c->comm&&jac_comm_connected(c->comm));
+    gtk_widget_set_sensitive(c->bt_pair_button,idle&&d&&!d->paired);
+    gtk_widget_set_sensitive(c->bt_scan_button,idle);
+}
+/* A temporary, application-scoped agent on the same private connection as
+ * Device1.Pair. Never replace the desktop's default agent. All callbacks and
+ * GTK operations run in the main context. */
+#define BT_AGENT_PATH "/org/jac/PairingAgent"
+static const char bt_agent_xml[] =
+    "<node><interface name='org.bluez.Agent1'>"
+    "<method name='Release'/><method name='Cancel'/>"
+    "<method name='RequestConfirmation'><arg type='o' direction='in'/><arg type='u' direction='in'/></method>"
+    "<method name='RequestAuthorization'><arg type='o' direction='in'/></method>"
+    "</interface></node>";
+static void bt_prompt_clear(BtPair *p,const char *error) {
+    if(!p->prompt)return;
+    GDBusMethodInvocation *inv=g_steal_pointer(&p->prompt);
+    if(error)g_dbus_method_invocation_return_dbus_error(inv,error,"Pairing not confirmed");
+    else g_dbus_method_invocation_return_value(inv,NULL);
+}
+static void bt_dialog_response(GtkDialog *dialog,int response,gpointer data) {
+    BtPair *p=data;
+    if(response==GTK_RESPONSE_ACCEPT && p->prompt) {
+        bt_prompt_clear(p,NULL);
+        gtk_dialog_set_response_sensitive(dialog,GTK_RESPONSE_ACCEPT,FALSE);
+        gtk_label_set_text(GTK_LABEL(p->message),"Waiting for the other device to confirm…");
+    } else {
+        bt_prompt_clear(p,"org.bluez.Error.Rejected");
+        g_cancellable_cancel(p->cancel);
+        gtk_dialog_set_response_sensitive(dialog,GTK_RESPONSE_ACCEPT,FALSE);
+        gtk_dialog_set_response_sensitive(dialog,GTK_RESPONSE_CANCEL,FALSE);
+        gtk_label_set_text(GTK_LABEL(p->message),"Cancelling pairing…");
+    }
+}
+static void bt_agent_method(GDBusConnection *bus,const char *sender,const char *object,
+        const char *interface,const char *method,GVariant *params,
+        GDBusMethodInvocation *inv,gpointer data) {
+    (void)bus;(void)object;(void)interface;BtPair *p=data;
+    if(g_strcmp0(sender,p->bluez)) {
+        g_dbus_method_invocation_return_dbus_error(inv,"org.bluez.Error.Rejected","Unexpected sender");return;
+    }
+    if(!strcmp(method,"Cancel")||!strcmp(method,"Release")) {
+        bt_prompt_clear(p,"org.bluez.Error.Canceled");
+        if(p->dialog)gtk_dialog_set_response_sensitive(GTK_DIALOG(p->dialog),GTK_RESPONSE_ACCEPT,FALSE);
+        g_dbus_method_invocation_return_value(inv,NULL);return;
+    }
+    const char *device=NULL;guint32 passkey=0;
+    gboolean confirm=!strcmp(method,"RequestConfirmation");
+    if(confirm)g_variant_get(params,"(&ou)",&device,&passkey);
+    else if(!strcmp(method,"RequestAuthorization"))g_variant_get(params,"(&o)",&device);
+    if(!device||g_strcmp0(device,p->path)||!p->owner||!p->dialog||p->prompt||g_cancellable_is_cancelled(p->cancel)) {
+        g_dbus_method_invocation_return_dbus_error(inv,"org.bluez.Error.Rejected","Unexpected pairing request");return;
+    }
+    p->prompt=inv; /* method invocation ownership is transferred to the handler */
+    char *text=confirm?g_strdup_printf("Confirm that the other device displays this passkey:\n\n%06u",passkey):
+        g_strdup("Allow pairing with the selected device? Only approve if you recognize it.");
+    gtk_label_set_text(GTK_LABEL(p->message),text);g_free(text);
+    gtk_dialog_set_response_sensitive(GTK_DIALOG(p->dialog),GTK_RESPONSE_ACCEPT,TRUE);
+}
+static const GDBusInterfaceVTable bt_agent_vtable={.method_call=bt_agent_method};
+static void bt_pair_finished(GObject *,GAsyncResult *,gpointer);
+static void bt_pair_complete(GTask *task,GError *error) {
+    BtPair *p=g_task_get_task_data(task);
+    bt_prompt_clear(p,"org.bluez.Error.Canceled");
+    if(p->dialog){gtk_window_destroy(GTK_WINDOW(p->dialog));g_clear_object(&p->dialog);}
+    if(p->bus) {
+        if(p->agent_id)g_dbus_connection_unregister_object(p->bus,p->agent_id);
+        /* Closing our private bus releases its agent and discovery session. */
+        g_dbus_connection_close(p->bus,NULL,NULL,NULL);
+        g_clear_object(&p->bus);
+    }
+    if(error)g_task_return_error(task,error);else g_task_return_boolean(task,TRUE);
+    g_object_unref(task);
+}
+static void bt_pair_step(GTask *task);
+static gboolean bt_pair_retry(gpointer data){bt_pair_step(data);return G_SOURCE_REMOVE;}
+static void bt_pair_reply(GObject *source,GAsyncResult *result,gpointer data) {
+    GTask *task=data;BtPair *p=g_task_get_task_data(task);GError *error=NULL;
+    GVariant *r=g_dbus_connection_call_finish(G_DBUS_CONNECTION(source),result,&error);
+    if(p->stage==6) { /* CancelPairing cleanup; preserve original error. */
+        g_clear_pointer(&r,g_variant_unref);g_clear_error(&error);
+        bt_pair_complete(task,g_steal_pointer(&p->failure));return;
+    }
+    if(p->stage==4 && !r && !g_cancellable_is_cancelled(p->cancel) && g_get_monotonic_time()<p->deadline) {
+        g_clear_error(&error);g_timeout_add(250,bt_pair_retry,task);return;
+    }
+    if(p->stage==5 && !r) {
+        char *remote=error?g_dbus_error_get_remote_error(error):NULL;
+        if(!g_strcmp0(remote,"org.bluez.Error.AlreadyExists"))g_clear_error(&error);
+        g_free(remote);
+        if(error&&(g_cancellable_is_cancelled(p->cancel)||g_error_matches(error,G_IO_ERROR,G_IO_ERROR_TIMED_OUT))) {
+            p->failure=g_steal_pointer(&error);p->stage=6;
+            g_dbus_connection_call(p->bus,"org.bluez",p->path,"org.bluez.Device1","CancelPairing",NULL,
+                G_VARIANT_TYPE("()"),G_DBUS_CALL_FLAGS_NONE,5000,NULL,bt_pair_reply,task);return;
+        }
+    }
+    if(error){g_clear_pointer(&r,g_variant_unref);bt_pair_complete(task,error);return;}
+    if(p->stage==0) {
+        const char *name;g_variant_get(r,"(&s)",&name);p->bluez=g_strdup(name);
+        GDBusNodeInfo *info=g_dbus_node_info_new_for_xml(bt_agent_xml,&error);
+        if(info){p->agent_id=g_dbus_connection_register_object(p->bus,BT_AGENT_PATH,info->interfaces[0],&bt_agent_vtable,p,NULL,&error);g_dbus_node_info_unref(info);}
+    }
+    if(p->stage==4 && r) { /* Device object exists again. */
+        GVariant *value=NULL;g_variant_get(r,"(v)",&value);
+        gboolean paired=g_variant_is_of_type(value,G_VARIANT_TYPE_BOOLEAN)&&g_variant_get_boolean(value);
+        g_variant_unref(value);
+        if(paired){g_variant_unref(r);bt_pair_complete(task,NULL);return;}
+    }
+    g_clear_pointer(&r,g_variant_unref);
+    if(error){bt_pair_complete(task,error);return;}
+    if(p->stage==5){bt_pair_complete(task,NULL);return;}
+    p->stage++;if(p->stage==4)p->deadline=g_get_monotonic_time()+10*G_USEC_PER_SEC;
+    bt_pair_step(task);
+}
+static void bt_pair_step(GTask *task) {
+    BtPair *p=g_task_get_task_data(task);GError *error=NULL;
+    if(g_cancellable_set_error_if_cancelled(p->cancel,&error)){bt_pair_complete(task,error);return;}
+    const char *dest="org.bluez",*path=p->adapter,*iface="org.bluez.Adapter1",*method=NULL;
+    GVariant *args=NULL;const GVariantType *type=G_VARIANT_TYPE("()");int timeout=5000;
+    switch(p->stage) {
+    case 0:dest="org.freedesktop.DBus";path="/org/freedesktop/DBus";iface=dest;method="GetNameOwner";args=g_variant_new("(s)","org.bluez");type=G_VARIANT_TYPE("(s)");break;
+    case 1:path="/org/bluez";iface="org.bluez.AgentManager1";method="RegisterAgent";args=g_variant_new("(os)",BT_AGENT_PATH,"DisplayYesNo");break;
+    case 2:{GVariantBuilder f;g_variant_builder_init(&f,G_VARIANT_TYPE_VARDICT);g_variant_builder_add(&f,"{sv}","Transport",g_variant_new_string("bredr"));method="SetDiscoveryFilter";args=g_variant_new("(a{sv})",&f);break;}
+    case 3:method="StartDiscovery";break;
+    case 4:path=p->path;iface="org.freedesktop.DBus.Properties";method="Get";args=g_variant_new("(ss)","org.bluez.Device1","Paired");type=G_VARIANT_TYPE("(v)");break;
+    case 5:path=p->path;iface="org.bluez.Device1";method="Pair";timeout=120000;break;
+    default:g_assert_not_reached();
+    }
+    g_dbus_connection_call(p->bus,dest,path,iface,method,args,type,G_DBUS_CALL_FLAGS_NONE,timeout,p->cancel,bt_pair_reply,task);
+}
+static void bt_pair_bus_ready(GObject *source,GAsyncResult *result,gpointer data) {
+    (void)source;GTask *task=data;BtPair *p=g_task_get_task_data(task);GError *error=NULL;
+    p->bus=g_dbus_connection_new_for_address_finish(result,&error);
+    if(!p->bus){bt_pair_complete(task,error);return;}
+    g_dbus_connection_set_exit_on_close(p->bus,FALSE);bt_pair_step(task);
+}
+static void bt_pair_start(GTask *task) {
+    BtPair *p=g_task_get_task_data(task);GError *error=NULL;
+    char *address=g_dbus_address_get_for_bus_sync(G_BUS_TYPE_SYSTEM,p->cancel,&error);
+    if(!address){bt_pair_complete(task,error);return;}
+    g_dbus_connection_new_for_address(address,G_DBUS_CONNECTION_FLAGS_AUTHENTICATION_CLIENT|G_DBUS_CONNECTION_FLAGS_MESSAGE_BUS_CONNECTION,
+        NULL,p->cancel,bt_pair_bus_ready,task);g_free(address);
+}
+static void bt_error(JacConfiguration *c,const char *fallback,GError *error) {
+    const char *message=fallback;
+    char *remote=error?g_dbus_error_get_remote_error(error):NULL;
+    if(remote&&g_str_has_suffix(remote,"UnknownObject"))message="Device no longer available — scan again";
+    else if(remote&&g_str_has_suffix(remote,"AuthenticationTimeout"))message="Authentication timed out";
+    else if(remote&&g_str_has_suffix(remote,"AuthenticationRejected"))message="Authentication rejected";
+    else if(error&&g_error_matches(error,G_IO_ERROR,G_IO_ERROR_CANCELLED))message="Pairing cancelled";
+    else if(error&&g_error_matches(error,G_IO_ERROR,G_IO_ERROR_TIMED_OUT))message="Bluetooth request timed out";
+    gtk_label_set_text(GTK_LABEL(c->bt_scan_status),message);
+    if(error&&c->diagnostics)jac_diagnostics_log_safe(c->diagnostics,JAC_ERROR,error->message);
+    g_free(remote);
+}
+static void bt_pair_finished(GObject *source,GAsyncResult *result,gpointer data) {
+    (void)source;BtPair *pair=data;GError *error=NULL;
+    gboolean ok=g_task_propagate_boolean(G_TASK(result),&error);
+    JacConfiguration *c=pair->owner;
+    if(c) {
+        c->bt_pair=NULL;
+        if(ok) {
+            for(guint i=0;i<c->bt_results->len;i++) {
+                BtDevice *d=g_ptr_array_index(c->bt_results,i);
+                if(!g_strcmp0(d->path,pair->path)&&!d->paired) {
+                    d->paired=TRUE;
+                    char *label=g_strconcat(d->label," — paired",NULL);
+                    g_free(d->label);d->label=label;
+                    const char *items[]={d->label,NULL};
+                    guint selected=gtk_drop_down_get_selected(GTK_DROP_DOWN(c->bt_devices));
+                    c->refreshing=TRUE;
+                    gtk_string_list_splice(GTK_STRING_LIST(gtk_drop_down_get_model(GTK_DROP_DOWN(c->bt_devices))),i+1,1,items);
+                    gtk_drop_down_set_selected(GTK_DROP_DOWN(c->bt_devices),selected);
+                    c->refreshing=FALSE;
+                }
+            }
+            gtk_label_set_text(GTK_LABEL(c->bt_scan_status),"Paired — ready to connect");
+        } else {
+            bt_error(c,"Pairing failed — see Diagnostics",error);
+            /* Drop an expired selection, leaving manual address entry intact. */
+            if(pair->stage==4 && !g_cancellable_is_cancelled(pair->cancel)) {
+                for(guint i=0;i<c->bt_results->len;i++) {
+                    BtDevice *d=g_ptr_array_index(c->bt_results,i);
+                    if(!g_strcmp0(d->path,pair->path)) {
+                        c->refreshing=TRUE;
+                        gtk_drop_down_set_selected(GTK_DROP_DOWN(c->bt_devices),0);
+                        gtk_string_list_splice(GTK_STRING_LIST(gtk_drop_down_get_model(GTK_DROP_DOWN(c->bt_devices))),i+1,1,NULL);
+                        g_ptr_array_remove_index(c->bt_results,i);c->refreshing=FALSE;break;
+                    }
+                }
+            }
+        }
+        update_connection(c);
+    }
+    g_clear_error(&error);g_object_unref(pair->cancel);g_free(pair->path);g_free(pair->adapter);g_free(pair->bluez);g_free(pair);
+}
+static void bt_pair_clicked(GtkButton *button,gpointer data) {
+    (void)button;JacConfiguration *c=data;BtDevice *d=bt_selected(c);
+    if(!d||d->paired||c->bt_pair||c->bt_scan||!is_bt(c)||c->connecting||c->retry||
+       !c->comm||jac_comm_connected(c->comm))return;
+    BtPair *pair=g_new0(BtPair,1);pair->owner=c;pair->path=g_strdup(d->path);
+    pair->adapter=g_path_get_dirname(pair->path);
+    pair->cancel=g_cancellable_new();c->bt_pair=pair;
+    GtkRoot *root=gtk_widget_get_root(c->page);
+    pair->dialog=gtk_dialog_new_with_buttons("Bluetooth pairing",GTK_IS_WINDOW(root)?GTK_WINDOW(root):NULL,
+        GTK_DIALOG_MODAL,"Cancel / Reject",GTK_RESPONSE_CANCEL,"Confirm",GTK_RESPONSE_ACCEPT,NULL);
+    g_object_ref_sink(pair->dialog);
+    pair->message=gtk_label_new("Finding the selected device and starting pairing…");
+    gtk_label_set_wrap(GTK_LABEL(pair->message),TRUE);
+    gtk_widget_set_margin_top(pair->message,20);gtk_widget_set_margin_bottom(pair->message,20);
+    gtk_widget_set_margin_start(pair->message,20);gtk_widget_set_margin_end(pair->message,20);
+    gtk_box_append(GTK_BOX(gtk_dialog_get_content_area(GTK_DIALOG(pair->dialog))),pair->message);
+    gtk_dialog_set_response_sensitive(GTK_DIALOG(pair->dialog),GTK_RESPONSE_ACCEPT,FALSE);
+    g_signal_connect(pair->dialog,"response",G_CALLBACK(bt_dialog_response),pair);
+    gtk_window_set_deletable(GTK_WINDOW(pair->dialog),FALSE);
+    gtk_window_present(GTK_WINDOW(pair->dialog));
+    gtk_label_set_text(GTK_LABEL(c->bt_scan_status),"Pairing — respond to the Bluetooth authentication prompt");
+    update_connection(c);
+    GTask *task=g_task_new(NULL,pair->cancel,bt_pair_finished,pair);
+    g_task_set_task_data(task,pair,NULL);
+    g_task_set_check_cancellable(task,FALSE);bt_pair_start(task);
+}
+static void bt_device_selected(GObject *obj,GParamSpec *spec,gpointer data) {
+    (void)spec;JacConfiguration *c=data;
+    if(c->refreshing || c->connecting || c->retry || !is_bt(c) ||
+       (c->comm && jac_comm_connected(c->comm)))return;
+    guint n=gtk_drop_down_get_selected(GTK_DROP_DOWN(obj));
+    if(n>0 && n<=c->bt_results->len) {
+        BtDevice *d=g_ptr_array_index(c->bt_results,n-1);
+        c->refreshing=TRUE;
+        gtk_editable_set_text(GTK_EDITABLE(c->bt_address),d->address);
+        c->refreshing=FALSE;
+        save(c);
+    }
+    if(c->comm)update_connection(c);
+}
+static void bt_scan_finished(GObject *source,GAsyncResult *result,gpointer data) {
+    (void)source;BtScan *scan=data;GError *error=NULL;
+    GPtrArray *results=g_task_propagate_pointer(G_TASK(result),&error);
+    JacConfiguration *c=scan->owner;
+    if(c) {
+        c->bt_scan=NULL;gtk_widget_set_sensitive(c->bt_scan_button,TRUE);
+        if(results) {
+            g_ptr_array_unref(c->bt_results);c->bt_results=results;results=NULL;
+            GtkStringList *list=gtk_string_list_new(NULL);
+            gtk_string_list_append(list,"Select a Bluetooth device");
+            for(guint i=0;i<c->bt_results->len;i++) {
+                BtDevice *d=g_ptr_array_index(c->bt_results,i);gtk_string_list_append(list,d->label);
+            }
+            c->refreshing=TRUE;
+            gtk_drop_down_set_model(GTK_DROP_DOWN(c->bt_devices),G_LIST_MODEL(list));
+            guint selected=0;
+            for(guint i=0;i<c->bt_results->len;i++) {
+                BtDevice *d=g_ptr_array_index(c->bt_results,i);
+                if(!g_ascii_strcasecmp(d->address,bt_address(c))){selected=i+1;break;}
+            }
+            gtk_drop_down_set_selected(GTK_DROP_DOWN(c->bt_devices),selected);
+            c->refreshing=FALSE;g_object_unref(list);
+            char *message=g_strdup_printf("%u known/discovered device(s)",c->bt_results->len);
+            gtk_label_set_text(GTK_LABEL(c->bt_scan_status),message);g_free(message);
+        } else bt_error(c,"Bluetooth scan failed — see Diagnostics",error);
+        bt_pair_sensitivity(c);
+    }
+    g_clear_pointer(&results,g_ptr_array_unref);g_clear_error(&error);
+    g_object_unref(scan->cancel);g_free(scan);
+}
+static void bt_scan_clicked(GtkButton *button,gpointer data) {
+    (void)button;JacConfiguration *c=data;
+    if(c->bt_scan || c->bt_pair || !is_bt(c) || c->connecting || c->retry ||
+       (c->comm && jac_comm_connected(c->comm)))return;
+    BtScan *scan=g_new0(BtScan,1);scan->owner=c;scan->cancel=g_cancellable_new();c->bt_scan=scan;
+    bt_pair_sensitivity(c);
+    gtk_label_set_text(GTK_LABEL(c->bt_scan_status),"Scanning for Bluetooth Classic devices (10 seconds)…");
+    GTask *task=g_task_new(NULL,scan->cancel,bt_scan_finished,scan);
+    g_task_run_in_thread(task,bt_scan_worker);g_object_unref(task);
 }
 static void changed(GObject *obj,GParamSpec *spec,gpointer data) {
     (void)spec; JacConfiguration *c=data;
@@ -354,10 +746,30 @@ JacConfiguration *jac_configuration_new(void) {
     c->bt_address=gtk_entry_new();gtk_entry_set_placeholder_text(GTK_ENTRY(c->bt_address),"AA:BB:CC:DD:EE:FF");
     gtk_editable_set_text(GTK_EDITABLE(c->bt_address),field(o,"bt_address")?field(o,"bt_address"):"");
     attach(GTK_GRID(grid),9,"Bluetooth address",c->bt_address);
-    c->bt_channel=gtk_spin_button_new_with_range(1,30,1);
+    c->bt_channel=gtk_spin_button_new_with_range(0,30,1);
     cJSON *channel=cJSON_GetObjectItemCaseSensitive(o,"bt_channel");
-    gtk_spin_button_set_value(GTK_SPIN_BUTTON(c->bt_channel),cJSON_IsNumber(channel)&&channel->valueint>=1&&channel->valueint<=30?channel->valueint:1);
-    attach(GTK_GRID(grid),10,"RFCOMM channel",c->bt_channel);
+    gtk_spin_button_set_value(GTK_SPIN_BUTTON(c->bt_channel),cJSON_IsNumber(channel)&&channel->valueint>=0&&channel->valueint<=30?channel->valueint:0);
+    attach(GTK_GRID(grid),10,"RFCOMM channel (0 = Auto)",c->bt_channel);
+    c->bt_results=g_ptr_array_new_with_free_func(bt_device_free);
+    const char *bt_choices[]={"Select a Bluetooth device",NULL};
+    c->bt_devices=gtk_drop_down_new_from_strings(bt_choices);
+    GtkWidget *bt_row=gtk_box_new(GTK_ORIENTATION_HORIZONTAL,8);
+    gtk_widget_set_hexpand(c->bt_devices,TRUE);
+    gtk_box_append(GTK_BOX(bt_row),c->bt_devices);
+    c->bt_scan_button=gtk_button_new_with_label("Scan");
+    gtk_box_append(GTK_BOX(bt_row),c->bt_scan_button);
+    c->bt_pair_button=gtk_button_new_with_label("Pair");
+    gtk_widget_set_sensitive(c->bt_pair_button,FALSE);
+    gtk_box_append(GTK_BOX(bt_row),c->bt_pair_button);
+    g_signal_connect(c->bt_pair_button,"clicked",G_CALLBACK(bt_pair_clicked),c);
+    attach(GTK_GRID(grid),11,"Bluetooth devices",bt_row);
+    c->bt_scan_status=gtk_label_new("Scan for known and nearby devices");
+    gtk_label_set_wrap(GTK_LABEL(c->bt_scan_status),TRUE);
+    gtk_label_set_xalign(GTK_LABEL(c->bt_scan_status),0.0);
+    gtk_label_set_max_width_chars(GTK_LABEL(c->bt_scan_status),55);
+    attach(GTK_GRID(grid),12,"Discovery",c->bt_scan_status);
+    g_signal_connect(c->bt_devices,"notify::selected",G_CALLBACK(bt_device_selected),c);
+    g_signal_connect(c->bt_scan_button,"clicked",G_CALLBACK(bt_scan_clicked),c);
     g_signal_connect(c->bt_address,"changed",G_CALLBACK(tcp_changed),c);
     g_signal_connect(c->bt_channel,"value-changed",G_CALLBACK(tcp_changed),c);
     transport_visibility(c);
@@ -381,7 +793,7 @@ JacConfiguration *jac_configuration_new(void) {
 }
 GtkWidget *jac_configuration_page(JacConfiguration *c){return c->page;}
 GtkWidget *jac_configuration_led(JacConfiguration *c){return c->led;}
-void jac_configuration_free(JacConfiguration *c){if(!c)return;cancel_attempt(c);if(c->comm_timer)g_source_remove(c->comm_timer);jac_comm_free(c->comm);if(c->geometry_timer)g_source_remove(c->geometry_timer);g_source_remove(c->refresh_timer);g_source_remove(c->blink_timer);g_object_unref(c->devices);g_ptr_array_unref(c->paths);g_hash_table_unref(c->pending_devices);g_free(c->selected);g_free(c->filename);g_free(c);}
+void jac_configuration_free(JacConfiguration *c){if(!c)return;if(c->bt_pair){c->bt_pair->owner=NULL;if(c->bt_pair->dialog){gtk_window_destroy(GTK_WINDOW(c->bt_pair->dialog));g_clear_object(&c->bt_pair->dialog);}g_cancellable_cancel(c->bt_pair->cancel);}if(c->bt_scan){c->bt_scan->owner=NULL;g_cancellable_cancel(c->bt_scan->cancel);}g_ptr_array_unref(c->bt_results);cancel_attempt(c);if(c->comm_timer)g_source_remove(c->comm_timer);jac_comm_free(c->comm);if(c->geometry_timer)g_source_remove(c->geometry_timer);g_source_remove(c->refresh_timer);g_source_remove(c->blink_timer);g_object_unref(c->devices);g_ptr_array_unref(c->paths);g_hash_table_unref(c->pending_devices);g_free(c->selected);g_free(c->filename);g_free(c);}
 
 /* Geometry is expressed in GTK logical pixels. Position is best-effort on X11;
  * Wayland intentionally delegates window placement to the compositor. */
@@ -483,6 +895,7 @@ static gboolean save_on_close(GtkWindow *window,gpointer data) {
     c->window_maximized=gtk_window_is_maximized(window);
     save(c);
     if(c->comm_timer){g_source_remove(c->comm_timer);c->comm_timer=0;}
+    if(c->bt_pair)g_cancellable_cancel(c->bt_pair->cancel);
     cancel_attempt(c);
     if(c->comm){notify_disconnect(c);jac_comm_close(c->comm);}
     return FALSE;
@@ -511,7 +924,7 @@ static const char *setting(JacConfiguration *c,guint i) {
 }
 static gboolean available(JacConfiguration *c) {
     if(is_tcp(c))return *tcp_host(c)!=0;
-    if(is_bt(c)){struct jac_rfcomm_addr addr;return jac_rfcomm_address(&addr,bt_address(c),bt_channel(c))==0;}
+    if(is_bt(c)){struct jac_rfcomm_addr addr;return jac_rfcomm_address(&addr,bt_address(c),1)==0;}
     if(c->custom)return custom_available(c->selected);
     return c->selected && *c->selected && !c->missing &&
         g_ptr_array_find_with_equal_func(c->paths,c->selected,g_str_equal,NULL) &&
@@ -523,17 +936,18 @@ static void update_connection(JacConfiguration *c) {
     gtk_label_set_text(GTK_LABEL(c->status),state);
     gtk_label_set_text(GTK_LABEL(c->host_status),state);
     const char *button_label=live?"Disconnect":busy?"Cancel":"Connect";
-    gboolean can_connect=live||busy||available(c);
+    gboolean can_connect=!c->bt_pair&&(live||busy||available(c));
     GtkWidget *diag_connect=jac_diagnostics_connection_button(c->diagnostics);
     gtk_button_set_label(GTK_BUTTON(c->connect),button_label);
     gtk_widget_set_sensitive(c->connect,can_connect);
     gtk_button_set_label(GTK_BUTTON(diag_connect),button_label);
     gtk_widget_set_sensitive(diag_connect,can_connect);
-    gtk_widget_set_sensitive(c->grid,!live&&!busy);
+    gtk_widget_set_sensitive(c->grid,!live&&!busy&&!c->bt_pair);
+    bt_pair_sensitivity(c);
     gtk_widget_set_sensitive(c->autoconnect,!live&&!busy);
     gtk_widget_set_sensitive(c->reconnect,!live&&!busy);
     char *tip=is_tcp(c)?g_strdup_printf("%s — %s:%u",state,tcp_host(c),tcp_port(c)):
-        is_bt(c)?g_strdup_printf("%s — %s channel %u",state,bt_address(c),bt_channel(c)):
+        is_bt(c)?(bt_channel(c)?g_strdup_printf("%s — %s channel %u",state,bt_address(c),bt_channel(c)):g_strdup_printf("%s — %s (SPP auto)",state,bt_address(c))):
         g_strdup_printf("%s — %s at %s baud",state,c->selected&&*c->selected?c->selected:"No device",setting(c,0));
     gtk_widget_set_tooltip_text(c->led,tip);g_free(tip);gtk_widget_queue_draw(c->led);
 }
@@ -548,7 +962,8 @@ static void disconnected(JacConfiguration *c,gboolean lost) {
     c->retry=lost && gtk_check_button_get_active(GTK_CHECK_BUTTON(c->reconnect));
     c->connecting=FALSE;c->next_attempt=g_get_monotonic_time()+5*G_USEC_PER_SEC;
     jac_diagnostics_log_safe(c->diagnostics,JAC_INFO,lost?"Connection lost":"Disconnected by operator");
-    gtk_stack_set_visible_child_name(c->host_stack,"diagnostics");
+    if(g_strcmp0(gtk_stack_get_visible_child_name(c->host_stack),"application")==0)
+        gtk_stack_set_visible_child_name(c->host_stack,"diagnostics");
     update_connection(c);
 }
 static void connection_finished(JacConfiguration *c,gboolean ok,gboolean retry,const char *error) {
@@ -559,7 +974,7 @@ static void connection_finished(JacConfiguration *c,gboolean ok,gboolean retry,c
         jac_application_set_sender(c->application,outgoing,c);
         gtk_stack_set_visible_child_name(c->host_stack,"application");
         char *msg=is_tcp(c)?g_strdup_printf("Connected to %s:%u over TCP/IP",tcp_host(c),tcp_port(c)):
-            is_bt(c)?g_strdup_printf("Connected to %s channel %u over Bluetooth",bt_address(c),bt_channel(c)):
+            is_bt(c)?g_strdup_printf("Connected to %s channel %u over Bluetooth",bt_address(c),c->bt_resolved_channel):
             g_strdup_printf("Connected to %s at %s baud, %s data bits, %s parity, %s stop bits, %s flow control",c->selected,setting(c,0),setting(c,1),setting(c,2),setting(c,3),setting(c,4));
         jac_diagnostics_log_safe(c->diagnostics,JAC_INFO,msg);g_free(msg);
         send_notification(c,"{\"REP\":\"CONNECT\"}");
@@ -590,7 +1005,20 @@ static void tcp_connected(GObject *source,GAsyncResult *result,gpointer data) {
 }
 static void bt_finish(JacConfiguration *c,int error) {
     int fd=c->bt_fd;c->bt_fd=-1;
-    if(error){if(fd>=0)close(fd);connection_finished(c,FALSE,c->bt_retry,g_strerror(error));return;}
+    if(error){
+        if(fd>=0)close(fd);
+        char *msg=g_strdup_printf("Bluetooth RFCOMM channel %u: %s",c->bt_resolved_channel,g_strerror(error));
+        jac_diagnostics_log_safe(c->diagnostics,JAC_ERROR,msg);g_free(msg);
+        /* A transient refusal after SDP may clear once the remote stack settles.
+         * Retry only once, with fresh discovery; never guess a channel. */
+        if(error==ECONNREFUSED && !bt_channel(c) && c->bt_sdp_retries==0){
+            c->bt_sdp_retries++;
+            c->bt_retry_at=g_get_monotonic_time()+G_USEC_PER_SEC;
+            jac_diagnostics_log_safe(c->diagnostics,JAC_INFO,"Retrying Bluetooth SPP discovery in one second");
+            return;
+        }
+        connection_finished(c,FALSE,c->bt_retry,g_strerror(error));return;
+    }
     gboolean ok=jac_comm_adopt_bluetooth(c->comm,fd);
     connection_finished(c,ok,c->bt_retry,jac_comm_error(c->comm));
 }
@@ -604,8 +1032,68 @@ static void bt_poll(JacConfiguration *c) {
         bt_finish(c,error);
     } else if(g_get_monotonic_time()>=c->bt_deadline)bt_finish(c,ETIMEDOUT);
 }
+static void bt_open_channel(JacConfiguration *c,unsigned channel) {
+        struct jac_rfcomm_addr address;c->bt_resolved_channel=channel;
+        if(jac_rfcomm_address(&address,bt_address(c),channel)<0){bt_finish(c,errno);return;}
+        c->bt_fd=jac_rfcomm_socket();
+        if(c->bt_fd<0){bt_finish(c,errno);return;}
+        c->bt_deadline=g_get_monotonic_time()+15*G_USEC_PER_SEC;
+        if(connect(c->bt_fd,(struct sockaddr *)&address,sizeof address)==0)bt_finish(c,0);
+        else if(errno!=EINPROGRESS && errno!=EAGAIN && errno!=EALREADY)bt_finish(c,errno);
+}
+/* SDP query stays outside the GTK event loop; sdptool is supplied by BlueZ. */
+static gboolean bt_sdp_timeout(gpointer data) {
+    BtSdp *a=data;a->timeout=0;g_subprocess_force_exit(a->process);return G_SOURCE_REMOVE;
+}
+static void bt_sdp_done(GObject *source,GAsyncResult *result,gpointer data) {
+    BtSdp *a=data;GError *error=NULL;char *out=NULL,*err=NULL;
+    gboolean ok=g_subprocess_communicate_utf8_finish(G_SUBPROCESS(source),result,&out,&err,&error);
+    if(a->timeout)g_source_remove(a->timeout);
+    JacConfiguration *c=a->owner;
+    if(c){
+        c->bt_sdp=NULL;unsigned channel=0;gboolean ambiguous=FALSE;
+        if(ok&&g_subprocess_get_successful(a->process)&&out){
+            char **lines=g_strsplit(out,"\n",-1);
+            for(char **line=lines;*line;line++){
+                char *p=g_strstrip(*line);
+                if(g_str_has_prefix(p,"Channel:")){
+                    char *end;unsigned long n=strtoul(p+8,&end,10);
+                    if(n>=1&&n<=30&&!*g_strstrip(end)){
+                        if(channel&&channel!=n)ambiguous=TRUE;
+                        channel=(unsigned)n;
+                    }
+                }
+            }
+            g_strfreev(lines);
+        }
+        if(channel&&!ambiguous){
+            char *msg=g_strdup_printf("SPP service found on RFCOMM channel %u",channel);
+            jac_diagnostics_log_safe(c->diagnostics,JAC_INFO,msg);g_free(msg);
+            bt_open_channel(c,channel);
+        }
+        else {
+            if(error)jac_diagnostics_log_safe(c->diagnostics,JAC_ERROR,error->message);
+            if(err&&*err)jac_diagnostics_log_safe(c->diagnostics,JAC_ERROR,err);
+            connection_finished(c,FALSE,c->bt_retry,ambiguous?"Multiple SPP channels; select one manually":"SPP service unavailable; verify server and pairing");
+        }
+    }
+    g_free(out);g_free(err);g_clear_error(&error);g_object_unref(a->process);g_free(a);
+}
+static void bt_sdp_start(JacConfiguration *c) {
+    jac_diagnostics_log_safe(c->diagnostics,JAC_INFO,"Discovering Bluetooth SPP service");
+    GError *error=NULL;
+    GSubprocessLauncher *launcher=g_subprocess_launcher_new(G_SUBPROCESS_FLAGS_STDOUT_PIPE|G_SUBPROCESS_FLAGS_STDERR_PIPE);
+    g_subprocess_launcher_setenv(launcher,"LC_ALL","C",TRUE);
+    GSubprocess *process=g_subprocess_launcher_spawn(launcher,&error,"sdptool","search","--bdaddr",bt_address(c),"SP",NULL);
+    g_object_unref(launcher);
+    if(!process){jac_diagnostics_log_safe(c->diagnostics,JAC_ERROR,error->message);g_clear_error(&error);connection_finished(c,FALSE,c->bt_retry,"Cannot start SDP lookup (install BlueZ sdptool)");return;}
+    BtSdp *a=g_new0(BtSdp,1);a->owner=c;a->process=process;c->bt_sdp=a;
+    a->timeout=g_timeout_add_seconds(15,bt_sdp_timeout,a);
+    g_subprocess_communicate_utf8_async(process,NULL,NULL,bt_sdp_done,a);
+}
 static void connect_device(JacConfiguration *c) {
-    if(!available(c)||c->connecting)return;
+    if(!available(c)||c->connecting||c->bt_pair)return;
+    if(c->bt_scan)g_cancellable_cancel(c->bt_scan->cancel);
     gboolean retry=c->retry && gtk_check_button_get_active(GTK_CHECK_BUTTON(c->reconnect));c->connecting=TRUE;update_connection(c);
     if(is_tcp(c)) {
         GSocketClient *client=g_socket_client_new();
@@ -617,13 +1105,9 @@ static void connect_device(JacConfiguration *c) {
         g_socket_client_connect_async(client,address,a->cancel,tcp_connected,a);
         g_object_unref(address);g_object_unref(client);
     } else if(is_bt(c)) {
-        struct jac_rfcomm_addr address;c->bt_retry=retry;
-        if(jac_rfcomm_address(&address,bt_address(c),bt_channel(c))<0){bt_finish(c,errno);return;}
-        c->bt_fd=jac_rfcomm_socket();
-        if(c->bt_fd<0){bt_finish(c,errno);return;}
-        c->bt_deadline=g_get_monotonic_time()+15*G_USEC_PER_SEC;
-        if(connect(c->bt_fd,(struct sockaddr *)&address,sizeof address)==0)bt_finish(c,0);
-        else if(errno!=EINPROGRESS && errno!=EAGAIN && errno!=EALREADY)bt_finish(c,errno);
+        c->bt_retry=retry;c->bt_sdp_retries=0;c->bt_retry_at=0;
+        if(bt_channel(c))bt_open_channel(c,bt_channel(c));
+        else bt_sdp_start(c);
     } else {
         gboolean ok=jac_comm_open(c->comm,c->selected,atoi(setting(c,0)),atoi(setting(c,1)),setting(c,2),atoi(setting(c,3)),setting(c,4));
         connection_finished(c,ok,retry,jac_comm_error(c->comm));
@@ -637,6 +1121,9 @@ static void connect_clicked(GtkButton *b,gpointer data) {
 }
 static gboolean poll_comm(gpointer data) {
     JacConfiguration *c=data;
+    if(c->bt_retry_at && g_get_monotonic_time()>=c->bt_retry_at){
+        c->bt_retry_at=0;bt_sdp_start(c);
+    }
     if(c->bt_fd>=0)bt_poll(c);
     if(jac_comm_connected(c->comm)) {
         if(!jac_comm_poll(c->comm)) {
