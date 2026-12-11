@@ -515,7 +515,7 @@ These provide implementation reference, not a normative JAC 1.0 specification. G
 | Revision | Date | Description |
 |---|---|---|
 | 0.1 | 2026-11-29 | Recovered original protocol inventory and source discrepancies |
-| 0.2 | 2026-11-30 | Consolidated JAC 2.0 design review: REQ/REP, common defaults, relative/numeric heights, unified states, simplified button events, edit completion, slider options, group-based radio selection, lists and console services, asynchronous events, diagnostics and error counter |
+| 0.2 | 2026-11-30 | Consolidated design review (then called JAC 2.0; subsequently designated JAC 1.0): REQ/REP, common defaults, relative/numeric heights, unified states, simplified button events, edit completion, slider options, group-based radio selection, lists and console services, asynchronous events, diagnostics and error counter |
 | 0.3 | 2026-11-30 | Independent edit-field password masking and LOG policy; mandatory diagnostic redaction and validation requirements |
 | 0.4 | 2026-11-30 | Designated the first official release JAC 1.0; original 2012–2013 implementation designated the JAC prototype; no protocol changes |
 | 0.5 | 2026-11-30 | Communications-only logging toggle; always log errors and connection events |

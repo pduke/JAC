@@ -1,4 +1,6 @@
-# JACClient — Arduino
+# JACClient — Arduino (JAC 1.0)
+
+The Arduino metadata version `1.0.0` represents JAC release 1.0.
 
 JACClient allows an Arduino application to construct and operate a JAC Console
 interface without writing JSON directly.

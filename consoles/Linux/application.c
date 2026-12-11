@@ -13,6 +13,7 @@
  */
 
 #include "application.h"
+#include "jac-version.h"
 #include "protocol.h"
 #include <string.h>
 #include <math.h>
@@ -1429,7 +1430,7 @@ static const char *console_command(JacApplication *a, const cJSON *o)
     cJSON *reply = cJSON_CreateObject();
     gboolean ok = reply && cJSON_AddStringToObject(reply, "REP", "GETCONSOLE") &&
         cJSON_AddStringToObject(reply, "PLATFORM", "LINUX") &&
-        cJSON_AddStringToObject(reply, "VERSION", "1.0") &&
+        cJSON_AddStringToObject(reply, "VERSION", JAC_RELEASE_VERSION) &&
         cJSON_AddStringToObject(reply, "WIDTH", width) &&
         cJSON_AddStringToObject(reply, "HEIGHT", height_text);
     if (ok) ok = send_reply(a, reply);
@@ -1589,7 +1590,7 @@ void jac_application_set_sender(JacApplication *a, JacSend send, gpointer data)
     g_clear_pointer(&a->pending_reply, g_free);
     if (send) {
         GtkRoot *root = gtk_widget_get_root(a->page);
-        a->test_title = g_strdup(GTK_IS_WINDOW(root) ? gtk_window_get_title(GTK_WINDOW(root)) : "JAC 1.0");
+        a->test_title = g_strdup(GTK_IS_WINDOW(root) ? gtk_window_get_title(GTK_WINDOW(root)) : JAC_RELEASE_TITLE);
         a->test_content = g_object_ref(a->content);
         a->test_row = a->row;
         a->test_radio_group = a->radio_group;
@@ -1618,7 +1619,7 @@ void jac_application_set_sender(JacApplication *a, JacSend send, gpointer data)
     /* A remote application must not leave the disconnected console locked
      * in application-only presentation. Restore the test title as well. */
     if (a->mode_handler)
-        a->mode_handler(a->host_data, FALSE, send ? "JAC 1.0" : a->test_title);
+        a->mode_handler(a->host_data, FALSE, send ? JAC_RELEASE_TITLE : a->test_title);
     if (!send) g_clear_pointer(&a->test_title, g_free);
     a->switching = FALSE;
 }

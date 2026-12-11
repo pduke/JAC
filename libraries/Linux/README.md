@@ -1,4 +1,4 @@
-# Native Linux C client
+# JAC 1.0 native Linux C client
 
 JAC uses the same common C core as the AVR and Arduino clients. The optional
 POSIX serial, TCP and native RFCOMM adapters provide `jac_write()` and `jac_read()`; it requires no GTK,

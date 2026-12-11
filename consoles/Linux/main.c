@@ -15,6 +15,7 @@
 #include <gtk/gtk.h>
 #include "diagnostics.h"
 #include "application.h"
+#include "jac-version.h"
 #include "configuration.h"
 
 static void receive_line(gpointer data, const char *line)
@@ -71,7 +72,7 @@ static void activate(GtkApplication *app, gpointer data)
     GtkWindow *existing = gtk_application_get_active_window(app);
     if (existing) { gtk_window_present(existing); return; }
     GtkWidget *window = gtk_application_window_new(app);
-    gtk_window_set_title(GTK_WINDOW(window), "JAC 1.0");
+    gtk_window_set_title(GTK_WINDOW(window), JAC_RELEASE_TITLE);
     gtk_window_set_default_size(GTK_WINDOW(window), 640, 480);
 
     GtkWidget *layout = gtk_box_new(GTK_ORIENTATION_VERTICAL, 0);

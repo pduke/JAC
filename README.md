@@ -1,8 +1,32 @@
-# JAC
+# JAC 1.0
 
 JSON Automation Console — A universal graphical interface for client applications, from small microcontrollers to Linux computers.
 
 JAC allows a client to construct and manage a native graphical interface at runtime using a lightweight JSON protocol.
+
+## Release and project scope
+
+JAC 1.0 is the first intended production release, currently in development.
+The original JAC 0.1 prototype is preserved unchanged in `legacy/JAC-0.1/`.
+JAC 1.1 and later releases will introduce subsequent enhancements.
+The console and all client libraries share the project release version;
+Arduino library metadata expresses 1.0 as `1.0.0`. Protocol working-draft
+numbers are independent of the project release. Keep download filenames stable.
+
+JAC makes the human interface another peripheral of the microcontroller.
+The client defines its interface without knowledge of the console operating
+system, graphics system or hardware. Keep the protocol portable, efficient,
+simple and easy to adopt. Complete, test, document and release 1.0 before
+introducing significant new functionality.
+
+Future development includes an Android console, with support for older phones
+and tablets wherever practical as dedicated wireless touchscreen panels.
+File upload/download is a future enhancement for configuration, logs,
+calibration, settings, recipes, operating profiles and firmware distribution;
+no file-transfer protocol or implementation is planned for the current release.
+
+The long-term value of JAC will be measured not by the amount of code we
+write, but by what other people are able to accomplish with it.
 
 ## Linux development setup
 

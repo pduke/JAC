@@ -5,6 +5,7 @@ Select **Console services**, click **Paint screen**, and inspect the Application
 On Communications, choose each request from the dropdown and send it:
 
 - TOAST: visible without switching tabs; disappears after two seconds by default. Five-second test lasts about five seconds. A second toast replaces the first. No TX.
+- GETCONSOLE: verify PLATFORM is LINUX and VERSION is `1.0`. Verify the default console window title is JAC 1.0 before an application supplies its own title.
 - DATETIME: check local time, then UTC, Chicago and Tokyo against the system clock. Replies have REP DATETIME and seven string fields; weekday is Monday=1 through Sunday=7.
 - Select a zone on Application; check ACTION INDEX, GETLIST and GETLISTTEXT. Copy the returned zone into a DATETIME request.
 - LISTTIMEZONES again: replaces items and selects index zero, no duplicate list entries or unsolicited TX.

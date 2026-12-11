@@ -1,4 +1,4 @@
-# JAC native AVR C client
+# JAC 1.0 native AVR C client
 
 Paul Duke — MIT license. Native C, without the Arduino runtime. Supported development targets are ATmega328P and ATmega168. The 16 MHz Nano and standalone ATmega328P and ATmega168 at 18.432 MHz have been hardware tested. The ATmega168 was the original NerdKits chip; the ATmega328P is our ongoing development target.
 

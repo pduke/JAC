@@ -1,4 +1,4 @@
-# JACClient-AVR — native C source distribution
+# JACClient-AVR — JAC 1.0 native C source distribution
 
 Paul Duke — MIT license. Project: https://github.com/pduke/JAC
 
