@@ -12,6 +12,7 @@
 int jac_connection_serial(const char *path, unsigned baud, unsigned bits,
                           char parity, unsigned stop, char flow);
 int jac_connection_tcp(unsigned port);
+int jac_connection_bluetooth(unsigned channel);
 void jac_connection_retry(unsigned milliseconds);
 int jac_connection_poll(void);
 int jac_connection_connected(void);

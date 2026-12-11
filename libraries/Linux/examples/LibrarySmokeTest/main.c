@@ -150,16 +150,18 @@ static void loop(void) {
 
 int main(int argc, char **argv) {
     bool tcp = argc>1 && !strcmp(argv[1],"--tcp");
-    if (tcp) { --argc; ++argv; }
+    bool bluetooth = argc>1 && !strcmp(argv[1],"--bluetooth");
+    if (tcp || bluetooth) { --argc; ++argv; }
     if (argc != 2 && argc != 4) {
         fprintf(stderr,"Usage: LibrarySmokeTest DEVICE [GPIOCHIP LINE]\n"
-                       "       LibrarySmokeTest --tcp PORT [GPIOCHIP LINE]\n"); return 2;
+                       "       LibrarySmokeTest --tcp PORT [GPIOCHIP LINE]\n"
+                       "       LibrarySmokeTest --bluetooth CHANNEL [GPIOCHIP LINE]\n"); return 2;
     }
     unsigned long port=0;
-    if(tcp) {
+    if(tcp || bluetooth) {
         char *end;errno=0;port=strtoul(argv[1],&end,10);
-        if(argv[1][0]<'0'||argv[1][0]>'9'||*end||errno||!port||port>65535) {
-            fprintf(stderr,"Invalid TCP port: %s\n",argv[1]);return 2;
+        if(argv[1][0]<'0'||argv[1][0]>'9'||*end||errno||!port||port>(bluetooth?30:65535)) {
+            fprintf(stderr,"Invalid TCP port or RFCOMM channel: %s\n",argv[1]);return 2;
         }
     }
     if (argc == 4) {
@@ -171,8 +173,9 @@ int main(int argc, char **argv) {
         }
         if (led_open(argv[2], (unsigned)line) < 0) { perror(argv[2]); return 1; }
     }
-    if ((tcp?jac_connection_tcp((unsigned)port):jac_connection_serial(argv[1],115200,8,'N',1,'N')) < 0) { perror(argv[1]); led_close(); return 1; }
+    if ((tcp?jac_connection_tcp((unsigned)port):bluetooth?jac_connection_bluetooth((unsigned)port):jac_connection_serial(argv[1],115200,8,'N',1,'N')) < 0) { perror(argv[1]); led_close(); return 1; }
     if(tcp) { printf("Waiting for TCP connection on port %lu\n",port);fflush(stdout); }
+    if(bluetooth) { printf("Waiting for Bluetooth RFCOMM connection on channel %lu\n",port);fflush(stdout); }
     signal(SIGINT,quit); signal(SIGTERM,quit);
     lastUpdate = millis();
     while (!stop && !led_error) {

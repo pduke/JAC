@@ -9,6 +9,8 @@
  */
 #include "configuration.h"
 #include "communications.h"
+#include "../../libraries/Linux/jac-rfcomm-socket.h"
+#include <poll.h>
 #include <cjson/cJSON.h>
 #include <glib/gstdio.h>
 #include <string.h>
@@ -27,10 +29,14 @@ typedef struct { JacConfiguration *owner; GCancellable *cancel; gboolean retry; 
 struct JacConfiguration {
     GtkWidget *page, *led, *device, *status, *settings[5], *autoconnect, *reconnect;
     GtkStringList *devices;
-    GtkWidget *custom_entry, *transport, *tcp_host, *tcp_port;
+    GtkWidget *custom_entry, *transport, *tcp_host, *tcp_port, *bt_address, *bt_channel;
+    int bt_fd;
+    gint64 bt_deadline;
+    gboolean bt_retry;
     TcpAttempt *attempt;
     gboolean custom;
     GtkWidget *connect, *grid, *host_status;
+    GtkStack *host_stack;
     JacCommunications *comm;
     JacApplication *application;
     JacDiagnostics *diagnostics;
@@ -60,6 +66,9 @@ static const char *field(cJSON *o, const char *key) {
 static gboolean is_tcp(JacConfiguration *c) {
     return gtk_drop_down_get_selected(GTK_DROP_DOWN(c->transport))==1;
 }
+static gboolean is_bt(JacConfiguration *c) {return gtk_drop_down_get_selected(GTK_DROP_DOWN(c->transport))==2;}
+static const char *bt_address(JacConfiguration *c) {return gtk_editable_get_text(GTK_EDITABLE(c->bt_address));}
+static unsigned bt_channel(JacConfiguration *c) {return (unsigned)gtk_spin_button_get_value_as_int(GTK_SPIN_BUTTON(c->bt_channel));}
 static const char *tcp_host(JacConfiguration *c) {
     return gtk_editable_get_text(GTK_EDITABLE(c->tcp_host));
 }
@@ -67,6 +76,7 @@ static unsigned tcp_port(JacConfiguration *c) {
     return (unsigned)gtk_spin_button_get_value_as_int(GTK_SPIN_BUTTON(c->tcp_port));
 }
 static void cancel_attempt(JacConfiguration *c) {
+    if(c->bt_fd>=0){close(c->bt_fd);c->bt_fd=-1;}
     if(c->attempt) {
         TcpAttempt *a=c->attempt;c->attempt=NULL;a->owner=NULL;
         g_cancellable_cancel(a->cancel);
@@ -76,9 +86,11 @@ static void cancel_attempt(JacConfiguration *c) {
 static void save(JacConfiguration *c) {
     cJSON *o = cJSON_CreateObject();
     if (!o) return;
-    cJSON_AddStringToObject(o,"transport",is_tcp(c)?"TCP/IP":"USB Serial");
+    cJSON_AddStringToObject(o,"transport",is_tcp(c)?"TCP/IP":is_bt(c)?"Bluetooth":"USB Serial");
     cJSON_AddStringToObject(o,"tcp_host",tcp_host(c));
     cJSON_AddNumberToObject(o,"tcp_port",tcp_port(c));
+    cJSON_AddStringToObject(o,"bt_address",bt_address(c));
+    cJSON_AddNumberToObject(o,"bt_channel",bt_channel(c));
     cJSON_AddStringToObject(o,"device",c->selected ? c->selected : "");
     cJSON_AddBoolToObject(o,"custom_device",c->custom);
     for (guint i=0;i<G_N_ELEMENTS(keys);i++) {
@@ -123,10 +135,10 @@ static void custom_changed(GtkEditable *entry,gpointer data) {
     if(c->comm) update_connection(c);
 }
 static void transport_visibility(JacConfiguration *c) {
-    gboolean tcp=is_tcp(c);
-    for(int row=1;row<=8;row++)for(int col=0;col<2;col++) {
+    gboolean tcp=is_tcp(c),bt=is_bt(c);
+    for(int row=1;row<=10;row++)for(int col=0;col<2;col++) {
         GtkWidget *w=gtk_grid_get_child_at(GTK_GRID(c->grid),col,row);
-        if(w)gtk_widget_set_visible(w,row<=6?!tcp:tcp);
+        if(w)gtk_widget_set_visible(w,row<=6?!tcp&&!bt:row<=8?tcp:bt);
     }
 }
 static void tcp_changed(GtkWidget *widget,gpointer data) {
@@ -273,7 +285,7 @@ static void attach(GtkGrid *grid,int row,const char *name,GtkWidget *w) {
     gtk_grid_attach(grid,label,0,row,1,1);gtk_widget_set_hexpand(w,TRUE);gtk_grid_attach(grid,w,1,row,1,1);
 }
 JacConfiguration *jac_configuration_new(void) {
-    JacConfiguration *c=g_new0(JacConfiguration,1);c->refreshing=TRUE;
+    JacConfiguration *c=g_new0(JacConfiguration,1);c->refreshing=TRUE;c->bt_fd=-1;
     c->filename=g_build_filename(g_get_user_config_dir(),"jac","config.json",NULL);
     char *raw=NULL; cJSON *o=NULL;
     if(g_file_get_contents(c->filename,&raw,NULL,NULL)) {o=cJSON_Parse(raw);g_free(raw);}
@@ -308,9 +320,9 @@ JacConfiguration *jac_configuration_new(void) {
     gtk_widget_set_margin_start(box,16);gtk_widget_set_margin_end(box,16);gtk_widget_set_margin_top(box,16);gtk_widget_set_margin_bottom(box,16);
     GtkWidget *heading=gtk_label_new("Communications");gtk_widget_set_halign(heading,GTK_ALIGN_START);gtk_widget_add_css_class(heading,"title-2");gtk_box_append(GTK_BOX(box),heading);
     GtkWidget *grid=gtk_grid_new();c->grid=grid;gtk_grid_set_row_spacing(GTK_GRID(grid),8);gtk_grid_set_column_spacing(GTK_GRID(grid),16);gtk_box_append(GTK_BOX(box),grid);
-    const char *types[]={"USB Serial","TCP/IP",NULL};
+    const char *types[]={"USB Serial","TCP/IP","Bluetooth",NULL};
     c->transport=gtk_drop_down_new_from_strings(types);
-    gtk_drop_down_set_selected(GTK_DROP_DOWN(c->transport),!g_strcmp0(field(o,"transport"),"TCP/IP")?1:0);
+    gtk_drop_down_set_selected(GTK_DROP_DOWN(c->transport),!g_strcmp0(field(o,"transport"),"TCP/IP")?1:!g_strcmp0(field(o,"transport"),"Bluetooth")?2:0);
     attach(GTK_GRID(grid),0,"Connection type",c->transport);
     c->devices=gtk_string_list_new(NULL);c->device=gtk_drop_down_new(G_LIST_MODEL(g_object_ref(c->devices)),NULL);
     GtkWidget *devrow=gtk_box_new(GTK_ORIENTATION_HORIZONTAL,6);gtk_widget_set_hexpand(c->device,TRUE);gtk_box_append(GTK_BOX(devrow),c->device);
@@ -339,6 +351,15 @@ JacConfiguration *jac_configuration_new(void) {
     cJSON *port=cJSON_GetObjectItemCaseSensitive(o,"tcp_port");
     gtk_spin_button_set_value(GTK_SPIN_BUTTON(c->tcp_port),cJSON_IsNumber(port)&&port->valueint>=1&&port->valueint<=65535?port->valueint:50000);
     attach(GTK_GRID(grid),8,"Port",c->tcp_port);
+    c->bt_address=gtk_entry_new();gtk_entry_set_placeholder_text(GTK_ENTRY(c->bt_address),"AA:BB:CC:DD:EE:FF");
+    gtk_editable_set_text(GTK_EDITABLE(c->bt_address),field(o,"bt_address")?field(o,"bt_address"):"");
+    attach(GTK_GRID(grid),9,"Bluetooth address",c->bt_address);
+    c->bt_channel=gtk_spin_button_new_with_range(1,30,1);
+    cJSON *channel=cJSON_GetObjectItemCaseSensitive(o,"bt_channel");
+    gtk_spin_button_set_value(GTK_SPIN_BUTTON(c->bt_channel),cJSON_IsNumber(channel)&&channel->valueint>=1&&channel->valueint<=30?channel->valueint:1);
+    attach(GTK_GRID(grid),10,"RFCOMM channel",c->bt_channel);
+    g_signal_connect(c->bt_address,"changed",G_CALLBACK(tcp_changed),c);
+    g_signal_connect(c->bt_channel,"value-changed",G_CALLBACK(tcp_changed),c);
     transport_visibility(c);
     g_signal_connect(c->transport,"notify::selected",G_CALLBACK(changed),c);
     g_signal_connect(c->tcp_host,"changed",G_CALLBACK(tcp_changed),c);
@@ -490,6 +511,7 @@ static const char *setting(JacConfiguration *c,guint i) {
 }
 static gboolean available(JacConfiguration *c) {
     if(is_tcp(c))return *tcp_host(c)!=0;
+    if(is_bt(c)){struct jac_rfcomm_addr addr;return jac_rfcomm_address(&addr,bt_address(c),bt_channel(c))==0;}
     if(c->custom)return custom_available(c->selected);
     return c->selected && *c->selected && !c->missing &&
         g_ptr_array_find_with_equal_func(c->paths,c->selected,g_str_equal,NULL) &&
@@ -511,6 +533,7 @@ static void update_connection(JacConfiguration *c) {
     gtk_widget_set_sensitive(c->autoconnect,!live&&!busy);
     gtk_widget_set_sensitive(c->reconnect,!live&&!busy);
     char *tip=is_tcp(c)?g_strdup_printf("%s — %s:%u",state,tcp_host(c),tcp_port(c)):
+        is_bt(c)?g_strdup_printf("%s — %s channel %u",state,bt_address(c),bt_channel(c)):
         g_strdup_printf("%s — %s at %s baud",state,c->selected&&*c->selected?c->selected:"No device",setting(c,0));
     gtk_widget_set_tooltip_text(c->led,tip);g_free(tip);gtk_widget_queue_draw(c->led);
 }
@@ -525,6 +548,7 @@ static void disconnected(JacConfiguration *c,gboolean lost) {
     c->retry=lost && gtk_check_button_get_active(GTK_CHECK_BUTTON(c->reconnect));
     c->connecting=FALSE;c->next_attempt=g_get_monotonic_time()+5*G_USEC_PER_SEC;
     jac_diagnostics_log_safe(c->diagnostics,JAC_INFO,lost?"Connection lost":"Disconnected by operator");
+    gtk_stack_set_visible_child_name(c->host_stack,"diagnostics");
     update_connection(c);
 }
 static void connection_finished(JacConfiguration *c,gboolean ok,gboolean retry,const char *error) {
@@ -533,13 +557,15 @@ static void connection_finished(JacConfiguration *c,gboolean ok,gboolean retry,c
         c->retry=FALSE;
         jac_diagnostics_set_connected(c->diagnostics,TRUE);
         jac_application_set_sender(c->application,outgoing,c);
+        gtk_stack_set_visible_child_name(c->host_stack,"application");
         char *msg=is_tcp(c)?g_strdup_printf("Connected to %s:%u over TCP/IP",tcp_host(c),tcp_port(c)):
+            is_bt(c)?g_strdup_printf("Connected to %s channel %u over Bluetooth",bt_address(c),bt_channel(c)):
             g_strdup_printf("Connected to %s at %s baud, %s data bits, %s parity, %s stop bits, %s flow control",c->selected,setting(c,0),setting(c,1),setting(c,2),setting(c,3),setting(c,4));
         jac_diagnostics_log_safe(c->diagnostics,JAC_INFO,msg);g_free(msg);
         send_notification(c,"{\"REP\":\"CONNECT\"}");
     } else {
         c->retry=retry;c->next_attempt=g_get_monotonic_time()+5*G_USEC_PER_SEC;
-        char *msg=g_strdup_printf("Cannot connect to %s: %s",is_tcp(c)?tcp_host(c):c->selected,error);
+        char *msg=g_strdup_printf("Cannot connect to %s: %s",is_tcp(c)?tcp_host(c):is_bt(c)?bt_address(c):c->selected,error);
         jac_diagnostics_log_safe(c->diagnostics,JAC_ERROR,msg);g_free(msg);
     }
     update_connection(c);
@@ -562,6 +588,22 @@ static void tcp_connected(GObject *source,GAsyncResult *result,gpointer data) {
     }
     g_clear_object(&connection);g_clear_error(&error);g_object_unref(a->cancel);g_free(a);
 }
+static void bt_finish(JacConfiguration *c,int error) {
+    int fd=c->bt_fd;c->bt_fd=-1;
+    if(error){if(fd>=0)close(fd);connection_finished(c,FALSE,c->bt_retry,g_strerror(error));return;}
+    gboolean ok=jac_comm_adopt_bluetooth(c->comm,fd);
+    connection_finished(c,ok,c->bt_retry,jac_comm_error(c->comm));
+}
+static void bt_poll(JacConfiguration *c) {
+    struct pollfd p={c->bt_fd,POLLOUT,0};
+    int n=poll(&p,1,0);
+    if(n<0 && errno!=EINTR){bt_finish(c,errno);return;}
+    if(n>0){int error=0;socklen_t len=sizeof error;
+        if(getsockopt(c->bt_fd,SOL_SOCKET,SO_ERROR,&error,&len)<0)error=errno;
+        if(!error && !(p.revents&POLLOUT))error=EIO;
+        bt_finish(c,error);
+    } else if(g_get_monotonic_time()>=c->bt_deadline)bt_finish(c,ETIMEDOUT);
+}
 static void connect_device(JacConfiguration *c) {
     if(!available(c)||c->connecting)return;
     gboolean retry=c->retry && gtk_check_button_get_active(GTK_CHECK_BUTTON(c->reconnect));c->connecting=TRUE;update_connection(c);
@@ -574,6 +616,14 @@ static void connect_device(JacConfiguration *c) {
         TcpAttempt *a=g_new0(TcpAttempt,1);a->owner=c;a->retry=retry;a->cancel=g_cancellable_new();c->attempt=a;
         g_socket_client_connect_async(client,address,a->cancel,tcp_connected,a);
         g_object_unref(address);g_object_unref(client);
+    } else if(is_bt(c)) {
+        struct jac_rfcomm_addr address;c->bt_retry=retry;
+        if(jac_rfcomm_address(&address,bt_address(c),bt_channel(c))<0){bt_finish(c,errno);return;}
+        c->bt_fd=jac_rfcomm_socket();
+        if(c->bt_fd<0){bt_finish(c,errno);return;}
+        c->bt_deadline=g_get_monotonic_time()+15*G_USEC_PER_SEC;
+        if(connect(c->bt_fd,(struct sockaddr *)&address,sizeof address)==0)bt_finish(c,0);
+        else if(errno!=EINPROGRESS && errno!=EAGAIN && errno!=EALREADY)bt_finish(c,errno);
     } else {
         gboolean ok=jac_comm_open(c->comm,c->selected,atoi(setting(c,0)),atoi(setting(c,1)),setting(c,2),atoi(setting(c,3)),setting(c,4));
         connection_finished(c,ok,retry,jac_comm_error(c->comm));
@@ -587,6 +637,7 @@ static void connect_clicked(GtkButton *b,gpointer data) {
 }
 static gboolean poll_comm(gpointer data) {
     JacConfiguration *c=data;
+    if(c->bt_fd>=0)bt_poll(c);
     if(jac_comm_connected(c->comm)) {
         if(!jac_comm_poll(c->comm)) {
             jac_diagnostics_log_safe(c->diagnostics,JAC_ERROR,jac_comm_error(c->comm));
@@ -595,13 +646,13 @@ static gboolean poll_comm(gpointer data) {
     } else if(!c->connecting && c->retry && available(c) && g_get_monotonic_time()>=c->next_attempt)connect_device(c);
     return G_SOURCE_CONTINUE;
 }
-void jac_configuration_start(JacConfiguration *c,JacApplication *a,JacDiagnostics *d,GtkWidget *status) {
-    c->application=a;c->diagnostics=d;c->host_status=status;
+void jac_configuration_start(JacConfiguration *c,JacApplication *a,JacDiagnostics *d,GtkWidget *status,GtkStack *stack) {
+    c->application=a;c->diagnostics=d;c->host_status=status;c->host_stack=stack;
     c->comm=jac_comm_new(incoming,framing_error,c);
     if(!c->comm){jac_diagnostics_log_safe(d,JAC_ERROR,"Cannot allocate communications transport");return;}
     g_signal_connect(c->connect,"clicked",G_CALLBACK(connect_clicked),c);
     g_signal_connect(jac_diagnostics_connection_button(d),"clicked",G_CALLBACK(connect_clicked),c);
-    c->retry=(is_tcp(c)?*tcp_host(c)!=0:c->selected&&*c->selected)&&gtk_check_button_get_active(GTK_CHECK_BUTTON(c->autoconnect));
+    c->retry=(is_tcp(c)?*tcp_host(c)!=0:is_bt(c)?available(c):c->selected&&*c->selected)&&gtk_check_button_get_active(GTK_CHECK_BUTTON(c->autoconnect));
     c->next_attempt=g_get_monotonic_time();
     c->comm_timer=g_timeout_add(10,poll_comm,c);update_connection(c);
 }

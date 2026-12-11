@@ -48,6 +48,12 @@ between the Linux console on paul-i5 and the original Raspberry Pi Zero W
 over hardware UART, USB gadget serial, manual Bluetooth Classic RFCOMM and
 TCP/IP. The managed Linux client preserves application state across connection
 loss, and the console switches automatically between live and test screens.
+Subsequent testing confirmed native Bluetooth RFCOMM communication using
+pre-paired devices and explicit channel selection, after introducing a shared
+nonblocking transmit ring. The console now opens on Configuration, selects
+Application on connection, and Diagnostics on disconnection. Native Bluetooth
+link-loss recovery and automatic service discovery/pairing remain to be tested
+or implemented as appropriate.
 See the [Linux client test results](libraries/Linux/README.md#physical-transport-regression--december-10-2026).
 
 ## Downloads

@@ -1,7 +1,7 @@
 # Native Linux C client
 
 JAC uses the same common C core as the AVR and Arduino clients. The optional
-POSIX serial and TCP adapters provide `jac_write()` and `jac_read()`; it requires no GTK,
+POSIX serial, TCP and native RFCOMM adapters provide `jac_write()` and `jac_read()`; it requires no GTK,
 Arduino, threads or external runtime libraries beyond libc. The application owns
 its timing and callback. One connection per process, single-threaded.
 
@@ -119,8 +119,7 @@ open again to recover. A successful open resets both common parser states.
 `jac_read` is nonblocking; `jac_write` waits at most approximately 250 ms per
 byte for output readiness on backpressure (not a whole-message timeout).
 Check the return values of JAC requests and `jac_send` in production code;
-stop sending on failure. The adapter uses no user-space TX buffer; the kernel
-provides buffering. The common core's default receive field limit remains 64
+stop sending on failure. The manual low-level adapter writes directly to the kernel. The common core's default receive field limit remains 64
 bytes. The low-level API above retains its original bounded write behavior. The demo
 instead uses the managed connection API below and polls every 10 ms.
 
@@ -145,9 +144,15 @@ common parser states; otherwise it returns 0. It uses a monotonic clock and
 never sleeps for the retry interval (default 1000 ms). TCP accepts on a
 persistent nonblocking listener. `jac_connection_connected()` reports stream
 availability, not completion of a JAC handshake. Do not mix managed and manual
-transport calls. Managed writes do not wait on backpressure: any failed byte
-write invalidates the stream and triggers recovery on the next poll; there is
-no application output queue. The demo redraws after a fresh DATETIME handshake,
+transport calls. Managed writes enqueue bytes into a shared 16 KiB transmit ring (override
+`JAC_LINUX_TX_CAPACITY` at library compile time). Each connection poll drains
+queued bytes in blocks without waiting. Partial writes and EAGAIN retain
+unsent bytes in order; EINTR defers the write until the next poll. A full ring
+reports ENOBUFS and invalidates the stream rather than dropping bytes silently
+or blocking application processing. Fatal I/O errors trigger recovery; queued
+bytes are discarded when the stream closes, never replayed on a new connection.
+This applies to managed serial, TCP and RFCOMM; the manual API is unchanged.
+Call the connection poll frequently even when no application data changes. The demo redraws after a fresh DATETIME handshake,
 including after protocol CONNECT on an otherwise intact serial stream. An
 explicit DISCONNECT suppresses updates without changing application state.
 Abrupt console-only loss on an intact serial link cannot always be detected;
@@ -353,7 +358,7 @@ screen after the link was recreated, without restarting the demo. Stopping
 the host rfcomm command alone did not necessarily break an open link;
 `sudo rfcomm release 0` on the host did. If a device remains busy, stop readers and RFCOMM processes on both machines, then run
 `sudo rfcomm release 0` on each before restarting the listener and connection.
-Native Bluetooth discovery and connection management are planned separately.
+Native RFCOMM sockets have subsequently passed initial physical communication testing (see below). Service discovery and pairing management remain planned. Initial Pi Zero testing exposed EAGAIN during screen drawing; the shared managed transmit ring resolved the observed failure.
 
 ## TCP/IP (Linux transport)
 
@@ -419,5 +424,48 @@ screen. For a USB cable removal test, keep the Pi independently powered;
 removing its only power source is not a transport recovery test. For hardware
 UART, retain the tested voltage divider on adapter TX and the common ground.
 
-Native Bluetooth connection management remains planned. These results do not
-claim exhaustive coverage of all console GUI edge cases or a throughput benchmark.
+These recovery results predate the native Bluetooth socket and transmit-ring changes. Native socket results are recorded separately below. These results do not claim exhaustive coverage of all console GUI edge cases or a throughput benchmark.
+
+## Native Bluetooth Classic — initial direct-channel test
+
+This development stage uses an already paired/trusted Bluetooth peer and
+Linux RFCOMM sockets. No virtual TTY, `rfcomm listen` or `rfcomm connect` is
+needed. Stop any manual RFCOMM sessions on both hosts and release any existing
+RFCOMM device before testing. Bluetooth must be powered on.
+
+Build and transfer the demo as described above. On pi-zero-1:
+
+```sh
+~/LibrarySmokeTest --bluetooth 1 /dev/gpiochip0 17
+```
+
+In the console select Bluetooth, enter the Pi address `B8:27:EB:29:93:6F`
+(or your device address), channel 1, and Connect. Enable automatic reconnect
+if desired. The listener remains active across disconnects; no baud rate
+applies to the native socket. Confirm the counter advances before connecting,
+LED state survives disconnect, and live/test screens switch correctly.
+Disconnect and reconnect several times. Try powering off the console-side
+Bluetooth adapter and restoring it with auto-reconnect enabled. A listener
+whose local adapter is removed may require restarting the demo; not tested.
+
+The sockets request Linux Bluetooth medium security; this is not application
+authentication or a guarantee of MITM resistance. Use trusted paired devices.
+This stage does not advertise an SDP service or discover a channel by UUID.
+Android and other consoles should ultimately discover the standard SPP UUID
+`00001101-0000-1000-8000-00805F9B34FB` through native APIs; explicit channel
+selection is for development. No Linux-specific settings enter the JAC wire
+protocol.
+
+**Physical result, December 10, 2026:** The GTK console on paul-i5 and
+ARMv6 demo on the original Pi Zero W successfully communicated over native
+RFCOMM after rebuilding and transferring the updated executable. The initial
+connection failed during screen construction; strace confirmed a one-byte
+`send()` returned `EAGAIN`. The shared 16 KiB managed transmit ring batches
+output, retains partial writes and retries transient backpressure without
+blocking. The subsequent physical test passed. The console connection
+indicator visibly blinked during the Bluetooth connection attempt. Native
+Bluetooth disconnect/reconnect and adapter-loss recovery have not been
+separately confirmed; the earlier manual RFCOMM recovery tests are not a
+substitute. Repeat physical regression tests for serial and TCP after the
+shared buffering change. SDP advertisement, UUID discovery and pairing
+management remain planned.

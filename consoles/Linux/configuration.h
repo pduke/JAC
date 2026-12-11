@@ -16,6 +16,6 @@ JacConfiguration *jac_configuration_new(void);
 GtkWidget *jac_configuration_page(JacConfiguration *c);
 GtkWidget *jac_configuration_led(JacConfiguration *c);
 void jac_configuration_restore_window(JacConfiguration *c, GtkWindow *window);
-void jac_configuration_start(JacConfiguration *c, JacApplication *a, JacDiagnostics *d, GtkWidget *status);
+void jac_configuration_start(JacConfiguration *c, JacApplication *a, JacDiagnostics *d, GtkWidget *status, GtkStack *stack);
 void jac_configuration_free(JacConfiguration *c);
 #endif

@@ -1,6 +1,6 @@
 /* JAC - JSON Automation Console
  * File: jac-serial.c
- * Description: Nonblocking POSIX serial transport, bounded synchronous writes.
+ * Description: Shared Linux stream transport with managed nonblocking output.
  * Author: Paul Duke | Created: 2026-12-08
  * SPDX-License-Identifier: MIT
  */
@@ -15,13 +15,22 @@
 #include <unistd.h>
 #include <sys/socket.h>
 #include "jac-linux-stream.h"
+#ifndef JAC_LINUX_TX_CAPACITY
+#define JAC_LINUX_TX_CAPACITY 16384U
+#endif
+#if JAC_LINUX_TX_CAPACITY < 1
+#error JAC_LINUX_TX_CAPACITY must be positive
+#endif
+static unsigned char tx[JAC_LINUX_TX_CAPACITY];
+static size_t tx_head, tx_used;
 static int fd = -1, failure, tcp, nonblocking_writes;
-void jac_linux_stream_nonblocking(int enabled) { nonblocking_writes=enabled; }
+static void tx_reset(void) { tx_head = tx_used = 0; }
+void jac_linux_stream_nonblocking(int enabled) { nonblocking_writes=enabled; tx_reset(); }
 static int fail(int error) { failure = error; errno = error; return -1; }
 int jac_linux_stream_busy(void) { return fd >= 0; }
-int jac_linux_stream_adopt_tcp(int socket_fd) {
+int jac_linux_stream_adopt_socket(int socket_fd) {
     if (fd >= 0) { close(socket_fd); errno = EBUSY; return -1; }
-    fd = socket_fd; tcp = 1; failure = 0; jac_reset_tx(); jac_reset_rx(); return 0;
+    fd = socket_fd; tcp = 1; failure = 0; tx_reset(); jac_reset_tx(); jac_reset_rx(); return 0;
 }
 static speed_t speed(unsigned baud) {
     switch (baud) {
@@ -61,13 +70,13 @@ int jac_serial_open(const char *path, unsigned baud, unsigned bits, char parity,
     if (flow == 'H') t.c_cflag |= CRTSCTS;
     t.c_cc[VMIN] = 1; t.c_cc[VTIME] = 0;
     if (cfsetispeed(&t,s) < 0 || cfsetospeed(&t,s) < 0 || tcsetattr(fd,TCSANOW,&t) < 0) goto bad;
-    tcp = 0; failure = 0; jac_reset_tx(); jac_reset_rx(); return 0;
+    tcp = 0; failure = 0; tx_reset(); jac_reset_tx(); jac_reset_rx(); return 0;
 bad:;
     int error = errno; close(fd); fd = -1; return fail(error);
 }
 void jac_serial_close(void) {
     if (fd >= 0) close(fd);
-    fd = -1; tcp = 0; jac_reset_tx(); jac_reset_rx();
+    fd = -1; tcp = 0; tx_reset(); jac_reset_tx(); jac_reset_rx();
 }
 int jac_serial_error(void) { return failure; }
 int jac_read(void) {
@@ -79,6 +88,24 @@ int jac_read(void) {
     if (errno == EAGAIN || errno == EWOULDBLOCK || errno == EINTR) return -1;
     return fail(errno);
 }
+/* At most one ring's worth per poll; never wait for output readiness. */
+int jac_linux_stream_flush(void) {
+    if (fd < 0 || failure || !nonblocking_writes || !tx_used) return 0;
+    while (tx_used) {
+        size_t nbytes = sizeof tx - tx_head;
+        if (nbytes > tx_used) nbytes = tx_used;
+        ssize_t n = tcp ? send(fd,tx + tx_head,nbytes,MSG_NOSIGNAL)
+                        : write(fd,tx + tx_head,nbytes);
+        if (n > 0) {
+            tx_head = (tx_head + (size_t)n) % sizeof tx;
+            tx_used -= (size_t)n;
+            continue;
+        }
+        if (n < 0 && (errno == EAGAIN || errno == EWOULDBLOCK || errno == EINTR)) return 0;
+        return fail(n < 0 ? errno : EIO);
+    }
+    return 0;
+}
 static long long millis(void) {
     struct timespec t;
     if (clock_gettime(CLOCK_MONOTONIC,&t) < 0) return -1;
@@ -88,9 +115,10 @@ int jac_write(uint8_t ch) {
     if (fd < 0) return fail(EBADF);
     if (failure) return fail(failure);
     if (nonblocking_writes) {
-        ssize_t n = tcp ? send(fd,&ch,1,MSG_NOSIGNAL) : write(fd,&ch,1);
-        if (n==1) return 0;
-        return fail(n<0?errno:EIO);
+        if (tx_used == sizeof tx) return fail(ENOBUFS);
+        tx[(tx_head + tx_used) % sizeof tx] = ch;
+        ++tx_used;
+        return 0;
     }
     long long start = millis();
     if (start < 0) return fail(errno);

@@ -33,7 +33,7 @@ int jac_tcp_poll(void) {
     if(fd<0) return (errno==EAGAIN || errno==EWOULDBLOCK || errno==EINTR)?0:-1;
     int one=1;
     if(setsockopt(fd,IPPROTO_TCP,TCP_NODELAY,&one,sizeof one)<0){int error=errno;close(fd);errno=error;return -1;}
-    return jac_linux_stream_adopt_tcp(fd)==0?1:-1;
+    return jac_linux_stream_adopt_socket(fd)==0?1:-1;
 }
 void jac_tcp_close(void) { jac_serial_close();if(listener>=0) close(listener);listener=-1; }
 int jac_tcp_error(void) { return jac_serial_error(); }

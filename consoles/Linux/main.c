@@ -125,7 +125,7 @@ static void activate(GtkApplication *app, gpointer data)
     g_object_set_data_full(G_OBJECT(window), "jac-configuration", configuration, (GDestroyNotify)jac_configuration_free);
     gtk_header_bar_pack_start(GTK_HEADER_BAR(header), jac_configuration_led(configuration));
     gtk_stack_add_named(GTK_STACK(host->stack), jac_configuration_page(configuration), "configuration");
-    gtk_stack_set_visible_child_name(GTK_STACK(host->stack), "application");
+    gtk_stack_set_visible_child_name(GTK_STACK(host->stack), "configuration");
     g_signal_connect(host->stack, "notify::visible-child-name",
                      G_CALLBACK(update_navigation), host);
     update_navigation(GTK_STACK(host->stack), NULL, host);
@@ -146,7 +146,8 @@ static void activate(GtkApplication *app, gpointer data)
     gtk_box_append(GTK_BOX(status), spacer);
     gtk_box_append(GTK_BOX(status), jac_diagnostics_counter(diagnostics));
 
-    jac_configuration_start(configuration, application, diagnostics, connection_status);
+    jac_configuration_start(configuration, application, diagnostics, connection_status,
+                            GTK_STACK(host->stack));
     jac_configuration_restore_window(configuration, GTK_WINDOW(window));
     gtk_window_present(GTK_WINDOW(window));
 }

@@ -14,6 +14,7 @@ void jac_comm_free(JacCommunications *c);
 bool jac_comm_open(JacCommunications *c, const char *path, unsigned baud, unsigned bits, const char *parity, unsigned stop, const char *flow);
 /* Adopt an already connected TCP socket; takes ownership even on failure. */
 bool jac_comm_adopt_tcp(JacCommunications *c, int fd);
+bool jac_comm_adopt_bluetooth(JacCommunications *c, int fd);
 void jac_comm_close(JacCommunications *c);
 bool jac_comm_connected(const JacCommunications *c);
 bool jac_comm_send(JacCommunications *c, const char *line);

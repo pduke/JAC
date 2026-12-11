@@ -21,8 +21,8 @@ else
   $(error Unknown TARGET '$(TARGET)'; use native or pi-zero)
 endif
 COMMON := jac-client-tx jac-client-rx jac-client-strings
-OBJECTS := $(addprefix $(BUILD)/,$(addsuffix .o,$(COMMON))) $(BUILD)/jac-serial.o $(BUILD)/jac-tcp.o $(BUILD)/jac-connection.o
-HEADERS := $(wildcard ../common/*.h) jac-serial.h jac-tcp.h jac-linux-stream.h jac-connection.h
+OBJECTS := $(addprefix $(BUILD)/,$(addsuffix .o,$(COMMON))) $(BUILD)/jac-serial.o $(BUILD)/jac-tcp.o $(BUILD)/jac-connection.o $(BUILD)/jac-bluetooth.o
+HEADERS := $(wildcard ../common/*.h) jac-serial.h jac-tcp.h jac-linux-stream.h jac-connection.h jac-bluetooth.h jac-rfcomm-socket.h
 LIB := $(BUILD)/libjacclient.a
 DEMO := $(BUILD)/LibrarySmokeTest
 .PHONY: all test clean
@@ -39,10 +39,13 @@ $(DEMO): examples/LibrarySmokeTest/main.c $(HEADERS) $(LIB)
 	$(CC) $(CPPFLAGS) $(CFLAGS) $(ARCH_FLAGS) $(SECTION_FLAGS) $< $(LIB) $(LDFLAGS) -Wl,--gc-sections $(LDLIBS) -o $@
 $(BUILD)/serial-test: tests/serial-test.c $(HEADERS) $(LIB)
 	$(CC) $(CPPFLAGS) $(CFLAGS) $(ARCH_FLAGS) $< $(LIB) $(LDFLAGS) -lutil $(LDLIBS) -o $@
+$(BUILD)/stream-buffer-test: tests/stream-buffer-test.c $(HEADERS) $(LIB)
+	$(CC) $(CPPFLAGS) $(CFLAGS) $(ARCH_FLAGS) $< $(LIB) $(LDFLAGS) $(LDLIBS) -o $@
 ifeq ($(TARGET),native)
-test: $(BUILD)/serial-test $(DEMO)
+test: $(BUILD)/serial-test $(BUILD)/stream-buffer-test $(DEMO)
 	$(MAKE) -C ../common test
 	$(BUILD)/serial-test
+	$(BUILD)/stream-buffer-test
 	python3 tests/demo-test.py $(DEMO)
 	python3 tests/tcp-test.py $(DEMO)
 else

@@ -2,7 +2,9 @@
 
 Author: Paul Duke · Created: 2026-11-30 · License: MIT
 
-1. Open Communications. Sliders is selected initially.
+1. Start JAC with auto-connect disabled. Verify Configuration (connection
+   settings) is displayed and its navigation icon is highlighted. Select
+   Diagnostics manually; Sliders is selected initially.
 2. Click Paint screen. The real request processor receives BLANK followed by
    the selected suite's screen construction requests. Switch to Application.
 3. Operate controls, return to Communications and select GET/SET or deliberate
@@ -25,13 +27,27 @@ Use the same Application page throughout; no additional window or test-mode
 switch is needed. The disconnected test screen is kept in memory until the
 console exits. A successful connection starts with a blank live screen; a
 failed or cancelled connection attempt does not change the test screen.
+On successful connection (including automatic reconnection), the console
+selects Application automatically. On manual disconnect or connection loss,
+it selects Diagnostics automatically; the retained test screen is available
+via the Application navigation button. Manual navigation remains available
+between connection transitions. Failed or cancelled attempts do not switch pages.
+On startup, Configuration (connection settings) is selected; successful auto-connect switches to
+Application. On December 10, 2026, the developer confirmed the corrected
+Configuration startup page and smoother navigation on paul-i5, following
+confirmation that connection selects Application. Disconnect selects
+Diagnostics by design. Startup with auto-connect, automatic reconnection
+and application-mode transitions have not all been separately retested after
+the navigation changes.
 
 1. With no connection, paint All controls in Diagnostics, then set distinctive
    switch, edit, list and slider values. Note the values and control IDs.
-2. Connect to the Linux smoke test over TCP. Verify the live interface replaces
+2. Connect to the Linux smoke test over TCP. Verify Application is selected
+   automatically and the live interface replaces
    the entire test screen, manual request entry/Paint Screen/simulated tests
    are disabled, and the remote application's controls work normally.
-3. Disconnect normally. Verify the original test controls and values return,
+3. Disconnect normally. Verify Diagnostics is selected automatically. Select
+   Application manually and verify the original test controls and values return,
    no live controls remain, and manual testing is enabled. Operate the restored
    controls and verify ACTION replies appear locally in Diagnostics only.
 4. Reconnect: the remote application redraws from its current state, with no

@@ -24,7 +24,7 @@ struct JacCommunications {
     int fd;
     char rx[JAC_WIRE_LIMIT+2], error[256];
     size_t used, tx_start, tx_end;
-    bool discard, failed, tcp;
+    bool discard, failed, tcp, bluetooth;
     unsigned char tx[TX_LIMIT];
     JacCommCallback line, report;
     void *data;
@@ -36,7 +36,7 @@ JacCommunications *jac_comm_new(JacCommCallback line, JacCommCallback error, voi
 }
 void jac_comm_close(JacCommunications *c) {
     if(c->fd>=0) close(c->fd);
-    c->fd=-1;c->used=c->tx_start=c->tx_end=0;c->discard=c->failed=c->tcp=false;
+    c->fd=-1;c->used=c->tx_start=c->tx_end=0;c->discard=c->failed=c->tcp=c->bluetooth=false;
 }
 void jac_comm_free(JacCommunications *c) {if(c){jac_comm_close(c);free(c);}}
 bool jac_comm_connected(const JacCommunications *c) {return c && c->fd>=0;}
@@ -45,15 +45,17 @@ static bool fail(JacCommunications *c,const char *message) {
     snprintf(c->error,sizeof c->error,"%s",message);jac_comm_close(c);return false;
 }
 static bool sysfail(JacCommunications *c) {return fail(c,strerror(errno));}
-bool jac_comm_adopt_tcp(JacCommunications *c,int fd) {
-    jac_comm_close(c);c->error[0]=0;c->fd=fd;c->tcp=true;
-    if(fd<0)return fail(c,"Invalid TCP socket");
+static bool adopt_socket(JacCommunications *c,int fd,bool tcp) {
+    jac_comm_close(c);c->error[0]=0;c->fd=fd;c->tcp=true;c->bluetooth=!tcp;
+    if(fd<0)return fail(c,"Invalid stream socket");
     int flags=fcntl(fd,F_GETFL), one=1;
     if(flags<0 || fcntl(fd,F_SETFL,flags|O_NONBLOCK)<0 ||
        fcntl(fd,F_SETFD,FD_CLOEXEC)<0 ||
-       setsockopt(fd,IPPROTO_TCP,TCP_NODELAY,&one,sizeof one)<0)return sysfail(c);
+       (tcp && setsockopt(fd,IPPROTO_TCP,TCP_NODELAY,&one,sizeof one)<0))return sysfail(c);
     return true;
 }
+bool jac_comm_adopt_tcp(JacCommunications *c,int fd) {return adopt_socket(c,fd,true);}
+bool jac_comm_adopt_bluetooth(JacCommunications *c,int fd) {return adopt_socket(c,fd,false);}
 static ssize_t send_bytes(JacCommunications *c) {
     size_t n=c->tx_end-c->tx_start;
     return c->tcp?send(c->fd,c->tx+c->tx_start,n,MSG_NOSIGNAL):write(c->fd,c->tx+c->tx_start,n);
@@ -117,10 +119,10 @@ bool jac_comm_poll(JacCommunications *c) {
     struct pollfd p={.fd=c->fd,.events=POLLIN|(c->tx_end>c->tx_start?POLLOUT:0)};
     int r=poll(&p,1,0);
     if(r<0)return errno==EINTR?true:sysfail(c);
-    if((p.revents&(POLLERR|POLLHUP|POLLNVAL)) && !(c->tcp && (p.revents&POLLIN)))return fail(c,c->tcp?"TCP connection lost":"Serial device lost");
+    if((p.revents&(POLLERR|POLLHUP|POLLNVAL)) && !(c->tcp && (p.revents&POLLIN)))return fail(c,c->tcp?"Socket connection lost":"Serial device lost");
     if(p.revents&POLLIN) {
         unsigned char bytes[4096];ssize_t n=read(c->fd,bytes,sizeof bytes);
-        if(n==0)return fail(c,c->tcp?"TCP connection closed":"Serial device closed");
+        if(n==0)return fail(c,c->tcp?"Socket connection closed":"Serial device closed");
         if(n<0 && errno!=EAGAIN && errno!=EWOULDBLOCK && errno!=EINTR)return sysfail(c);
         for(ssize_t i=0;i<n;i++)feed(c,bytes[i]);
     }
@@ -150,6 +152,9 @@ bool jac_comm_flush(JacCommunications *c,unsigned timeout_ms) {
         if(now<0||now-start>=timeout_ms)return false;
         int wait=(int)(timeout_ms-(now-start));
         if(c->tx_start==c->tx_end) {
+            /* RFCOMM may not expose a TTY output queue. All bytes have
+             * reached the socket; peer delivery is not guaranteed. */
+            if(c->bluetooth)return true;
             int queued=0;
             if(ioctl(c->fd,TIOCOUTQ,&queued)<0)return false;
             if(!queued)return true;
