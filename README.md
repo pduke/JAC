@@ -1,4 +1,4 @@
-# <img src="assets/icons/jac-icon-48.png" alt="JAC chip icon" width="48" height="48" align="middle"> JAC 1.0
+![JAC 1.0 — JSON Automation Console](assets/jac-readme-banner.png)
 
 JSON Automation Console — A universal graphical interface for client applications, from small microcontrollers to Linux computers.
 
