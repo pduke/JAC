@@ -15,6 +15,7 @@
 extern "C" {
 #endif
 /* Shared protocol values. AVR callers must use the _P API. */
+extern const char jac_value_DEFAULT[] JAC_STRING_STORAGE;
 extern const char jac_value_LEFT[] JAC_STRING_STORAGE;
 extern const char jac_value_CENTER[] JAC_STRING_STORAGE;
 extern const char jac_value_RIGHT[] JAC_STRING_STORAGE;
@@ -46,6 +47,7 @@ extern const char jac_value_DEVELOPMENT[] JAC_STRING_STORAGE;
 #endif
 /* Arduino overrides this accessor to select its flash-string overloads. */
 #define JAC_VALUE(name) jac_value_##name
+#define JAC_DEFAULT JAC_VALUE(DEFAULT)
 #define JAC_LEFT JAC_VALUE(LEFT)
 #define JAC_CENTER JAC_VALUE(CENTER)
 #define JAC_RIGHT JAC_VALUE(RIGHT)

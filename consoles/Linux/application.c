@@ -403,6 +403,102 @@ static gboolean valid_state(const char *state)
 {
     return state && (!strcmp(state, "ON") || !strcmp(state, "OFF"));
 }
+/* Style overrides belong to the individual widget, including on retained test
+ * screens. Only validated RGB digits reach CSS; DEFAULT removes an override. */
+static gboolean parse_color(const char *text, guint32 *rgb);
+typedef struct {
+    char fg[7], bg[7], border[7];
+    GtkCssProvider *provider;
+} ControlStyle;
+static void style_free(gpointer data)
+{
+    ControlStyle *s = data;
+    g_object_unref(s->provider);
+    g_free(s);
+}
+static gboolean style_valid(const cJSON *o)
+{
+    const char *keys[] = {"FGCOLOR", "BGCOLOR", "BORDERCOLOR", NULL};
+    guint32 rgb;
+    for (int i = 0; keys[i]; ++i) {
+        const char *v = jac_field(o, keys[i]);
+        if (v && strcmp(v, "DEFAULT") && !parse_color(v, &rgb)) return FALSE;
+    }
+    return TRUE;
+}
+static void style_apply(GtkWidget *widget, const cJSON *o)
+{
+    const char *fg = jac_field(o, "FGCOLOR"), *bg = jac_field(o, "BGCOLOR");
+    const char *border = jac_field(o, "BORDERCOLOR");
+    if (!fg && !bg && !border) return;
+    ControlStyle *s = g_object_get_data(G_OBJECT(widget), "jac-style");
+    if (!s) {
+        s = g_new0(ControlStyle, 1);
+        s->provider = gtk_css_provider_new();
+        gtk_style_context_add_provider(gtk_widget_get_style_context(widget),
+            GTK_STYLE_PROVIDER(s->provider), GTK_STYLE_PROVIDER_PRIORITY_APPLICATION);
+        if (GTK_IS_BUTTON(widget)) {
+            GtkWidget *label = gtk_button_get_child(GTK_BUTTON(widget));
+            gtk_style_context_add_provider(gtk_widget_get_style_context(label),
+                GTK_STYLE_PROVIDER(s->provider), GTK_STYLE_PROVIDER_PRIORITY_APPLICATION);
+        }
+        g_object_set_data_full(G_OBJECT(widget), "jac-style", s, style_free);
+    }
+    if (fg) g_strlcpy(s->fg, !strcmp(fg, "DEFAULT") ? "" : fg, sizeof s->fg);
+    if (bg) g_strlcpy(s->bg, !strcmp(bg, "DEFAULT") ? "" : bg, sizeof s->bg);
+    if (border) g_strlcpy(s->border, !strcmp(border, "DEFAULT") ? "" : border, sizeof s->border);
+    GString *css = g_string_new("");
+    if (*s->fg) g_string_append_printf(css, "* { color: #%s; } ", s->fg);
+    if (*s->border) {
+        if (GTK_IS_BUTTON(widget))
+            g_string_append_printf(css, "button { border-style: solid; border-width: 1px; border-color: #%s; } ", s->border);
+        else
+            g_string_append_printf(css, "label { border-style: solid; border-width: 1px; border-color: #%s; } ", s->border);
+    }
+    if (*s->bg) {
+        g_string_append_printf(css, "%s { background-color: #%s; background-image: none; } ",
+            GTK_IS_BUTTON(widget) ? "button" : "label", s->bg);
+        if (GTK_IS_BUTTON(widget)) {
+            guint32 rgb;
+            if (parse_color(s->bg, &rgb)) {
+                unsigned int r = (rgb >> 16) & 255, g = (rgb >> 8) & 255, b = rgb & 255;
+                unsigned int luminance = (299 * r + 587 * g + 114 * b) / 1000;
+                /* At the ends of the RGB range, use the opposite direction
+                 * so hover and active still differ from the base color. */
+                const char *hover = luminance >= 220 ? "black" : "white";
+                const char *active = luminance <= 35 ? "white" : "black";
+                const char *focus = luminance >= 128 ? "black" : "white";
+                g_string_append_printf(css,
+                    "button:hover:not(:disabled) { background-color: mix(#%s, %s, 0.16); } "
+                    "button:active:not(:disabled) { background-color: mix(#%s, %s, 0.30); } "
+                    "button:focus-visible { outline-style: solid; outline-width: 2px; "
+                    "outline-color: %s; outline-offset: -3px; } ",
+                    s->bg, hover, s->bg, active, focus);
+            }
+        }
+    }
+    if (GTK_IS_BUTTON(widget) && (*s->fg || *s->bg || *s->border))
+        g_string_append(css, "button:disabled { opacity: 0.55; } ");
+    gtk_css_provider_load_from_data(s->provider, css->str, -1);
+    g_string_free(css, TRUE);
+}
+static const char *style_command(JacApplication *a, const cJSON *o)
+{
+    const char *keys[] = {"ID", "FGCOLOR", "BGCOLOR", "BORDERCOLOR", NULL};
+    const char *id = jac_field(o, "ID");
+    if (!allowed(o, keys)) return "INVALIDPARAM: unexpected field";
+    if (!id) return "MISSINGPARAM: ID required";
+    if (!valid_id(id)) return "INVALIDPARAM: invalid ID";
+    if (!jac_field(o, "FGCOLOR") && !jac_field(o, "BGCOLOR") && !jac_field(o, "BORDERCOLOR"))
+        return "MISSINGPARAM: at least one style field required";
+    if (!style_valid(o)) return "INVALIDPARAM: style color must be six hexadecimal digits or DEFAULT";
+    GtkWidget *w = g_hash_table_lookup(a->controls, id);
+    if (!w) return "UNKNOWNID: control not found";
+    if (!GTK_IS_LABEL(w) && (!GTK_IS_BUTTON(w) || g_object_get_data(G_OBJECT(w), "jac-color")))
+        return "INVALIDCONTROL: incompatible control type";
+    style_apply(w, o);
+    return NULL;
+}
 static const char *interactive(JacApplication *a, const cJSON *o,
                                const char *cmd)
 {
@@ -413,7 +509,7 @@ static const char *interactive(JacApplication *a, const cJSON *o,
     gboolean sw = g_str_has_suffix(cmd, "SWITCH");
     gboolean check = g_str_has_suffix(cmd, "CHECK");
     const char *add_state[] = {"ID", "TEXT", "STATE", "GRAVITY", "WEIGHT", "VALIGN", "SIZE", NULL};
-    const char *add_button[] = {"ID", "TEXT", "GRAVITY", "WEIGHT", "VALIGN", "SIZE", NULL};
+    const char *add_button[] = {"ID", "TEXT", "GRAVITY", "WEIGHT", "VALIGN", "SIZE", "FGCOLOR", "BGCOLOR", "BORDERCOLOR", NULL};
     const char *set_state[] = {"ID", "STATE", NULL};
     const char *set_text[] = {"ID", "TEXT", NULL};
     const char *get[] = {"ID", NULL};
@@ -425,6 +521,7 @@ static const char *interactive(JacApplication *a, const cJSON *o,
     GtkWidget *widget = g_hash_table_lookup(a->controls, id);
     if (creating) {
         if (widget) return "DUPLICATEID: ID already exists";
+        if (!style_valid(o)) return "INVALIDPARAM: style color must be six hexadecimal digits or DEFAULT";
         int percent = size_percent(value(o, "SIZE", "MEDIUM"));
         if (!percent) return "INVALIDPARAM: invalid SIZE";
         const char *gravity = value(o, "GRAVITY", "LEFT");
@@ -471,6 +568,7 @@ static const char *interactive(JacApplication *a, const cJSON *o,
             label_size(label, percent);
             gtk_button_set_child(GTK_BUTTON(widget), label);
             bind_control(widget, id, "clicked", G_CALLBACK(button_clicked), a);
+            style_apply(widget, o);
         }
         gtk_widget_set_valign(widget, layout_valign(o));
         if (!sw && !check && w > 0 && !jac_field(o, "GRAVITY")) gtk_widget_set_hexpand(widget, TRUE);
@@ -1448,7 +1546,7 @@ static const char *dispatch(JacApplication *a, const cJSON *o)
     const char *spacer[] = {"HEIGHT", NULL};
     if (jac_field(o, "VALIGN") && (int)layout_valign(o) == -1)
         return "INVALIDPARAM: invalid VALIGN";
-    const char *add[] = {"ID", "TEXT", "GRAVITY", "WEIGHT", "VALIGN", "SIZE", NULL};
+    const char *add[] = {"ID", "TEXT", "GRAVITY", "WEIGHT", "VALIGN", "SIZE", "FGCOLOR", "BGCOLOR", "BORDERCOLOR", NULL};
     const char *set[] = {"ID", "TEXT", NULL};
     if (!strcmp(cmd, "BLANK") || !strcmp(cmd, "NEWLINE")) {
         gboolean is_blank = !strcmp(cmd, "BLANK");
@@ -1483,6 +1581,7 @@ static const char *dispatch(JacApplication *a, const cJSON *o)
         new_row(a);
     } else if (!strcmp(cmd, "ADDTEXT")) {
         if (!allowed(o, add)) return "INVALIDPARAM: unexpected field";
+        if (!style_valid(o)) return "INVALIDPARAM: style color must be six hexadecimal digits or DEFAULT";
         if (id && !valid_id(id)) return "INVALIDPARAM: invalid ID";
         if (id && g_hash_table_contains(a->controls, id)) return "DUPLICATEID: ID already exists";
         int percent = size_percent(value(o, "SIZE", "MEDIUM"));
@@ -1503,10 +1602,12 @@ static const char *dispatch(JacApplication *a, const cJSON *o)
         GtkWidget *label = gtk_label_new(text);
         label_size(label, percent);
         gtk_label_set_xalign(GTK_LABEL(label), align);
+        style_apply(label, o);
         gtk_widget_set_hexpand(label, w > 0);
         layout_append(a->row, label, w, layout_valign(o));
         if (id) g_hash_table_insert(a->controls, g_strdup(id), g_object_ref(label));
-    } else if (!strcmp(cmd, "SETTEXT")) {
+    } else if (!strcmp(cmd, "SETSTYLE")) return style_command(a, o);
+    else if (!strcmp(cmd, "SETTEXT")) {
         if (!allowed(o, set)) return "INVALIDPARAM: unexpected field";
         if (!id || !jac_field(o, "TEXT")) return "MISSINGPARAM: ID and TEXT required";
         if (!valid_id(id)) return "INVALIDPARAM: invalid ID";

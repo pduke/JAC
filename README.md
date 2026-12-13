@@ -211,3 +211,5 @@ analysis requests sudo access to the target sysroot. Individual targets
 ZIPs continue to be generated in the tracked `downloads/` directory.
 This is local development packaging only; it does not create or publish a release.
 The calculator and final acceptance testing remain prerequisites for release review.
+
+Protocol draft 0.18 adds optional text and button foreground/background/border colors and dynamic SETSTYLE updates. Existing requests are unchanged. See the [protocol](protocol/JAC-Protocol.md) and [control style test](tests/linux-test-suites.md); foreground/background rendering, button interaction feedback, visible borders, dynamic border changes and independent border reset were verified on paul-i5. Common, native AVR and Arduino host regression suites passed; target flash/SRAM measurements and broader theme/platform validation remain open.

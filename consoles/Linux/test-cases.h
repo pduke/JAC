@@ -664,7 +664,43 @@ static const char *const suite_13_requests[] = {
     "{\"REQ\":\"BLANK\"}",
     NULL
 };
+static const char *const suite_14_paint[] = {
+    "{\"REQ\":\"BLANK\"}",
+    "{\"REQ\":\"ADDTEXT\",\"ID\":\"1\",\"TEXT\":\"Style test\",\"SIZE\":\"LARGE\",\"FGCOLOR\":\"99FF99\",\"BGCOLOR\":\"202020\",\"BORDERCOLOR\":\"99FF99\",\"WEIGHT\":\"1\"}",
+    "{\"REQ\":\"NEWLINE\"}",
+    "{\"REQ\":\"ADDBUTTON\",\"ID\":\"2\",\"TEXT\":\"AC\",\"FGCOLOR\":\"FFFFFF\",\"BGCOLOR\":\"AA3333\",\"BORDERCOLOR\":\"FFFFFF\",\"WEIGHT\":\"1\"}",
+    "{\"REQ\":\"ADDBUTTON\",\"ID\":\"3\",\"TEXT\":\"Default\",\"WEIGHT\":\"1\"}",
+    "{\"REQ\":\"NEWLINE\"}",
+    "{\"REQ\":\"ADDSWITCH\",\"ID\":\"4\",\"TEXT\":\"Unsupported\"}",
+    "{\"REQ\":\"NEWLINE\"}",
+    "{\"REQ\":\"ADDBUTTON\",\"ID\":\"5\",\"TEXT\":\"Black\",\"FGCOLOR\":\"FFFFFF\",\"BGCOLOR\":\"000000\",\"WEIGHT\":\"1\"}",
+    "{\"REQ\":\"ADDBUTTON\",\"ID\":\"6\",\"TEXT\":\"White\",\"FGCOLOR\":\"000000\",\"BGCOLOR\":\"FFFFFF\",\"WEIGHT\":\"1\"}",
+    NULL
+};
+static const char *const suite_14_requests[] = {
+    "{\"REQ\":\"SETSTYLE\",\"ID\":\"2\",\"BGCOLOR\":\"337744\"}",
+    "{\"REQ\":\"SETSTYLE\",\"ID\":\"2\",\"FGCOLOR\":\"DEFAULT\"}",
+    "{\"REQ\":\"SETSTYLE\",\"ID\":\"2\",\"BGCOLOR\":\"DEFAULT\"}",
+    "{\"REQ\":\"SETSTYLE\",\"ID\":\"1\",\"FGCOLOR\":\"FFFFFF\",\"BGCOLOR\":\"335588\"}",
+    "{\"REQ\":\"SETTEXT\",\"ID\":\"1\",\"TEXT\":\"Updated label\"}",
+    "{\"REQ\":\"SETSTYLE\",\"ID\":\"1\",\"FGCOLOR\":\"DEFAULT\",\"BGCOLOR\":\"DEFAULT\"}",
+    "{\"REQ\":\"SETSTYLE\",\"ID\":\"2\",\"FGCOLOR\":\"00FF00\",\"BGCOLOR\":\"invalid\"}",
+    "{\"REQ\":\"SETSTYLE\",\"ID\":\"2\"}",
+    "{\"REQ\":\"SETSTYLE\",\"ID\":\"99\",\"FGCOLOR\":\"FFFFFF\"}",
+    "{\"REQ\":\"SETSTYLE\",\"ID\":\"4\",\"FGCOLOR\":\"FFFFFF\"}",
+    "{\"REQ\":\"ADDTEXT\",\"ID\":\"8\",\"FGCOLOR\":\"#123456\"}",
+    "{\"REQ\":\"ADDTEXT\",\"ID\":\"8\",\"TEXT\":\"ID still available\"}",
+    "{\"REQ\":\"SETSTYLE\",\"ID\":\"2\",\"BORDERCOLOR\":\"FF8800\"}",
+    "{\"REQ\":\"SETSTYLE\",\"ID\":\"2\",\"BORDERCOLOR\":\"DEFAULT\"}",
+    "{\"REQ\":\"SETSTYLE\",\"ID\":\"1\",\"BORDERCOLOR\":\"DEFAULT\"}",
+    "{\"REQ\":\"SETSTYLE\",\"ID\":\"3\",\"BORDERCOLOR\":\"0088FF\"}",
+    "{\"REQ\":\"SETSTYLE\",\"ID\":\"3\",\"BORDERCOLOR\":\"DEFAULT\"}",
+    "{\"REQ\":\"SETSTYLE\",\"ID\":\"2\",\"BORDERCOLOR\":\"bad\",\"FGCOLOR\":\"FF0000\"}",
+    "{\"REQ\":\"SETSTYLE\",\"ID\":\"4\",\"BORDERCOLOR\":\"FFFFFF\"}",
+    NULL
+};
 static const JacTestSuite jac_test_suites[] = {
+    /* Existing suite indexes are preserved. */
     {"Display elements", suite_0_paint, suite_0_requests},
     {"Switches and checkboxes", suite_1_paint, suite_1_requests},
     {"Buttons", suite_2_paint, suite_2_requests},
@@ -679,6 +715,7 @@ static const JacTestSuite jac_test_suites[] = {
     {"Proportional layout", suite_12_paint, suite_12_requests},
     {"All controls", suite_6_paint, suite_6_requests},
     {"Scrollbar overflow", suite_13_paint, suite_13_requests},
+    {"Control styles", suite_14_paint, suite_14_requests},
 };
 #define JAC_DEFAULT_SUITE 9
 #endif

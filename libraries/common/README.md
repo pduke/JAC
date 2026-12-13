@@ -1,6 +1,6 @@
 # JAC 1.0 common C client core
 
-Streaming transmission and reception. Platform adapters are maintained separately. Based on protocol draft 0.17. The application supplies `jac_write()` (0 for accepted byte, negative for error). `jac_read()` returns 0–255 or -1 when no byte is available. Calls are single-context, not reentrant. A successful write means the transport accepted the byte, not that the console processed it.
+Streaming transmission and reception. Platform adapters are maintained separately. Based on protocol draft 0.18. The application supplies `jac_write()` (0 for accepted byte, negative for error). `jac_read()` returns 0–255 or -1 when no byte is available. Calls are single-context, not reentrant. A successful write means the transport accepted the byte, not that the console processed it.
 
 ```c
 jac_blank();
@@ -27,11 +27,11 @@ make -C libraries/common test
 make -C libraries/common size
 ```
 
-The test uses a mock byte transport, checks output before and after `jac_send()`, and covers all 40 commands, escaping, optional fields, misuse and transport error recovery. The receive API uses generic REP ACTION messages that identify a control by ID rather than by its type. Connection lifecycle notifications use the same callback.
+The test uses a mock byte transport, checks output before and after `jac_send()`, and covers all 41 commands, escaping, optional fields, misuse and transport error recovery. The receive API uses generic REP ACTION messages that identify a control by ID rather than by its type. Connection lifecycle notifications use the same callback.
 
 ## Complete transmit API
 
-See `jac-client.h` for all 40 command functions and optional modifiers. Creation functions taking a text argument accept an empty string for no label. `jac_setradiogroup(id, 0)` clears selection by sending an empty SELECTED string. Slider values use signed 32-bit integers within the protocol range (INT32_MIN is rejected). Other numeric arguments, including list indexes, are unsigned 16-bit. HEIGHT takes a string such as "SMALL" or "2". All string-taking functions have AVR `_P` variants. The application is responsible for using modifiers only with appropriate commands and checking return values.
+See `jac-client.h` for all 41 command functions and optional modifiers. Creation functions taking a text argument accept an empty string for no label. `jac_setradiogroup(id, 0)` clears selection by sending an empty SELECTED string. Slider values use signed 32-bit integers within the protocol range (INT32_MIN is rejected). Other numeric arguments, including list indexes, are unsigned 16-bit. HEIGHT takes a string such as "SMALL" or "2". All string-taking functions have AVR `_P` variants. The application is responsible for using modifiers only with appropriate commands and checking return values.
 
 ```c
 jac_addseek(40);
@@ -46,6 +46,21 @@ jac_send();
 ```
 
 Build and test from `libraries/common` using `make`, `make test`, `make size`, and `make clean`. The archive is `.build/libjacclient.a`; `make clean` removes temporary output. The Arduino adapter is available in `../Arduino`.
+
+## Control styles
+
+```c
+jac_addbutton(5, "AC");
+jac_fgcolor("FFFFFF");
+jac_bgcolor("AA3333");
+jac_bordercolor("FFFFFF");
+jac_send();
+jac_setstyle(5);
+jac_bgcolor(JAC_DEFAULT);
+jac_send();
+```
+
+On native AVR use `jac_fgcolor_P(PSTR("FFFFFF"))` and `jac_bgcolor_P(JAC_DEFAULT)`; Arduino supports `F("FFFFFF")` and `JAC_DEFAULT` directly. Styles are optional for ADDTEXT and ADDBUTTON. SETSTYLE requires an ID and at least one style modifier. The writer streams values without retaining colors or validating RGB semantics. Finish each request with `jac_send()` (Arduino's `jac_end()` is unrelated). Border colors use `jac_bordercolor()` or `jac_bordercolor_P()` on AVR; Arduino also accepts flash strings. `DEFAULT` removes the border override independently.
 
 ## Streaming receiver
 

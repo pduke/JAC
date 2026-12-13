@@ -7,6 +7,10 @@
 #include "jac-client-values.h"
 /* Internal wire names shared by TX and RX. */
 extern const char jac_wire_ACTION[] JAC_STRING_STORAGE;
+extern const char jac_wire_FGCOLOR[] JAC_STRING_STORAGE;
+extern const char jac_wire_BGCOLOR[] JAC_STRING_STORAGE;
+extern const char jac_wire_BORDERCOLOR[] JAC_STRING_STORAGE;
+extern const char jac_wire_SETSTYLE[] JAC_STRING_STORAGE;
 extern const char jac_wire_ADDBUTTON[] JAC_STRING_STORAGE;
 extern const char jac_wire_ADDCHECK[] JAC_STRING_STORAGE;
 extern const char jac_wire_ADDCOLOR[] JAC_STRING_STORAGE;

@@ -16,12 +16,12 @@ int main(void) {
     CHECK(SIGNED_INTEGER); CHECK(DECIMAL); CHECK(SIGNED_DECIMAL);
     CHECK(PASSWORD); CHECK(CIRCLE); CHECK(BOX);
     CHECK(HORIZONTAL); CHECK(VERTICAL);
-    CHECK(APPLICATION); CHECK(DEVELOPMENT);
+    CHECK(APPLICATION); CHECK(DEVELOPMENT); CHECK(DEFAULT);
     assert(!jac_value_is("on", JAC_ON));
     assert(!jac_value_is("ONx", JAC_ON));
     assert(!jac_value_is("", JAC_ON));
     assert(!jac_value_is(NULL, JAC_ON));
     assert(!jac_value_is("ON", NULL));
-    puts("All 26 shared protocol values and comparison checks passed.");
+    puts("All 27 shared protocol values and comparison checks passed.");
     return 0;
 }

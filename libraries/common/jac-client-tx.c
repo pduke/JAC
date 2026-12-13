@@ -132,6 +132,10 @@ int jac_state(const char * v) { return field(jac_wire_STATE,v,0); }
 int jac_type(const char * v) { return field(jac_wire_TYPE,v,0); }
 int jac_log(const char * v) { return field(jac_wire_LOG,v,0); }
 int jac_live(const char * v) { return field(jac_wire_LIVE,v,0); }
+int jac_setstyle(uint16_t id) { if (!id || begin(jac_wire_SETSTYLE)) return -1; return number(jac_wire_ID,id); }
+int jac_fgcolor(const char *v) { return field(jac_wire_FGCOLOR,v,0); }
+int jac_bgcolor(const char *v) { return field(jac_wire_BGCOLOR,v,0); }
+int jac_bordercolor(const char *v) { return field(jac_wire_BORDERCOLOR,v,0); }
 int jac_color(const char * v) { return field(jac_wire_COLOR,v,0); }
 int jac_shape(const char * v) { return field(jac_wire_SHAPE,v,0); }
 int jac_orientation(const char * v) { return field(jac_wire_ORIENTATION,v,0); }
@@ -162,6 +166,9 @@ int jac_state_P(const char * v) { return field(jac_wire_STATE,v,1); }
 int jac_type_P(const char * v) { return field(jac_wire_TYPE,v,1); }
 int jac_log_P(const char * v) { return field(jac_wire_LOG,v,1); }
 int jac_live_P(const char * v) { return field(jac_wire_LIVE,v,1); }
+int jac_fgcolor_P(const char *v) { return field(jac_wire_FGCOLOR,v,1); }
+int jac_bgcolor_P(const char *v) { return field(jac_wire_BGCOLOR,v,1); }
+int jac_bordercolor_P(const char *v) { return field(jac_wire_BORDERCOLOR,v,1); }
 int jac_color_P(const char * v) { return field(jac_wire_COLOR,v,1); }
 int jac_shape_P(const char * v) { return field(jac_wire_SHAPE,v,1); }
 int jac_orientation_P(const char * v) { return field(jac_wire_ORIENTATION,v,1); }

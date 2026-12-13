@@ -1,7 +1,7 @@
 # JAC Protocol
 
 **JSON Automation Console (JAC 1.0)**  
-Working draft 0.17 — December 12, 2026  
+Working draft 0.18 — December 13, 2026\
 Original JAC design: Paul Duke, 2012–2013
 
 ## 1. Purpose and design requirements
@@ -106,7 +106,7 @@ The console translates logical pixels to physical display pixels. This permits c
 
 | Request | Required fields | Optional fields |
 |---|---|---|
-| `ADDTEXT` | None | `ID`, `TEXT`, `GRAVITY`, `WEIGHT`, `VALIGN`, `SIZE` |
+| `ADDTEXT` | None | `ID`, `TEXT`, `GRAVITY`, `WEIGHT`, `VALIGN`, `SIZE`, `FGCOLOR`, `BGCOLOR`, `BORDERCOLOR` |
 | `SETTEXT` | `ID`, `TEXT` | None |
 
 `ADDTEXT` creates a title, label, status indicator or other display value. An ID is necessary only if the application will reference the element later. `SETTEXT` replaces the displayed text without rebuilding the screen. Neither command produces a reply.
@@ -115,6 +115,25 @@ The console translates logical pixels to physical display pixels. This permits c
 {"REQ":"ADDTEXT","TEXT":"Temperature"}
 {"REQ":"ADDTEXT","ID":"10","TEXT":"72 F","SIZE":"LARGE"}
 {"REQ":"SETTEXT","ID":"10","TEXT":"73 F"}
+```
+
+### 4.1 Control styles
+
+`FGCOLOR` specifies text color, `BGCOLOR` specifies the control background, and `BORDERCOLOR` specifies a visible control border. All three are optional on `ADDTEXT` and `ADDBUTTON`. Values are exactly six RGB hexadecimal digits without a prefix (uppercase canonical, lowercase accepted), or `DEFAULT` to use the current console theme. Omission on creation uses the theme. The style is console-side, persists through text changes, and is discarded when the control is removed. Other controls do not yet support these fields. Border thickness and geometry are console-defined; labels without native borders acquire a visible border only while the override is active. Screen-wide colors are deferred.
+
+| Request | Required fields | Optional fields |
+|---|---|---|
+| `SETSTYLE` | `ID`, at least one style field | `FGCOLOR`, `BGCOLOR`, `BORDERCOLOR` |
+
+`SETSTYLE` changes only the supplied properties of an existing text or button control. `DEFAULT` clears the corresponding override without changing other properties. All fields must be valid before any style is changed; invalid colors and unexpected fields produce INVALIDPARAM, missing fields MISSINGPARAM, unknown IDs UNKNOWNID, and unsupported controls INVALIDCONTROL. No reply or ACTION is generated on success. Native focus and interaction indicators remain console-specific. Applications specifying colors should choose readable foreground/background combinations.
+
+```json
+{"REQ":"ADDBUTTON","ID":"5","TEXT":"AC","FGCOLOR":"FFFFFF","BGCOLOR":"AA3333"}
+{"REQ":"ADDTEXT","ID":"6","TEXT":"0.000","FGCOLOR":"99FF99","BGCOLOR":"202020"}
+{"REQ":"SETSTYLE","ID":"5","BGCOLOR":"337744"}
+{"REQ":"SETSTYLE","ID":"5","BGCOLOR":"DEFAULT"}
+{"REQ":"SETSTYLE","ID":"5","BORDERCOLOR":"FFFFFF"}
+{"REQ":"SETSTYLE","ID":"5","BORDERCOLOR":"DEFAULT"}
 ```
 
 ## 5. Interactive controls
@@ -161,7 +180,7 @@ Checkboxes use the same `STATE`, `ON` and `OFF` convention as switches, replacin
 
 | Request | Required fields | Optional fields |
 |---|---|---|
-| `ADDBUTTON` | `ID` | `TEXT`, `GRAVITY`, `WEIGHT`, `VALIGN`, `SIZE` |
+| `ADDBUTTON` | `ID` | `TEXT`, `GRAVITY`, `WEIGHT`, `VALIGN`, `SIZE`, `FGCOLOR`, `BGCOLOR`, `BORDERCOLOR` |
 | `SETBUTTON` | `ID`, `TEXT` | None |
 | `GETBUTTON` | `ID` | None |
 
@@ -479,7 +498,7 @@ Authentication, authorization, validation of operator commands and operational s
 ## 9. Future considerations (not initial implementation)
 
 - Native JSON numeric and Boolean types; measure parser and library memory costs before adopting.
-- Additional text formatting: foreground/background color, bold, italic and additional sizes.
+- Additional formatting: border color, styles for other controls, bold, italic, additional sizes and screen-wide themes.
 - Button long-press and separate press/release events.
 - Fractional slider positions.
 - Optional application-enabled error reporting.
@@ -490,7 +509,7 @@ Authentication, authorization, validation of operator commands and operational s
 
 ## 10. Remaining implementation details and validation
 
-The Linux console implements the 40 approved commands. Desktop layout and physical Arduino serial smoke tests, including automatic connection and reconnection, have passed. Native AVR, Arduino and Linux client libraries are implemented. The Linux console supports serial, native Bluetooth Classic RFCOMM/SPP and TCP/IP. Physical transport and recovery tests have passed; draft 0.17 handshake recovery was subsequently verified on hardware UART. Further platform and release validation remains open. The following are open details, not additional approved requirements:
+The Linux console implements the 41 approved commands (including SETSTYLE; initial color, border and button interaction checks passed on paul-i5). Desktop layout and physical Arduino serial smoke tests, including automatic connection and reconnection, have passed. Native AVR, Arduino and Linux client libraries are implemented. The Linux console supports serial, native Bluetooth Classic RFCOMM/SPP and TCP/IP. Physical transport and recovery tests have passed; draft 0.17 handshake recovery was subsequently verified on hardware UART. Further platform and release validation remains open. The following are open details, not additional approved requirements:
 
 - Validate UTF-8 and 64 KiB receive/message limits over physical hardware; determine embedded buffer sizing and flow control under load.
 - Numeric ranges, invalid input policies, unknown or duplicate JSON fields, and optional-field validation.
@@ -538,3 +557,4 @@ These provide implementation reference, not a normative JAC 1.0 specification. G
 | 0.15 | 2026-12-02 | Broaden client scope, plan Linux C client library, document security limitations and update validation status; no wire protocol changes |
 | 0.16 | 2026-12-04 | Add unsolicited CONNECT and DISCONNECT notifications; no new REQ commands |
 | 0.17 | 2026-12-12 | Require CONNECT/DATETIME startup synchronization across transports |
+| 0.18 | 2026-12-13 | Optional foreground/background/border colors on text and buttons; SETSTYLE and DEFAULT |
