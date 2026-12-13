@@ -34,3 +34,8 @@ clean:
 	rm -rf $(BUILD)
 	rm -f $(TARGET) *.o
 .PHONY: all clean
+
+# Native Debian package (not a cross-build).
+deb:
+	bash packaging/build-deb.sh
+.PHONY: deb

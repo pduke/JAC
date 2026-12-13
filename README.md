@@ -63,6 +63,32 @@ make
 ./jac
 ```
 
+## Linux console installation package (development)
+
+A native Debian package can now be generated from the repository root:
+
+```bash
+sudo apt install dpkg-dev
+make -C consoles/Linux deb
+sudo apt install ./consoles/Linux/.build/packages/jac-console_1.0.0_amd64.deb
+```
+
+The build requires the Linux development dependencies listed above (including
+`libx11-dev`). Launch the installed console from the desktop menu or with
+`/usr/bin/jac`. The package includes the launcher and icons, declares runtime
+dependencies, and leaves per-user configuration intact.
+
+On December 12, 2026, the AMD64 package was built and installed successfully
+on Debian 12; the console opened and its icon appeared in GNOME. This was a
+development-machine test, not yet a clean-system acceptance test. Independent
+launcher verification, removal/reinstallation and ARM64 cross-compilation
+remain pending. See the [packaging instructions](consoles/Linux/packaging/README.md).
+
+These are development packages, not an official release. Public release will
+be reconsidered after the scientific calculator works on the AVR and Raspberry
+Pi targets. The plan is to generate distribution packages centrally on the
+AMD64 development machine, cross-compiling where required.
+
 ## Platform testing
 
 The Linux console has been built and tested on Debian 12 (x86-64, GTK 4.8.3) and Raspberry Pi OS based on Debian 13 (ARM64, GTK 4.18.6). The initial ARM64 build required no architecture-specific source changes. The newer GTK version produced API deprecation warnings; modernization remains planned. This records the initial portability test, not a complete regression test of subsequent changes.
