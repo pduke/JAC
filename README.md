@@ -93,6 +93,38 @@ be reconsidered after the scientific calculator works on the AVR and Raspberry
 Pi targets. The plan is to generate distribution packages centrally on the
 AMD64 development machine, cross-compiling where required.
 
+## Linux client installation packages (development)
+
+The static C client library, headers, pkg-config metadata, smoke test executable
+and source, Bluetooth helper and documentation can be packaged on the AMD64
+build host:
+
+```bash
+make -C libraries/Linux deb
+make -C libraries/Linux deb-arm64
+make -C libraries/Linux deb-armv6
+```
+
+The resulting `jac-client-dev_1.0.0_{amd64,arm64,armhf}.deb` packages and
+checksums are in `libraries/Linux/.build/packages/`. The armhf package is
+specifically built for ARMv6 hard-float Raspberry Pi OS 32-bit Bookworm,
+including the original Pi Zero and Zero W.
+
+After installing the appropriate local package with `sudo apt install`,
+compile an application without the JAC source repository:
+
+```bash
+gcc myapp.c $(pkg-config --cflags --libs jac-client) -o myapp
+```
+
+On December 13, 2026, installation and smoke-test operation using the installed
+client packages passed on AMD64, ARM64 (Pi 5) and ARMv6 (Pi Zero). The installed
+example was independently compiled on AMD64 and the Pi Zero. Clean-system
+acceptance testing and installed Bluetooth helper testing remain pending.
+See the [client packaging instructions](libraries/Linux/packaging/README.md)
+for build prerequisites, installation and example source locations.
+The scientific calculator will be included before the first public release.
+
 ## Platform testing
 
 The Linux console has been built and tested on Debian 12 (x86-64, GTK 4.8.3) and Raspberry Pi OS based on Debian 13 (ARM64, GTK 4.18.6). The initial ARM64 build required no architecture-specific source changes. The newer GTK version produced API deprecation warnings; modernization remains planned. This records the initial portability test, not a complete regression test of subsequent changes.

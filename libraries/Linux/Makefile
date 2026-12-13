@@ -12,13 +12,19 @@ TARGET = native
 PI_ZERO_TOOLCHAIN ?= $(HOME)/toolchains/cross-pi-gcc-12.2.0-0
 ifeq ($(TARGET),native)
   BUILD := .build/native
+else ifeq ($(TARGET),arm64)
+  BUILD := .build/arm64
+  CC := aarch64-linux-gnu-gcc
+  AR := aarch64-linux-gnu-ar
+  ARM64_SYSROOT ?= $(HOME)/Toolchains/arm64-bookworm
+  ARCH_FLAGS := --sysroot=$(ARM64_SYSROOT)
 else ifeq ($(TARGET),pi-zero)
   BUILD := .build/pi-zero
   CC := $(PI_ZERO_TOOLCHAIN)/bin/arm-linux-gnueabihf-gcc
   AR := $(PI_ZERO_TOOLCHAIN)/bin/arm-linux-gnueabihf-ar
   ARCH_FLAGS := -mcpu=arm1176jzf-s -mfpu=vfp -mfloat-abi=hard
 else
-  $(error Unknown TARGET '$(TARGET)'; use native or pi-zero)
+  $(error Unknown TARGET '$(TARGET)'; use native, arm64 or pi-zero)
 endif
 COMMON := jac-client-tx jac-client-rx jac-client-strings
 OBJECTS := $(addprefix $(BUILD)/,$(addsuffix .o,$(COMMON))) $(BUILD)/jac-serial.o $(BUILD)/jac-tcp.o $(BUILD)/jac-connection.o $(BUILD)/jac-bluetooth.o $(BUILD)/jac-spp.o
@@ -58,3 +64,13 @@ test:
 endif
 clean:
 	$(RM) -r $(BUILD)
+
+.PHONY: deb deb-arm64 deb-armv6
+deb:
+	bash packaging/build-deb.sh
+
+deb-arm64:
+	bash packaging/build-deb.sh arm64
+
+deb-armv6:
+	bash packaging/build-deb.sh armhf

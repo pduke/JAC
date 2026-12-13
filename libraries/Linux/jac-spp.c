@@ -58,7 +58,11 @@ static int helper_path(char *path,size_t size) {
     if(!slash){errno=ENOENT;return -1;}
     const char name[]="jac-spp-helper.py";
     if((size_t)(slash+1-path)+sizeof name>size){errno=ENAMETOOLONG;return -1;}
-    memcpy(slash+1,name,sizeof name);return 0;
+    memcpy(slash+1,name,sizeof name);
+    if(access(path,R_OK)==0)return 0;
+    const char installed[]="/usr/libexec/jac/jac-spp-helper.py";
+    if(sizeof installed>size){errno=ENAMETOOLONG;return -1;}
+    memcpy(path,installed,sizeof installed);return 0;
 }
 int jac_spp_open(void) {
     if(control>=0||child>0||jac_linux_stream_busy()){errno=EBUSY;return -1;}

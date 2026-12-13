@@ -5,6 +5,22 @@ POSIX serial, TCP and native RFCOMM adapters provide `jac_write()` and `jac_read
 Arduino, threads or external runtime libraries beyond libc. The application owns
 its timing and callback. One connection per process, single-threaded.
 
+## Install the development package
+
+For application development without a source checkout, use the appropriate
+`jac-client-dev` Debian package (AMD64, ARM64 or Raspberry Pi ARMv6 hard-float).
+See [packaging instructions](packaging/README.md) for build and installation
+steps. The installed library is used with:
+
+```sh
+gcc myapp.c $(pkg-config --cflags --libs jac-client) -o myapp
+```
+
+Run the packaged smoke test with `jac-smoketest --tcp 50000`, or copy its
+source from `/usr/share/doc/jac-client-dev/examples/LibrarySmokeTest/main.c`
+and build it against the installed library. These are development packages,
+not a public release.
+
 ## Build and test
 
 From the repository root:
@@ -575,3 +591,7 @@ and the Pi gadget appeared as `/dev/ttyACM1`. Select the actual device.
 
 Native tests cover descriptor handoff, reconnection, common client, serial,
 TCP and transmit buffering. The helper passes Python syntax compilation.
+
+## Debian development package
+
+See [packaging instructions](packaging/README.md) for the installable native client package.
