@@ -43,3 +43,8 @@ deb:
 deb-arm64:
 	bash packaging/build-deb.sh arm64
 .PHONY: deb deb-arm64
+
+# Standalone portable source archive (no Git checkout required).
+.PHONY: dist-source
+dist-source:
+	bash ../../packaging/build-source.sh console

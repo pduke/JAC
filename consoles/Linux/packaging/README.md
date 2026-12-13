@@ -66,12 +66,24 @@ Debian 12 AMD64 using GTK 4.8.3 and cJSON 1.7.15 in the ARM64 sysroot.
 APT installed it successfully on Raspberry Pi OS based on Debian 13. The
 console opened with its taskbar icon and displayed the connected smoke test
 with zero errors. The dependency analysis staging path and redundant GTK
-requirement were subsequently corrected; rebuild verification is pending.
+requirement were subsequently consolidated and both packages rebuilt successfully.
+ARM64 dependency analysis still emits a nonfatal staging warning.
 
 Still pending: verification that the desktop launcher resolves to the packaged
 executable rather than any existing development launcher; clean-system
-installation and removal/reinstallation on both architectures, plus native
-and ARM64 rebuild verification after the packaging cleanup.
+installation and removal/reinstallation on both architectures.
 A clean virtual machine will be used for AMD64 acceptance testing; the Raspberry
 Pi 5 will be used for ARM64 package and calculator development testing.
 No official release has been approved.
+
+## Portable source distribution
+
+Run `make -C consoles/Linux dist-source` from the project root to generate
+`jac-console-source-1.0.0.tar.gz` and its SHA256 checksum in the component
+`.build/packages/` directory. The archive preserves required source paths,
+includes the license, build instructions and protocol, and excludes compiled
+outputs. Extract it and read its top-level README.md. No Git checkout required.
+
+The master distribution update creates the missing `DEBIAN/` directory in the
+ARM64 dependency-analysis staging tree. This addresses the previously recorded
+staging warning; verification on the ARM64 sysroot is pending.

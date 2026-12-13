@@ -42,7 +42,7 @@ GLIBC dependencies are derived from the executable version requirements,
 and unexpected shared libraries cause the build to fail. No chroot or
 sudo is required to build this package. Installation, independent compilation against the installed library, and
 TCP smoke-test operation on the original Pi Zero were verified on December 13,
-2026. Portable source distribution remains pending.
+2026.
 
 All three client packages were built on the AMD64 host and tested on existing
 development systems. Their declared runtime dependencies match, including
@@ -52,3 +52,15 @@ helper remain to be verified. The ARM64 dependency analysis still emits a
 nonfatal dpkg-shlibdeps staging warning. The scientific calculator will be
 added to the client distributions before the first public release.
 No public release yet.
+
+## Portable source distribution
+
+Run `make -C libraries/Linux dist-source` from the project root to generate
+`jac-client-source-1.0.0.tar.gz` and its SHA256 checksum in the component
+`.build/packages/` directory. The archive preserves required source paths,
+includes the license, build instructions and protocol, and excludes compiled
+outputs. Extract it and read its top-level README.md. No Git checkout required.
+
+The master distribution update creates the missing `DEBIAN/` directory in the
+ARM64 dependency-analysis staging tree. This addresses the previously recorded
+staging warning; verification on the ARM64 sysroot is pending.

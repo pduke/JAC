@@ -174,3 +174,40 @@ Developers can regenerate the Arduino ZIP with `make -C libraries/Arduino packag
 ## License
 
 [MIT](LICENSE)
+
+## Portable Linux source distributions
+
+For Linux systems where our Debian binary packages are unsuitable, generate
+standalone source archives (no Git checkout required for recipients):
+
+```sh
+make -C consoles/Linux dist-source
+make -C libraries/Linux dist-source
+```
+
+Each component's `.build/packages/` directory receives a versioned `.tar.gz`
+and SHA256 checksum. Extract the archive and follow its top-level README.md.
+The archives are generated from the current source tree, include the required
+shared sources or headers and omit build outputs. These are development
+packages; the public release and calculator examples remain pending.
+
+## Build all development distributions
+
+On the AMD64 development host, after configuring the native build dependencies,
+ARM64 Bookworm sysroot and Pi Zero cross-toolchain described in the component
+packaging guides, run:
+
+```sh
+make test-embedded
+make dist
+(cd .build/distributions && sha256sum -c SHA256SUMS)
+```
+
+The master build generates five Debian packages, two standalone Linux source
+archives and the two existing embedded ZIPs, then collects them with a checksum
+manifest in the ignored `.build/distributions/` directory. The ARM64 dependency
+analysis requests sudo access to the target sysroot. Individual targets
+`dist-linux`, `dist-source` and `dist-embedded` are also available. The embedded
+ZIPs continue to be generated in the tracked `downloads/` directory.
+This is local development packaging only; it does not create or publish a release.
+The calculator and final acceptance testing remain prerequisites for release review.

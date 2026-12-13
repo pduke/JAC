@@ -78,6 +78,7 @@ if [[ -n "$sysroot" ]]; then
     # Use the target's dpkg database and paths, not the host's package metadata.
     target_work=$(sudo chroot "$sysroot" mktemp -d /tmp/jac-package.XXXXXXXX)
     sudo install -D -m644 "$work/debian/control" "$sysroot$target_work/debian/control"
+    sudo install -d "$sysroot$target_work/debian/jac-console/DEBIAN"
     sudo install -D -m755 "$stage/usr/bin/jac" "$sysroot$target_work/debian/jac-console/usr/bin/jac"
     deps=$(sudo chroot "$sysroot" /bin/sh -c 'cd "$1" && LC_ALL=C dpkg-shlibdeps -O -edebian/jac-console/usr/bin/jac' sh "$target_work")
 else

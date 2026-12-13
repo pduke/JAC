@@ -93,6 +93,7 @@ if [[ "$arch" == armhf ]]; then
 elif [[ -n "$sysroot" ]]; then
     target_work=$(sudo chroot "$sysroot" mktemp -d /tmp/jac-client-package.XXXXXXXX)
     sudo install -D -m644 "$work/debian/control" "$sysroot$target_work/debian/control"
+    sudo install -d "$sysroot$target_work/debian/jac-client-dev/DEBIAN"
     sudo install -D -m755 "$stage/usr/bin/jac-smoketest" "$sysroot$target_work/debian/jac-client-dev/usr/bin/jac-smoketest"
     deps=$(sudo chroot "$sysroot" /bin/sh -c 'cd "$1" && LC_ALL=C dpkg-shlibdeps -O -edebian/jac-client-dev/usr/bin/jac-smoketest' sh "$target_work")
 else

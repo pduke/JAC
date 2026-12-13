@@ -74,3 +74,8 @@ deb-arm64:
 
 deb-armv6:
 	bash packaging/build-deb.sh armhf
+
+# Standalone portable source archive (no Git checkout required).
+.PHONY: dist-source
+dist-source:
+	bash ../../packaging/build-source.sh client

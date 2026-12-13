@@ -17,7 +17,7 @@ stage:
 	rm -rf "$(STAGE)"
 	mkdir -p "$(STAGE)/src" "$(STAGE)/examples/LibrarySmokeTest"
 	cp $(COMMON)/jac-client-tx.c $(COMMON)/jac-client-rx.c $(COMMON)/jac-client.h $(COMMON)/jac-client-values.h $(COMMON)/jac-client-strings.h $(COMMON)/jac-client-strings.c JACClient.cpp JACClient.h "$(STAGE)/src/"
-	cp library.properties "$(STAGE)/"
+	cp library.properties README.md ../../LICENSE "$(STAGE)/"
 	cp $(SKETCH)/LibrarySmokeTest.ino "$(STAGE)/examples/LibrarySmokeTest/"
 test:
 	mkdir -p .build/test
