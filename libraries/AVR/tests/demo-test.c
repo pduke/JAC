@@ -29,7 +29,9 @@ int main(void) {
     advance(999); loop(); assert(!used); advance(1); loop(); assert(strstr(tx,"DATETIME")); clear();
     rx="{\"REP\":\"DATETIME\",\"YEAR\":\"2026\",\"MONTH\":\"12\",\"DAY\":\"4\",\"HOUR\":\"7\",\"MINUTE\":\"0\",\"SECOND\":\"0\",\"WEEKDAY\":\"5\"}\n";
     loop(); assert(strstr(tx,"\"REQ\":\"BLANK\"")); assert(strstr(tx,"\"REQ\":\"ADDSWITCH\"")); assert(strstr(tx,"\"GRAVITY\":\"CENTER\"")); clear();
-    rx="{\"REP\":\"DISCONNECT\"}\n{\"REP\":\"CONNECT\"}\n"; loop(); assert(!used);
+    rx="{\"REP\":\"DISCONNECT\"}\n{\"REP\":\"CONNECT\"}\n"; loop(); assert(!strcmp(tx,"{\"REQ\":\"DATETIME\"}\n")); clear();
+    rx="{\"REP\":\"DATETIME\",\"YEAR\":\"2026\",\"MONTH\":\"12\",\"DAY\":\"4\",\"HOUR\":\"7\",\"MINUTE\":\"0\",\"SECOND\":\"0\",\"WEEKDAY\":\"5\"}\n";
+    loop(); assert(strstr(tx,"\"REQ\":\"BLANK\"")); clear();
     advance(1000); loop(); assert(strstr(tx,"\"TEXT\":\"1\"")); clear();
     rx="{\"REP\":\"ACTION\",\"ID\":\"2\"}\n{\"REP\":\"ACTION\",\"ID\":\"3\",\"STATE\":\"ON\"}\n";
     loop(); assert(strstr(tx,"\"TEXT\":\"0\"")); assert(PORTB&_BV(PB5));

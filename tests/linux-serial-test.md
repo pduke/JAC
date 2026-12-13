@@ -1,6 +1,6 @@
 # Linux serial test — JAC 1.0
 
-First test the console without connecting a microcontroller: manual test suites, window geometry and settings must still work. Then upload `examples/SerialSmokeTest/SerialSmokeTest.ino` using the Arduino IDE. Close the IDE serial monitor before connecting JAC. Select the board's actual serial device and 115200 baud, 8 data bits, no parity, one stop bit, no flow control. Select Connect. The LED should turn steady green as soon as the driver opens. The microcontroller requests DATETIME until it receives a reply; then it paints the test screen. Observe the counter; use Reset counter and Board LED. Diagnostics should contain RX/TX and connection entries, with manual test controls disabled. Disconnect: screen stays visible, LED blinks red and manual tests become available. Reconnect, resetting the board if the sketch has already initialized. Check auto-connect and reconnect separately after the basic test succeeds. On permission errors check the user's serial device group (typically dialout on Debian) and log out/in after any membership change. The example is a smoke test, not the embedded JAC library or a robust reconnecting application.
+First test the console without connecting a microcontroller: manual test suites, window geometry and settings must still work. Then upload the updated Arduino `libraries/Arduino/examples/LibrarySmokeTest/LibrarySmokeTest.ino` using the Arduino IDE. Close the IDE serial monitor before connecting JAC. Select the board's actual serial device and 115200 baud, 8 data bits, no parity, one stop bit, no flow control. Select Connect. The console connection indicator blinks while waiting for DATETIME and turns steady green after the console processes the request and queues its reply. The client then paints the test screen. Observe the counter; use Reset counter and Board LED. Diagnostics should contain RX/TX and connection entries, with manual test controls disabled throughout the handshake and live session. Disconnect: the test screen is restored, the LED blinks red, and manual tests become available. Reconnect without resetting the board; the client should request DATETIME again and redraw its current values. Check auto-connect and reconnect separately. On permission errors check the user's serial device group (typically dialout on Debian) and log out/in after any membership change.
 
 Standalone transport test (no GTK needed), from repository root:
 
@@ -11,9 +11,9 @@ cc -Wall -Wextra -Werror -O2 tests/linux-serial-transport-test.c consoles/Linux/
 
 Tests use a local pseudo-terminal pair to verify input fragmentation, CRLF, blank lines, exact 64 KiB boundary, oversized and NUL-containing frame recovery, outgoing framing, disconnect detection and discarding stale queues. These do not validate physical hardware or GTK integration.
 
-## Connection notifications (draft 0.16)
+## Connection notifications (draft 0.17)
 
-With the updated library smoke test loaded, verify that Diagnostics shows TX `{"REP":"CONNECT"}` on connect or auto-reconnect, and TX `{"REP":"DISCONNECT"}` on manual disconnect. Routine communications logging must be enabled. Manual diagnostics become available only after the orderly disconnect attempt completes. The smoke test ignores these replies and continues its existing behavior. Unexpected unplug cannot deliver DISCONNECT. Normal window close also attempts DISCONNECT. The pseudo-terminal transport test now verifies notification ordering and bounded output draining before closure; it does not prove delivery to physical hardware.
+With the updated library smoke test loaded, verify that Diagnostics shows TX `{"REP":"CONNECT"}` on connect or auto-reconnect, and TX `{"REP":"DISCONNECT"}` on manual disconnect. Routine communications logging must be enabled. Manual diagnostics become available only after the orderly disconnect attempt completes. The updated smoke tests honor CONNECT and request DATETIME again before repainting. Unexpected unplug cannot deliver DISCONNECT. Normal window close also attempts DISCONNECT. The pseudo-terminal transport test now verifies notification ordering and bounded output draining before closure; it does not prove delivery to physical hardware.
 
 
 ## Custom serial devices and virtual serial cable
@@ -63,3 +63,28 @@ GTK regression checklist:
 The standalone transport regression also exercises opening and reopening a
 PTY using a symbolic-link alias. The aliases here are created by socat or the
 test, not stored in the source repository.
+
+## Hardware UART session recovery (December 12, 2026)
+
+The Pi Zero hardware UART remains open when the host USB serial adapter
+is unplugged. In the latest buffered-transport hardware test, JAC reopened
+the adapter and logged CONNECT, but the client continued sending SETTEXT
+without repainting. USB gadget and TCP/IP regressions passed; Bluetooth
+worked after the desktop reboot. The exact reason the initial CONNECT
+was not effective remains unconfirmed.
+
+The console now precedes serial CONNECT with an empty line to terminate a
+partial incoming reply at the client. All transports retry CONNECT every
+one second until a valid DATETIME request is processed and the reply queued.
+Other valid requests are discarded while waiting; the indicator continues
+blinking, manual testing remains locked, and Cancel closes the transport.
+The application page is selected only after the DATETIME exchange. No retry
+limit or UNKNOWNID trigger is used. No retries accumulate behind a blocked
+console output queue. The Linux demo already honors CONNECT; the AVR and
+Arduino smoke tests now do so as well. The PTY test exercises a partial
+reply and missed first notification; the console test checks the indefinite
+retry timing and stop/restart policy. The operator confirmed physical UART recovery using the rebuilt GTK console on December 12. The exact reason the original single CONNECT failed remains unconfirmed. The following is the repeatable hardware test procedure: turn the LED on, unplug the host adapter, wait several
+seconds and replug it without restarting the Pi application. Verify the new
+live screen is rebuilt, the LED is still on, and the counter continued. Repeat
+several times. Check the log for DATETIME, BLANK and, if needed, the CONNECT
+retry. Repeat a normal disconnect/reconnect. Detailed retry timing and all edge cases were not individually reported during the successful hardware retest.

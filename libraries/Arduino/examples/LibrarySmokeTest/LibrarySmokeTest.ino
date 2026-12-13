@@ -47,7 +47,12 @@ static void update() {
     jac_settext(1, p); jac_send();
 }
 void jac_receive(uint8_t action, uint16_t id, uint8_t field, const char *value) {
-    if (action == JAC_DATETIME && field == JAC_END) {
+    if (action == JAC_CONNECT && field == JAC_END) {
+        ready = paintPending = false;
+        lastProbe = millis() - 1000UL;
+    } else if (action == JAC_DISCONNECT && field == JAC_END) {
+        ready = paintPending = false;
+    } else if (action == JAC_DATETIME && field == JAC_END) {
         if (!ready) paintPending = true;
     } else if (action == JAC_ACTION && ready) {
         if (id == 2 && field == JAC_END) resetPending = true;

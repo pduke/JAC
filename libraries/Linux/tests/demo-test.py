@@ -55,6 +55,17 @@ try:
     receive(lambda x: x['REQ']=='SETTEXT' and int(x['TEXT'])>=3)
     send(REP='ACTION', ID='2')
     receive(lambda x: x['REQ']=='SETTEXT' and x['TEXT']=='0')
+    # Host adapter disappears but target UART stays open. No DISCONNECT.
+    # Simulate a truncated old reply and a lost first CONNECT notification.
+    os.write(master, b'{"REP":"ACT')
+    receive(lambda x: x['REQ']=='SETTEXT' and int(x['TEXT'])>=1)
+    # The console's serial CONNECT prefix restores the line boundary.
+    os.write(master, b'\n{"REP":"CONNECT"}\n')
+    receive(lambda x: x['REQ']=='DATETIME')
+    send(REP='DATETIME', YEAR='2026', MONTH='12', DAY='8', HOUR='19', MINUTE='0', SECOND='0', WEEKDAY='2')
+    receive(lambda x: x['REQ']=='BLANK')
+    receive(lambda x: x['REQ']=='ADDSWITCH' and x['STATE']=='ON')
+    receive(lambda x: x['REQ']=='SETTEXT' and int(x['TEXT'])>=1)
     # Replace the PTY behind the configured device path, like RFCOMM recreation.
     os.unlink(path)
     os.close(master); os.close(slave)

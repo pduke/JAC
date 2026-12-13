@@ -77,8 +77,7 @@ pre-paired devices and explicit channel selection, after introducing a shared
 nonblocking transmit ring. The console now opens on Configuration, selects
 Application on connection, and Diagnostics on disconnection only when the
 Application page is visible. Configuration and Diagnostics stay selected
-when disconnected from those pages. Native Bluetooth
-link-loss recovery remains to be physically tested.
+when disconnected from those pages. Native Bluetooth application-restart recovery has since passed; physical Bluetooth adapter removal remains unverified.
 See the [Linux client test results](libraries/Linux/README.md#physical-transport-regression--december-10-2026).
 
 The Linux console includes a Bluetooth device scan and selection UI using
@@ -90,8 +89,10 @@ temporary graphical confirmation agent, physically verified on December 11.
 Standard SPP service registration, automatic channel lookup with retry,
 headless automatic pairing acceptance in temporary pairing mode, and
 reconnection after application restart were verified on December 11. The
-final continuous pairing mode is implemented; its hardware verification is pending. See the
+final continuous pairing mode was verified on the Pi Zero. See the
 [SPP setup and test procedure](libraries/Linux/README.md#standard-bluetooth-spp).
+
+On December 12, USB gadget serial (including cable removal/reinsertion), TCP/IP and native Bluetooth operation after a desktop reboot passed with the shared transmit buffering. Hardware UART adapter recovery initially failed to synchronize. Protocol draft 0.17 now requires a common CONNECT/DATETIME handshake across all transports; the operator confirmed successful physical UART recovery with this change. The other transports were tested before the final handshake change; their post-change physical regression remains open.
 
 ## Downloads
 

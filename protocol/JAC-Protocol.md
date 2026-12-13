@@ -1,7 +1,7 @@
 # JAC Protocol
 
 **JSON Automation Console (JAC 1.0)**  
-Working draft 0.16 — December 4, 2026  
+Working draft 0.17 — December 12, 2026  
 Original JAC design: Paul Duke, 2012–2013
 
 ## 1. Purpose and design requirements
@@ -36,11 +36,11 @@ Every object contains exactly one of these direction identifiers. The names iden
 
 Messages are processed in receive order. Communication is asynchronous and does not require routine acknowledgments or transaction numbers. The Linux console accepts LF and CRLF, ignores empty lines, and limits each incoming JSON message to 65,536 bytes (excluding the line ending). An overlong line or embedded NUL is rejected once and discarded through the next LF. Incomplete input and any remaining queued output are discarded on disconnection; orderly closure attempts to drain output first. Input must be valid UTF-8. The console must not assume unlimited receive capacity on the embedded device.
 
-No mandatory handshake or automatic startup request is issued by the console. A client may request DATETIME and wait for its reply to establish application-level readiness. BLANK remains an ordinary request without an acknowledgment. USB serial uses the user-configured driver settings (default 115200 8N1, no flow control). The console processes incoming requests as soon as the transport opens.
+A DATETIME exchange establishes application-level readiness on every new transport connection. BLANK remains an ordinary request without an acknowledgment. USB serial uses the user-configured driver settings (default 115200 8N1, no flow control). The console ignores otherwise valid non-DATETIME requests until the exchange succeeds; manual test mode is unaffected.
 
 ### 2.1 Connection lifecycle notifications
 
-After a successful transport open (including automatic reconnection), the console queues `{"REP":"CONNECT"}` before processing client requests or queuing normal replies. Before an intentional disconnect or normal console shutdown it attempts to send `{"REP":"DISCONNECT"}` as the final message. Both are unsolicited, carry no other fields, and require no acknowledgment. The Linux console makes a bounded best-effort output drain (up to 250 ms) before closing; delivery is not guaranteed. Unexpected connection loss cannot be reported over the failed link. Serial auto-reset may cause the client to miss CONNECT. DATETIME remains an optional startup synchronization request. A client may ignore either notification. The common streaming client callback reports `JAC_CONNECT` or `JAC_DISCONNECT` with ID zero, `JAC_END` and NULL after validating the entire line. No new REQ commands are introduced.
+After a successful transport open (including automatic reconnection), the console queues `{"REP":"CONNECT"}`. It repeats CONNECT at one-second intervals until a valid `{"REQ":"DATETIME"}` has been processed and the reply queued. Retries continue until synchronization, cancellation or transport failure; a blocked output queue is not filled with duplicate retries. Serial CONNECT is prefixed by an empty line to restore framing. The client must honor every CONNECT even when already running: suspend screen updates, request DATETIME, wait for its validated reply, then redraw current application state. Repeated CONNECT must not reset equipment state. DATETIME may also be requested during normal operation. Before an intentional disconnect or normal console shutdown the console attempts to send `{"REP":"DISCONNECT"}` as the final message. Both notifications carry no other fields. The Linux console makes a bounded best-effort output drain (up to 250 ms) before closing; delivery is not guaranteed. Unexpected connection loss cannot be reported over the failed link. The common streaming client callback reports `JAC_CONNECT` or `JAC_DISCONNECT` with ID zero, `JAC_END` and NULL after validating the entire line. No new wire commands or library API changes are introduced.
 
 ## 3. Screen construction and layout
 
@@ -472,7 +472,7 @@ The console displays a running error count in a corner of its own interface, vis
 
 JAC does not provide built-in encryption, peer authentication, message integrity protection or access control. Its JSON messages are plaintext at the protocol layer. Password masking and routine diagnostic redaction are privacy features, not security mechanisms. Passwords and other sensitive values remain visible to anyone able to monitor unprotected traffic. Rejected requests can also appear unredacted in displayed or saved error logs (see Section 8.2).
 
-Direct USB serial connections can reduce exposure by requiring access to the equipment. Bluetooth can support proximity-based operation, but range is not a security boundary; use appropriate pairing and encryption where supported. TCP/IP connections should be restricted to trusted networks or protected using established mechanisms such as VPNs or SSH tunnels. Do not expose an unprotected JAC endpoint directly to the public Internet. USB serial is currently implemented in the Linux console; Bluetooth and TCP/IP are planned transports.
+Direct USB serial connections can reduce exposure by requiring access to the equipment. Bluetooth can support proximity-based operation, but range is not a security boundary; use appropriate pairing and encryption where supported. TCP/IP connections should be restricted to trusted networks or protected using established mechanisms such as VPNs or SSH tunnels. Do not expose an unprotected JAC endpoint directly to the public Internet. The Linux console implements serial (including USB serial), native Bluetooth Classic RFCOMM/SPP and TCP/IP.
 
 Authentication, authorization, validation of operator commands and operational safety are the responsibility of the client application and deployment. JAC is not a security boundary or a safety-critical control system. The protocol intentionally leaves communications protection to the transport and deployment rather than imposing cryptographic overhead on resource-constrained clients.
 
@@ -490,7 +490,7 @@ Authentication, authorization, validation of operator commands and operational s
 
 ## 10. Remaining implementation details and validation
 
-The Linux console implements the 40 approved commands. Desktop layout and physical Arduino serial smoke tests, including automatic connection and reconnection, have passed. Comprehensive validation, client libraries and additional transports remain pending. The following are open details, not additional approved requirements:
+The Linux console implements the 40 approved commands. Desktop layout and physical Arduino serial smoke tests, including automatic connection and reconnection, have passed. Native AVR, Arduino and Linux client libraries are implemented. The Linux console supports serial, native Bluetooth Classic RFCOMM/SPP and TCP/IP. Physical transport and recovery tests have passed; draft 0.17 handshake recovery was subsequently verified on hardware UART. Further platform and release validation remains open. The following are open details, not additional approved requirements:
 
 - Validate UTF-8 and 64 KiB receive/message limits over physical hardware; determine embedded buffer sizing and flow control under load.
 - Numeric ranges, invalid input policies, unknown or duplicate JSON fields, and optional-field validation.
@@ -537,3 +537,4 @@ These provide implementation reference, not a normative JAC 1.0 specification. G
 | 0.14 | 2026-12-02 | Implement Linux serial transport and define framing, startup, connection loss and receive limits; hardware validation pending |
 | 0.15 | 2026-12-02 | Broaden client scope, plan Linux C client library, document security limitations and update validation status; no wire protocol changes |
 | 0.16 | 2026-12-04 | Add unsolicited CONNECT and DISCONNECT notifications; no new REQ commands |
+| 0.17 | 2026-12-12 | Require CONNECT/DATETIME startup synchronization across transports |

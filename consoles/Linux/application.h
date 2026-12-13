@@ -20,7 +20,10 @@ JacApplication *jac_application_new(JacDiagnostics *diagnostics, GtkOverlay *ove
 typedef void (*JacModeHandler)(gpointer data, gboolean application_mode, const char *title);
 void jac_application_set_host(JacApplication *a, GtkWidget *display, JacModeHandler handler, gpointer data);
 GtkWidget *jac_application_page(JacApplication *a);
-void jac_application_receive(JacApplication *a, const char *line);
+typedef enum { JAC_RECEIVE_OK, JAC_RECEIVE_ERROR, JAC_RECEIVE_UNKNOWN_ID, JAC_RECEIVE_DATETIME, JAC_RECEIVE_WAITING } JacReceiveResult;
+JacReceiveResult jac_application_receive(JacApplication *a, const char *line);
+/* While waiting for DATETIME, do not dispatch stale application requests. */
+JacReceiveResult jac_application_receive_live(JacApplication *a, const char *line, gboolean waiting);
 typedef gboolean (*JacSend)(gpointer data, const char *line);
 /* Attaching a sender parks the local test screen and creates a blank live
  * screen; detaching discards the live screen and restores local testing. */

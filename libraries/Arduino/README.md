@@ -130,8 +130,7 @@ The Uno has not yet been physically tested in this development increment.
 One stream is supported; reads are nonblocking, writes may block for buffer
 space. Do not call from interrupts. `jac_end()` detaches. AVR `F()` overloads
 read program memory. No XON/XOFF is implemented by this adapter. The sketch
-probes DATETIME until a validated response arrives. Other transports may need
-application-specific reconnection handling.
+probes DATETIME until a validated response arrives. CONNECT restarts that exchange and redraws the current values; DISCONNECT suspends screen updates. Other transports may need application-specific reconnection handling.
 
 Host simulation alone does not measure AVR memory or exercise real Arduino hardware.
 

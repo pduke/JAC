@@ -1,6 +1,7 @@
 /* JAC - JSON Automation Console | Paul Duke | MIT */
 #define _DEFAULT_SOURCE
 #include "../consoles/Linux/communications.h"
+#include "../consoles/Linux/serial-session.h"
 #include <assert.h>
 #include <errno.h>
 #include <fcntl.h>
@@ -40,13 +41,29 @@ int main(void){
     assert(!jac_comm_send(c,"not connected"));assert(jac_comm_open(c,alias,9600,8,"None",1,"None"));
     put(c,master,"new\n",4);assert(lines==5&&!strcmp(received,"new"));
     assert(jac_comm_poll(c));assert(read(master,buf,sizeof buf)<0&&errno==EAGAIN);
-    assert(jac_comm_send(c,"{\"REP\":\"CONNECT\"}"));
+    assert(!jac_comm_output_pending(c));
+    assert(jac_comm_send_connect(c));
+    assert(jac_comm_output_pending(c));
     assert(jac_comm_send(c,"{\"REP\":\"DISCONNECT\"}"));
-    assert(jac_comm_flush(c,250));jac_comm_close(c);
+    assert(jac_comm_flush(c,250));assert(!jac_comm_output_pending(c));jac_comm_close(c);
     memset(buf,0,sizeof buf);n=read(master,buf,sizeof buf-1);
-    assert(n>0&&!strcmp(buf,"{\"REP\":\"CONNECT\"}\n{\"REP\":\"DISCONNECT\"}\n"));
+    assert(n>0&&!strcmp(buf,"\n{\"REP\":\"CONNECT\"}\n{\"REP\":\"DISCONNECT\"}\n"));
     assert(jac_comm_open(c,alias,115200,8,"None",1,"None"));
     close(master);assert(!jac_comm_poll(c));assert(!jac_comm_connected(c));
     assert(unlink(alias)==0);assert(rmdir(dir)==0);
+    JacSerialSession session;
+    jac_serial_session_start(&session,100);
+    assert(!jac_serial_session_retry(&session,1099));
+    assert(jac_serial_session_retry(&session,1100));
+    assert(!jac_serial_session_retry(&session,1101));
+    for(int64_t now=2100;now<=60100;now+=1000)
+        assert(jac_serial_session_retry(&session,now));
+    jac_serial_session_stop(&session); /* successful DATETIME or disconnect */
+    assert(!jac_serial_session_retry(&session,61100));
+    jac_serial_session_start(&session,62000);
+    assert(!jac_serial_session_retry(&session,62999));
+    assert(jac_serial_session_retry(&session,63000));
+    jac_serial_session_stop(&session);
+    assert(!jac_serial_session_retry(&session,64000));
     jac_comm_free(c);puts("Serial transport tests passed");return 0;
 }

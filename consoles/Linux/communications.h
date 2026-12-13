@@ -18,6 +18,10 @@ bool jac_comm_adopt_bluetooth(JacCommunications *c, int fd);
 void jac_comm_close(JacCommunications *c);
 bool jac_comm_connected(const JacCommunications *c);
 bool jac_comm_send(JacCommunications *c, const char *line);
+/* On serial, terminate any partial reply left in the remote parser first. */
+bool jac_comm_send_connect(JacCommunications *c);
+/* Do not accumulate retry notifications behind a blocked transport. */
+bool jac_comm_output_pending(const JacCommunications *c);
 /* Poll without blocking; false means the device is closed. */
 bool jac_comm_poll(JacCommunications *c);
 /* Best-effort bounded output drain for orderly disconnect; no RX callbacks. */

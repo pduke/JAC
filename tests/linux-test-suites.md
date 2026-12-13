@@ -72,3 +72,18 @@ updated console working on paul-i5, including TCP and RFCOMM live/test
 screen switching, and subsequent USB gadget and UART regression tests.
 The individual transient-dialog, cancellation, presentation and shutdown
 edge cases above have not all been separately confirmed.
+
+## CONNECT/DATETIME handshake (all transports)
+
+With a transport open but no responding client, verify that the connection
+indicator blinks, status says Waiting for DATETIME, and manual testing is
+locked. Observe repeated CONNECT notifications about one second apart,
+including after ten seconds without a response. Send a valid SETTEXT before
+DATETIME and verify no controls or UNKNOWNID errors result. Send an invalid
+DATETIME request (e.g. an unexpected field) and verify it does not finish the
+handshake. Send a valid DATETIME request and verify the reply is queued,
+retries stop, the indicator becomes green and Application is selected.
+Send BLANK and draw a screen, then request DATETIME again during normal
+operation and verify it does not clear the screen. Cancel while waiting and
+verify retry stops and manual testing returns. Repeat over serial, TCP/IP and
+Bluetooth, including automatic reconnect and application mode. Physical UART adapter recovery with the new handshake passed on December 12 using the GTK console. The full checklist and post-change physical checks of the other transports remain open; earlier transport tests passed before the handshake change.

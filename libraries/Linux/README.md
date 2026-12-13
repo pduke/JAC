@@ -156,7 +156,7 @@ Call the connection poll frequently even when no application data changes. The d
 including after protocol CONNECT on an otherwise intact serial stream. An
 explicit DISCONNECT suppresses updates without changing application state.
 Abrupt console-only loss on an intact serial link cannot always be detected;
-a subsequent CONNECT notification triggers redraw. TCP has no idle-peer timeout.
+a subsequent CONNECT notification triggers redraw. The console now repeats CONNECT once per second until it processes a valid DATETIME request, on all transports. The existing Linux demo already supports this exchange. TCP has no idle-peer timeout.
 
 
 For your own C application, supply `jac_receive`, include `../common` and this
@@ -463,12 +463,7 @@ connection failed during screen construction; strace confirmed a one-byte
 `send()` returned `EAGAIN`. The shared 16 KiB managed transmit ring batches
 output, retains partial writes and retries transient backpressure without
 blocking. The subsequent physical test passed. The console connection
-indicator visibly blinked during the Bluetooth connection attempt. Native
-Bluetooth disconnect/reconnect and adapter-loss recovery have not been
-separately confirmed; the earlier manual RFCOMM recovery tests are not a
-substitute. Repeat physical regression tests for serial and TCP after the
-shared buffering change. SDP advertisement, UUID discovery and pairing
-management remain planned.
+indicator visibly blinked during the Bluetooth connection attempt. Native Bluetooth reconnection after application restart was subsequently verified with standard SPP. Physical Bluetooth adapter removal remains unverified. Serial and TCP regression results after buffering are recorded below. SDP advertisement, UUID discovery and pairing management are implemented in the standard SPP mode described next.
 
 
 ## Standard Bluetooth SPP
@@ -544,7 +539,7 @@ were not conclusively diagnosed; closing leftover agents and retrying worked.
 The one-second SPP retry recovered the observed transient refusal; its root
 cause is not established.
 
-The final always-available pairing mode still needs physical verification:
+The operator verified the final always-available pairing mode on the Pi Zero on December 11. The following is a reproducible test procedure; not every edge case has been verified:
 
 1. Start the Pi application with the ordinary Bluetooth command and no terminal
    authentication agent. Remove only the intended test pairing using each
@@ -557,8 +552,26 @@ The final always-available pairing mode still needs physical verification:
 4. Verify another new pairing is possible after the first successful pairing.
 5. Test actual adapter loss, console rejection, cancellation during SPP retry,
    service removal and adapter settings restoration separately.
-6. Repeat physical serial, TCP and explicit-channel Bluetooth regression tests
-   after the shared buffering change.
+6. Repeat physical explicit-channel Bluetooth regression after the shared buffering change if needed. The standard SPP, serial and TCP results are recorded below.
+
+### December 12 physical regression and handshake recovery
+
+| Transport | After shared TX buffering | After draft 0.17 handshake |
+| --- | --- | --- |
+| Hardware UART | Normal operation; adapter recovery initially failed | Adapter removal/reinsertion recovery passed |
+| USB gadget serial | Passed, including cable removal/reinsertion | Not physically repeated |
+| TCP/IP | Passed | Not physically repeated |
+| Native Bluetooth SPP | Operation after desktop reboot passed | Not physically repeated |
+
+The hardware UART remained open on the Pi when the desktop USB adapter was
+removed. The original single CONNECT did not restore the screen; its exact
+failure mechanism was not established. The console now retries CONNECT until
+DATETIME is processed, using the same handshake for all transports. Serial
+CONNECT is prefixed with an empty line for framing recovery. The existing
+Linux smoke-test executable required no changes. The operator confirmed
+successful UART recovery after rebuilding the console. USB gadget device
+numbers may change: the Leonardo occupied `/dev/ttyACM0` during the test,
+and the Pi gadget appeared as `/dev/ttyACM1`. Select the actual device.
 
 Native tests cover descriptor handoff, reconnection, common client, serial,
 TCP and transmit buffering. The helper passes Python syntax compilation.

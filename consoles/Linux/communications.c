@@ -96,6 +96,13 @@ bool jac_comm_send(JacCommunications *c,const char *line) {
     if(n+1>TX_LIMIT-c->tx_end){memmove(c->tx,c->tx+c->tx_start,pending);c->tx_start=0;c->tx_end=pending;}
     memcpy(c->tx+c->tx_end,line,n);c->tx_end+=n;c->tx[c->tx_end++]='\n';return true;
 }
+bool jac_comm_output_pending(const JacCommunications *c) {
+    return c && c->tx_end>c->tx_start;
+}
+bool jac_comm_send_connect(JacCommunications *c) {
+    if(!jac_comm_connected(c))return false;
+    return (c->tcp || jac_comm_send(c,"")) && jac_comm_send(c,"{\"REP\":\"CONNECT\"}");
+}
 static void feed(JacCommunications *c,unsigned char ch) {
     if(ch=='\n') {
         if(!c->discard) {

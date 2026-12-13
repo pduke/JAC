@@ -9,6 +9,7 @@
  */
 #include "configuration.h"
 #include "communications.h"
+#include "serial-session.h"
 #include "../../libraries/Linux/jac-rfcomm-socket.h"
 #include <poll.h>
 #include <cjson/cJSON.h>
@@ -55,6 +56,7 @@ struct JacConfiguration {
     guint comm_timer;
     gboolean retry, connecting;
     gint64 next_attempt;
+    JacSerialSession serial_session;
     GPtrArray *paths;
     GHashTable *pending_devices;
     char *selected, *filename;
@@ -661,14 +663,14 @@ static void refresh_clicked(GtkButton *b,gpointer data) {(void)b;refresh(data);}
 static void draw_led(GtkDrawingArea *area,cairo_t *cr,int w,int h,gpointer data) {
     (void)area;JacConfiguration *c=data;
     cairo_arc(cr,w/2.0,h/2.0,6,0,2*G_PI);
-    if(jac_comm_connected(c->comm)) cairo_set_source_rgb(cr,0.15,0.64,0.41);
-    else if(c->connecting || c->retry) cairo_set_source_rgb(cr,c->lit?0.90:0.28,c->lit?0.65:0.20,0.04);
+    if(jac_comm_connected(c->comm) && !c->serial_session.active) cairo_set_source_rgb(cr,0.15,0.64,0.41);
+    else if(c->connecting || c->retry || c->serial_session.active) cairo_set_source_rgb(cr,c->lit?0.90:0.28,c->lit?0.65:0.20,0.04);
     else cairo_set_source_rgb(cr,c->lit?0.88:0.27,c->lit?0.12:0.045,c->lit?0.12:0.045);
     cairo_fill(cr);
 }
 static gboolean blink(gpointer data) {
     JacConfiguration *c=data;
-    gint64 interval=(c->connecting||c->retry)?250000:1000000;
+    gint64 interval=(c->connecting||c->retry||c->serial_session.active)?250000:1000000;
     c->lit=(g_get_monotonic_time()/interval)%2==0;
     gtk_widget_queue_draw(c->led);return G_SOURCE_CONTINUE;
 }
@@ -872,7 +874,7 @@ static void restore_mapped(GtkWidget *widget,gpointer data) {
 /* Queue and flush the last notification before enabling local testing or closing.
  * A blocked or lost device must not prevent the operator from disconnecting. */
 static void send_notification(JacConfiguration *c, const char *line) {
-    if (!jac_comm_send(c->comm,line)) {
+    if (!(strcmp(line,"{\"REP\":\"CONNECT\"}")==0 ? jac_comm_send_connect(c->comm) : jac_comm_send(c->comm,line))) {
         char *msg=g_strdup_printf("Cannot queue connection notification | Reply: %s",line);
         jac_diagnostics_log_safe(c->diagnostics,JAC_ERROR,msg);g_free(msg);
         return;
@@ -931,8 +933,9 @@ static gboolean available(JacConfiguration *c) {
         g_file_test(c->selected,G_FILE_TEST_EXISTS);
 }
 static void update_connection(JacConfiguration *c) {
-    gboolean live=jac_comm_connected(c->comm), busy=c->connecting||c->retry;
-    const char *state=live?"Connected":busy?"Connecting / waiting for connection":"Disconnected";
+    gboolean live=jac_comm_connected(c->comm)&&!c->serial_session.active,
+             busy=c->connecting||c->retry||c->serial_session.active;
+    const char *state=live?"Connected":c->serial_session.active?"Waiting for DATETIME":busy?"Connecting / waiting for connection":"Disconnected";
     gtk_label_set_text(GTK_LABEL(c->status),state);
     gtk_label_set_text(GTK_LABEL(c->host_status),state);
     const char *button_label=live?"Disconnect":busy?"Cancel":"Connect";
@@ -951,10 +954,25 @@ static void update_connection(JacConfiguration *c) {
         g_strdup_printf("%s — %s at %s baud",state,c->selected&&*c->selected?c->selected:"No device",setting(c,0));
     gtk_widget_set_tooltip_text(c->led,tip);g_free(tip);gtk_widget_queue_draw(c->led);
 }
-static void incoming(void *data,const char *line) {JacConfiguration *c=data;jac_application_receive(c->application,line);}
+static void queue_connect(JacConfiguration *c) {
+    if(jac_comm_send_connect(c->comm))
+        jac_diagnostics_log_safe(c->diagnostics,JAC_TX,"{\"REP\":\"CONNECT\"}");
+    else jac_diagnostics_log_safe(c->diagnostics,JAC_ERROR,"Cannot queue CONNECT notification");
+}
+static void incoming(void *data,const char *line) {
+    JacConfiguration *c=data;
+    JacReceiveResult result=jac_application_receive_live(c->application,line,c->serial_session.active);
+    if(c->serial_session.active && result==JAC_RECEIVE_DATETIME) {
+        jac_serial_session_stop(&c->serial_session);
+        jac_diagnostics_log_safe(c->diagnostics,JAC_INFO,"DATETIME handshake complete");
+        gtk_stack_set_visible_child_name(c->host_stack,"application");
+        update_connection(c);
+    }
+}
 static void framing_error(void *data,const char *line) {JacConfiguration *c=data;jac_diagnostics_log_safe(c->diagnostics,JAC_ERROR,line);}
 static gboolean outgoing(gpointer data,const char *line) {JacConfiguration *c=data;return jac_comm_send(c->comm,line);}
 static void disconnected(JacConfiguration *c,gboolean lost) {
+    jac_serial_session_stop(&c->serial_session);
     if(!lost)notify_disconnect(c);
     jac_comm_close(c->comm);
     jac_application_set_sender(c->application,NULL,NULL);
@@ -972,12 +990,12 @@ static void connection_finished(JacConfiguration *c,gboolean ok,gboolean retry,c
         c->retry=FALSE;
         jac_diagnostics_set_connected(c->diagnostics,TRUE);
         jac_application_set_sender(c->application,outgoing,c);
-        gtk_stack_set_visible_child_name(c->host_stack,"application");
         char *msg=is_tcp(c)?g_strdup_printf("Connected to %s:%u over TCP/IP",tcp_host(c),tcp_port(c)):
             is_bt(c)?g_strdup_printf("Connected to %s channel %u over Bluetooth",bt_address(c),c->bt_resolved_channel):
             g_strdup_printf("Connected to %s at %s baud, %s data bits, %s parity, %s stop bits, %s flow control",c->selected,setting(c,0),setting(c,1),setting(c,2),setting(c,3),setting(c,4));
         jac_diagnostics_log_safe(c->diagnostics,JAC_INFO,msg);g_free(msg);
-        send_notification(c,"{\"REP\":\"CONNECT\"}");
+        jac_serial_session_start(&c->serial_session,g_get_monotonic_time()/1000);
+        queue_connect(c);
     } else {
         c->retry=retry;c->next_attempt=g_get_monotonic_time()+5*G_USEC_PER_SEC;
         char *msg=g_strdup_printf("Cannot connect to %s: %s",is_tcp(c)?tcp_host(c):is_bt(c)?bt_address(c):c->selected,error);
@@ -1129,6 +1147,10 @@ static gboolean poll_comm(gpointer data) {
         if(!jac_comm_poll(c->comm)) {
             jac_diagnostics_log_safe(c->diagnostics,JAC_ERROR,jac_comm_error(c->comm));
             disconnected(c,TRUE);
+        } else if(!jac_comm_output_pending(c->comm) &&
+                  jac_serial_session_retry(&c->serial_session,g_get_monotonic_time()/1000)) {
+            jac_diagnostics_log_safe(c->diagnostics,JAC_INFO,"Waiting for DATETIME; retrying CONNECT");
+            queue_connect(c);
         }
     } else if(!c->connecting && c->retry && available(c) && g_get_monotonic_time()>=c->next_attempt)connect_device(c);
     return G_SOURCE_CONTINUE;

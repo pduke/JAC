@@ -1539,16 +1539,21 @@ static void report_request_error(JacApplication *a, const char *error, const cha
     jac_diagnostics_log_safe(a->diagnostics, JAC_ERROR, msg);
     g_free(msg);
 }
-void jac_application_receive(JacApplication *a, const char *line)
+JacReceiveResult jac_application_receive_live(JacApplication *a, const char *line, gboolean waiting)
 {
     const char *error;
     if (!g_utf8_validate(line, -1, NULL)) {
-        report_request_error(a, "INVALIDJSON: invalid UTF-8", line); return;
+        report_request_error(a, "INVALIDJSON: invalid UTF-8", line); return JAC_RECEIVE_ERROR;
     }
     cJSON *o = jac_parse_request(line, &error);
     if (!o) {
         report_request_error(a, error, line);
-        return;
+        return JAC_RECEIVE_ERROR;
+    }
+    gboolean datetime = !strcmp(jac_field(o, "REQ"), "DATETIME");
+    if (waiting && !datetime) {
+        cJSON_Delete(o);
+        return JAC_RECEIVE_WAITING;
     }
     a->receiving = TRUE;
     error = dispatch(a, o);
@@ -1571,7 +1576,14 @@ void jac_application_receive(JacApplication *a, const char *line)
         report_request_error(a, error, line);
     }
     g_clear_pointer(&a->pending_reply, g_free);
+    JacReceiveResult result = !error ? (datetime ? JAC_RECEIVE_DATETIME : JAC_RECEIVE_OK) : g_str_has_prefix(error, "UNKNOWNID:") ? JAC_RECEIVE_UNKNOWN_ID : JAC_RECEIVE_ERROR;
     cJSON_Delete(o);
+    return result;
+}
+
+JacReceiveResult jac_application_receive(JacApplication *a, const char *line)
+{
+    return jac_application_receive_live(a, line, FALSE);
 }
 
 /* The viewport is shared, but its test and live widget trees never share

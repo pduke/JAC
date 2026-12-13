@@ -1,6 +1,6 @@
 # JAC 1.0 common C client core
 
-Streaming transmission and reception. Platform adapters are maintained separately. Based on protocol draft 0.16. The application supplies `jac_write()` (0 for accepted byte, negative for error). `jac_read()` returns 0–255 or -1 when no byte is available. Calls are single-context, not reentrant. A successful write means the transport accepted the byte, not that the console processed it.
+Streaming transmission and reception. Platform adapters are maintained separately. Based on protocol draft 0.17. The application supplies `jac_write()` (0 for accepted byte, negative for error). `jac_read()` returns 0–255 or -1 when no byte is available. Calls are single-context, not reentrant. A successful write means the transport accepted the byte, not that the console processed it.
 
 ```c
 jac_blank();
@@ -63,7 +63,7 @@ void jac_receive(uint8_t action, uint16_t id, uint8_t field, const char *value)
 
 An ACTION contains a control ID and at most one value field. A button press has no value and is delivered as JAC_END with NULL. An ACTION is delivered only after a complete LF-terminated valid message. GET responses and unsolicited control events share the same callback and are distinguished by ID and field, not by the last transmitted request. The library does not maintain a control registry. Values retain their wire meanings (e.g. ON/OFF, six RGB hex digits, empty selection, -1 for an empty list index).
 
-CONNECT and DISCONNECT are optional unsolicited notifications, delivered once after validation with ID zero, JAC_END and NULL. They do not change library state. DISCONNECT may be missed if the link fails, and CONNECT may be missed during serial auto-reset. The smoke test intentionally ignores both.
+CONNECT and DISCONNECT are unsolicited notifications, delivered after validation with ID zero, JAC_END and NULL for each received message. They do not change library state. The console repeats CONNECT until a valid DATETIME exchange; applications must honor every CONNECT by requesting DATETIME and redrawing current state after the reply. DISCONNECT may be missed if the link fails.
 
 DATETIME and GETCONSOLE have no ID (callback ID zero). Their fields arrive provisionally in wire order, with JAC_END and NULL confirming the complete message. Stage any needed values in application storage and only commit them at JAC_END. JAC_ERROR with JAC_END and NULL rejects the current message, including any provisional fields. A transport reset must also discard provisional values in the application; call jac_reset_rx() after disconnect to discard partial parser state. Callbacks may use the transmitter but must not call the receiver recursively. Copy any string that must outlive the callback.
 
