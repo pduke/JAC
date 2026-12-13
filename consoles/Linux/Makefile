@@ -11,12 +11,13 @@
 # SPDX-License-Identifier: MIT
 
 CC = gcc
-CFLAGS = -Wall -Wextra -O2 $(shell pkg-config --cflags gtk4 libcjson)
-LDLIBS = $(shell pkg-config --libs gtk4 libcjson)
+PKG_CONFIG ?= pkg-config
+CFLAGS = -Wall -Wextra -O2 $(shell $(PKG_CONFIG) --cflags gtk4 libcjson)
+LDLIBS = $(shell $(PKG_CONFIG) --libs gtk4 libcjson)
 # Optional X11 placement support; Wayland restores size/state only.
-ifneq ($(shell pkg-config --exists x11 && echo yes),)
-CFLAGS += -DJAC_HAVE_X11 $(shell pkg-config --cflags x11)
-LDLIBS += $(shell pkg-config --libs x11)
+ifneq ($(shell $(PKG_CONFIG) --exists x11 && echo yes),)
+CFLAGS += -DJAC_HAVE_X11 $(shell $(PKG_CONFIG) --cflags x11)
+LDLIBS += $(shell $(PKG_CONFIG) --libs x11)
 endif
 # Preserve ./jac as the public launch command; intermediate files live in .build.
 TARGET = jac
@@ -24,6 +25,7 @@ BUILD = .build
 OBJECTS = $(addprefix $(BUILD)/,main.o diagnostics.o protocol.o application.o configuration.o communications.o)
 all: $(TARGET)
 $(TARGET): $(OBJECTS)
+	mkdir -p $(dir $@)
 	$(CC) $(LDFLAGS) -o $@ $^ $(LDLIBS)
 $(BUILD):
 	mkdir -p $@
@@ -35,7 +37,9 @@ clean:
 	rm -f $(TARGET) *.o
 .PHONY: all clean
 
-# Native Debian package (not a cross-build).
+# Debian packages: native or ARM64 cross-build.
 deb:
 	bash packaging/build-deb.sh
-.PHONY: deb
+deb-arm64:
+	bash packaging/build-deb.sh arm64
+.PHONY: deb deb-arm64

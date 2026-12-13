@@ -81,8 +81,12 @@ dependencies, and leaves per-user configuration intact.
 On December 12, 2026, the AMD64 package was built and installed successfully
 on Debian 12; the console opened and its icon appeared in GNOME. This was a
 development-machine test, not yet a clean-system acceptance test. Independent
-launcher verification, removal/reinstallation and ARM64 cross-compilation
-remain pending. See the [packaging instructions](consoles/Linux/packaging/README.md).
+launcher verification and removal/reinstallation remain pending. On December 13,
+2026, the ARM64 console was cross-compiled on the same AMD64 host using a
+Debian 12 ARM64 sysroot, installed on Raspberry Pi OS based on Debian 13,
+and successfully connected to the smoke test (zero errors displayed). The ARM64
+cross-build target is `make -C consoles/Linux deb-arm64`. See the
+[packaging instructions](consoles/Linux/packaging/README.md).
 
 These are development packages, not an official release. Public release will
 be reconsidered after the scientific calculator works on the AVR and Raspberry
