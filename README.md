@@ -80,8 +80,12 @@ dependencies, and leaves per-user configuration intact.
 
 On December 12, 2026, the AMD64 package was built and installed successfully
 on Debian 12; the console opened and its icon appeared in GNOME. This was a
-development-machine test, not yet a clean-system acceptance test. Independent
-launcher verification and removal/reinstallation remain pending. On December 13,
+development-machine test, not yet a clean-system acceptance test. Desktop launcher operation and local package reinstallation were subsequently
+verified on December 13. Because development packages retain the same version,
+reinstallation alone does not refresh an older build: regenerate the package
+from current sources with `make -C consoles/Linux deb`, close the console,
+and install the newly generated package with `sudo dpkg -i` using the path
+above. On December 13,
 2026, the ARM64 console was cross-compiled on the same AMD64 host using a
 Debian 12 ARM64 sysroot, installed on Raspberry Pi OS based on Debian 13,
 and successfully connected to the smoke test (zero errors displayed). The ARM64
@@ -123,7 +127,8 @@ example was independently compiled on AMD64 and the Pi Zero. Clean-system
 acceptance testing and installed Bluetooth helper testing remain pending.
 See the [client packaging instructions](libraries/Linux/packaging/README.md)
 for build prerequisites, installation and example source locations.
-The scientific calculator will be included before the first public release.
+The native AVR calculator is now implemented; Arduino and Linux calculator
+ports and their distribution integration remain pending before public release.
 
 ## Platform testing
 
@@ -155,6 +160,25 @@ final continuous pairing mode was verified on the Pi Zero. See the
 [SPP setup and test procedure](libraries/Linux/README.md#standard-bluetooth-spp).
 
 On December 12, USB gadget serial (including cable removal/reinsertion), TCP/IP and native Bluetooth operation after a desktop reboot passed with the shared transmit buffering. Hardware UART adapter recovery initially failed to synchronize. Protocol draft 0.17 now requires a common CONNECT/DATETIME handshake across all transports; the operator confirmed successful physical UART recovery with this change. The other transports were tested before the final handshake change; their post-change physical regression remains open.
+
+## Scientific calculator — development example
+
+The [native AVR Calculator](libraries/AVR/examples/Calculator/README.md)
+(BM328 / BM168) demonstrates a complete client-defined scientific calculator:
+weighted layouts, colored controls, dynamic styling, scientific notation,
+memory, hardware information, calculation timing and the Easy as π integer
+benchmark. All calculations execute on the client, with no calculator-specific
+console or protocol changes. The AVR calculator is a neighbor of
+LibrarySmokeTest and retains its state and active screen on reconnection.
+
+December 13, 2026: BM328 at 18.432 MHz passed hardware and three-screen
+reconnection testing. Easy as π calculated 50 correct decimal places in
+approximately 153.68 ms. Update 06 compiled for BM168 at 7.3728 MHz to
+16366 bytes of flash (16122 with LTO), with 271 bytes of static SRAM.
+The subsequent optional SRAM watermark diagnostic was exercised on BM328 and
+is enabled by default for Calculator in Update 08. Final diagnostic-build
+sizes and BM168 hardware validation remain pending. Arduino and Linux ports,
+clean-machine acceptance and release review remain open.
 
 ## Downloads
 
@@ -189,7 +213,7 @@ Each component's `.build/packages/` directory receives a versioned `.tar.gz`
 and SHA256 checksum. Extract the archive and follow its top-level README.md.
 The archives are generated from the current source tree, include the required
 shared sources or headers and omit build outputs. These are development
-packages; the public release and calculator examples remain pending.
+packages; Linux calculator examples and the public release remain pending.
 
 ## Build all development distributions
 

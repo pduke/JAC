@@ -4,6 +4,9 @@
 # Author: Paul Duke
 # Created: 2026-12-04
 # SPDX-License-Identifier: MIT
+EXAMPLE ?= LibrarySmokeTest
+LTO ?= 0
+STACK_CHECK ?= $(if $(filter Calculator,$(EXAMPLE)),1,0)
 MCU ?= atmega328p
 F_CPU ?= 16000000UL
 BAUD ?= 115200
@@ -26,10 +29,25 @@ STAGE := $(CURDIR)/.build/package/JACClient-AVR
 BUILD := .build/$(MCU)-$(F_CPU)-$(BAUD)-$(JAC_UART_RX_SIZE)-$(JAC_RX_SIZE)
 CPPFLAGS += -I. -I$(COMMON) -DF_CPU=$(F_CPU) -DBAUD=$(BAUD) -DJAC_UART_RX_SIZE=$(JAC_UART_RX_SIZE) -DJAC_RX_SIZE=$(JAC_RX_SIZE)
 CFLAGS := -mmcu=$(MCU) -Os -std=gnu99 -Wall -Wextra -Werror -ffunction-sections -fdata-sections
+ifeq ($(LTO),1)
+BUILD := $(BUILD)-lto
+CFLAGS += -flto
+ifeq ($(origin AVR_AR),file)
+AVR_AR := avr-gcc-ar
+endif
+endif
+ifeq ($(STACK_CHECK),1)
+BUILD := $(BUILD)-stack
+CPPFLAGS += -DCALC_STACK_CHECK
+endif
 LIB := $(BUILD)/libjacclient.a
-ELF := $(BUILD)/LibrarySmokeTest.elf
-HEX := $(BUILD)/LibrarySmokeTest.hex
-.PHONY: all library size upload clean test check-strings package
+ELF := $(BUILD)/$(EXAMPLE).elf
+HEX := $(BUILD)/$(EXAMPLE).hex
+APP_OBJECTS := $(BUILD)/$(EXAMPLE)-main.o
+ifeq ($(EXAMPLE),Calculator)
+APP_OBJECTS += $(BUILD)/calculator.o
+endif
+.PHONY: all library size upload clean test check-strings package calculator-test
 all: $(HEX)
 library: $(LIB) $(BUILD)/jac-uart.o
 $(BUILD):
@@ -40,15 +58,20 @@ $(LIB): $(BUILD)/jac-client-tx.o $(BUILD)/jac-client-rx.o $(BUILD)/jac-client-st
 	$(AVR_AR) rcs $@ $^
 $(BUILD)/jac-uart.o: jac-uart.c jac-uart.h $(COMMON)/jac-client.h $(COMMON)/jac-client-values.h $(COMMON)/jac-client-strings.h | $(BUILD)
 	$(AVR_CC) $(CPPFLAGS) $(CFLAGS) -c $< -o $@
-$(BUILD)/main.o: examples/LibrarySmokeTest/main.c jac-uart.h $(COMMON)/jac-client.h $(COMMON)/jac-client-values.h $(COMMON)/jac-client-strings.h | $(BUILD)
+$(BUILD)/$(EXAMPLE)-main.o: examples/$(EXAMPLE)/main.c jac-uart.h $(COMMON)/jac-client.h $(COMMON)/jac-client-values.h $(COMMON)/jac-client-strings.h | $(BUILD)
 	$(AVR_CC) $(CPPFLAGS) $(CFLAGS) -c $< -o $@
-$(ELF): $(BUILD)/main.o $(BUILD)/jac-uart.o $(LIB)
-	$(AVR_CC) $(CFLAGS) -Wl,--gc-sections $^ -o $@
+$(BUILD)/Calculator-main.o: examples/Calculator/calculator.h examples/Calculator/benchmark-pi.h
+$(BUILD)/calculator.o: examples/Calculator/calculator.c examples/Calculator/calculator.h | $(BUILD)
+	$(AVR_CC) $(CPPFLAGS) $(CFLAGS) -c $< -o $@
+$(ELF): $(APP_OBJECTS) $(BUILD)/jac-uart.o $(LIB)
+	$(AVR_CC) $(CFLAGS) -Wl,--gc-sections $^ -lm -o $@
 $(HEX): $(ELF)
 	$(AVR_OBJCOPY) -O ihex -R .eeprom $< $@
 size: $(ELF)
 	$(AVR_SIZE) -C --mcu=$(MCU) $(ELF)
-	$(AVR_SIZE) $(BUILD)/jac-client-tx.o $(BUILD)/jac-client-rx.o $(BUILD)/jac-client-strings.o $(BUILD)/jac-uart.o $(BUILD)/main.o
+ifneq ($(LTO),1)
+	$(AVR_SIZE) $(BUILD)/jac-client-tx.o $(BUILD)/jac-client-rx.o $(BUILD)/jac-client-strings.o $(BUILD)/jac-uart.o $(APP_OBJECTS)
+endif
 check-strings: $(ELF)
 	sh tests/check-strings.sh $(AVR_NM) $(ELF)
 upload: $(HEX)
@@ -56,6 +79,12 @@ upload: $(HEX)
 	$(AVRDUDE) -p $(MCU) -c $(PROGRAMMER) -P "$(PORT)" -b $(UPLOAD_BAUD) -D -U flash:w:$(HEX):i
 clean:
 	$(RM) -r .build
+
+# Host calculator tests use the host compiler and libm.
+calculator-test:
+	mkdir -p .build/test
+	$(CC) -std=c99 -Wall -Wextra -Werror examples/Calculator/calculator.c examples/Calculator/test.c -lm -o .build/test/calculator-test
+	.build/test/calculator-test
 
 # Host simulation exercises logic only, not AVR instruction timing or interrupts.
 HOST_FLAGS := -std=c99 -Wall -Wextra -Werror -D__AVR__ -DF_CPU=16000000UL -Itests/mock -I. -I$(COMMON)

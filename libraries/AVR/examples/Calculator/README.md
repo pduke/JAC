@@ -1,0 +1,161 @@
+# Calculator — native AVR (Update 08)
+
+BM328 / BM168 are compile-time display names in `main.c` (`CALC_NAME`). The
+firmware is `Calculator.hex`. No Arduino runtime is used. The calculator is a
+JAC 1.0 development example, not an official release.
+
+## Build and test
+
+From `libraries/AVR`:
+
+```sh
+make calculator-test
+make test
+make EXAMPLE=Calculator MCU=atmega328p F_CPU=18432000UL LTO=1
+make size EXAMPLE=Calculator MCU=atmega328p F_CPU=18432000UL LTO=1
+make EXAMPLE=Calculator MCU=atmega168 F_CPU=7372800UL LTO=1
+make size EXAMPLE=Calculator MCU=atmega168 F_CPU=7372800UL LTO=1
+```
+
+The default `make` still builds LibrarySmokeTest. Calculator enables
+`STACK_CHECK=1` by default; `STACK_CHECK=0` disables it. LTO is optional
+(default 0). Output directories append `-lto` and/or `-stack` when enabled.
+For ISP, follow the [native AVR prerequisites](../../README.md), verify the
+actual programmer and separate UART ports, chip and crystal. For the tested
+BM328 setup (Pro Micro ArduinoISP-v1.1, /dev/ttyACM0, 115200 baud), after a
+successful LTO build with default stack diagnostics:
+
+```sh
+avrdude -p m328p -c arduino -P /dev/ttyACM0 -b 115200 \
+  -U flash:w:.build/atmega328p-18432000UL-115200-64-64-lto-stack/Calculator.hex:i
+```
+
+Allow normal ISP erase and verification; no fuse changes are made. The
+bootloader upload target is not the ISP procedure.
+
+## Operation and verification
+
+Traditional immediate execution (2 + 3 × 4 = 20), scientific functions,
+DEG/RAD, memory, scientific notation (EE during active entry), hardware Info,
+and Easy as π (10, 25 or 50 decimal places). All computations and screen
+construction run on the client. The console is unchanged. The seven-entry
+pending-key FIFO drops additional keys if full. Calculator timing includes
+engine overhead but excludes communications and display formatting.
+
+BM328 at 18.432 MHz was physically exercised through Update 07, including
+scientific notation, the hardware page, the 50-digit benchmark, reconnection
+on all three screens, state preservation and LTO operation. Update 08 was
+reported working by the operator; exact linked sizes have not yet been
+recorded. BM168 at 7.3728 MHz has compiled through Update 06 and its LTO
+experiment; physical calculator testing remains pending.
+
+| Build | BM168 flash | BM328 flash | Static SRAM |
+| --- | ---: | ---: | ---: |
+| Update 01 | — | 12804 B | 197 B |
+| Update 02 | 14044 B | 14044 B | 211 B |
+| Update 03 | 14958 B | 14958 B | 212 B |
+| Update 04 | 16220 B | 16220 B | 270 B |
+| Update 05 | 16172 B | 16172 B | 270 B |
+| Update 06 | 16366 B | 16368 B | 271 B |
+| Update 06, LTO | 16122 B | 16124 B | 271 B |
+
+Update 06 with LTO leaves 262 bytes of BM168 flash before adding the
+stack diagnostic. Record the actual Update 08 sizes before programming BM168.
+The BM328 50-place benchmark produced correct digits in 153678.39 µs in
+Update 06, both with and without LTO. Timing includes timer/interrupt overhead.
+The diagnostic BM328 reported 1356 bytes of untouched SRAM after extensive
+exercise; subtracting the 1024-byte capacity difference projects 332 bytes
+on BM168, not a measurement or guarantee on that target.
+
+Remaining: verify final BM168 flash and runtime stack margin on hardware;
+port to Arduino and Linux using the installed client library; evaluate
+hardware/software floating-point selection; package and test on clean systems.
+
+## Development history (historical notes)
+
+The following entries describe each increment at the time it was prepared;
+older pending items may have been completed in subsequent updates.
+
+First increment: immediate execution, decimal entry, sign/delete/clear,
++/-/*/division, powers, square root, reciprocal, sin/cos/tan, ln/log, pi constant,
+DEG/RAD, color-coded buttons, reconnect repaint with retained calculator state.
+AC retains angle mode. Equals does not repeat the previous operation. One pending
+key is retained; rapid bursts can lose keys in this first UI. Timer1 runs with
+prescaler 8 and overflow extension; reported microseconds measure the complete
+calculator key handler, not JSON or display formatting. Interrupt and timer
+read overhead are included; no calibration yet. The display currently formats
+computed results to approximately seven significant digits. The clock is the
+configured F_CPU, not a measured frequency.
+
+Pending: hardware information page, Easy as Pi arbitrary precision benchmark,
+second functions, memory keys, scientific notation entry, robust event queue,
+precision-dependent formatting, cross-platform reuse and actual AVR flash/SRAM
+and stack measurements. The ATmega168 build and hardware fit are not yet verified.
+
+Update 02: adds inverse trig, exponential, cube root, absolute value and memory
+keys; AC preserves memory and angle mode. Uses weighted rows, vertical fill,
+2-pixel spacers and UTF-8 mathematical labels. Timer results are retained only
+for mathematical operations (still include engine dispatch/state overhead);
+AC clears the timing display. Timer1 remains prescaled by 8. The key FIFO holds
+seven pending keys; additional keys are dropped when full. Scientific notation
+entry, hardware page and Easy as Pi remain pending. AVR build and GTK layout
+require hardware verification.
+
+Update 03: EE appends an exponent to an active numeric entry; ± toggles its
+sign when an exponent is present, DEL removes the last character, and decimal
+points are disallowed in the exponent. An unfinished exponent is treated as
+zero. Nonfinite entered values produce Error when used in a calculation.
+Info opens a hardware page; Back restores the calculator state and timing.
+The page reports configured clock, physical memory capacity, compiler double
+precision, UART baud and timer prescaler. It does not measure free stack or
+actual oscillator frequency. Reconnection preserves the current page.
+Easy as Pi remains pending. Build both AVR targets to verify flash headroom.
+
+Update 04: Easy as Pi opens a separate benchmark screen. Select 10, 25 or
+50 decimal places to calculate immediately; the result is truncated, not
+rounded. The common header implements an integer spigot with uint16_t
+arithmetic and guard iterations. Host tests verify all three output lengths
+against known digits. The benchmark allocates a fixed 382-byte stack workspace
+(191 uint16_t elements), plus a persistent 53-byte output buffer and a separate
+timing value. The timer covers initialization and digit computation, but not
+JSON, output formatting or display updates. The existing timer's interrupt
+and read overhead are included. The computation is synchronous; UART polling
+resumes after it completes. Back and reconnection preserve calculator state
+and the last benchmark result. Hardware information precision values now have
+a separator and the Back button uses natural row height.
+
+Build both targets and inspect actual flash and SRAM usage before programming.
+The BM168 has only 1426 bytes of flash headroom at the Update 03 baseline;
+Update 04 fit is not established until AVR compilation. Peak stack usage
+(including interrupts) must be measured before treating the BM168 50-digit
+benchmark as validated. Host tests do not establish AVR timing or stack safety.
+
+Update 05: center hardware information values, combine double width and
+precision in one label, and share the MHz formatter with the calculator footer.
+The Back button retains its natural height. Update 04 compiled to 16220 bytes
+of flash and 270 bytes of static SRAM on both AVR targets; recheck both
+builds after this change. Peak stack and BM168 hardware remain unverified.
+
+Update 06: benchmark heading enlarged, result colored, timing centered, and
+selected digit count highlighted in green using SETSTYLE. Selection persists
+with the result across page changes and reconnects. Recheck both AVR builds;
+flash headroom is only 212 bytes at Update 05.
+
+Update 07: optional LTO=1 and STACK_CHECK=1 build settings. Default builds
+remain unchanged except for the update label. Each option selects a separate
+output directory (unless BUILD is explicitly overridden). LTO uses avr-gcc-ar
+by default; size reports the linked ELF rather than intermediate LTO objects.
+STACK_CHECK paints unused SRAM below the live main frame before UART setup
+and interrupts. The Info page reports contiguous untouched bytes above
+__heap_start since startup. This is an approximate high-water measurement:
+untouched stack slots and coincidental matching bytes can hide some usage;
+startup before main and activity after the reading are not measured. The
+16-byte guard avoids painting the active stack. Diagnostic code can itself
+change stack usage. Test all calculator functions, all Pi lengths and
+reconnections before reading Info, and repeat. No heap allocation is supported during measurement.
+
+Update 08: STACK_CHECK defaults to 1 for Calculator only; other examples
+retain their previous default of 0. Use STACK_CHECK=0 to disable the
+measurement. The Info label is now Unused SRAM (bytes), meaning the
+approximate minimum untouched SRAM since reset, not instantaneous free SRAM.
+LTO remains optional; use LTO=1 for the BM168 build and verify flash fit.

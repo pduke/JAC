@@ -22,3 +22,7 @@ actual clock, chip and programming port before uploading. No build changes fuses
 The common library reference (`libraries/common/README.md`),
 wire protocol (`protocol/JAC-Protocol.md`) and MIT license (`LICENSE`) are included.
 No prebuilt firmware, Arduino runtime, or binary toolchain is included.
+
+The source distribution includes the Calculator example beside LibrarySmokeTest.
+See `libraries/AVR/examples/Calculator/README.md` for calculator builds,
+optional LTO, SRAM diagnostics and current hardware validation status.
