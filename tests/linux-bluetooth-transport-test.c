@@ -21,8 +21,8 @@ int main(void){
     int pair[2];assert(socketpair(AF_UNIX,SOCK_STREAM,0,pair)==0);
     JacCommunications *c=jac_comm_new(line,NULL,NULL);assert(c);
     assert(jac_comm_adopt_bluetooth(c,pair[0]));
-    assert(write(pair[1],"{}\n",3)==3);assert(jac_comm_poll(c)&&lines==1);
-    assert(jac_comm_send(c,"{}")&&jac_comm_flush(c,500));
+    assert(write(pair[1],"{}\n",3)==3);assert(jac_comm_poll(c)&&lines==1);assert(jac_comm_rx_active(c));
+    assert(jac_comm_send(c,"{}")&&jac_comm_flush(c,500));assert(jac_comm_tx_active(c));
     char b[4]={0};assert(read(pair[1],b,3)==3&&!strcmp(b,"{}\n"));
     close(pair[1]);assert(!jac_comm_poll(c));jac_comm_free(c);
     puts("RFCOMM address and generic socket framing tests passed (no radio)");return 0;

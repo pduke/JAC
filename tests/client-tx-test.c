@@ -66,6 +66,7 @@ int main(void) {
     assert(!jac_addswitch(2,"Motor")); assert(!jac_state(JAC_ON)); assert(!jac_send()); expect("{\"REQ\":\"ADDSWITCH\",\"ID\":\"2\",\"TEXT\":\"Motor\",\"STATE\":\"ON\"}\n");
     assert(!jac_toast("OK")); assert(!jac_duration(60000)); assert(!jac_send()); expect("{\"REQ\":\"TOAST\",\"TEXT\":\"OK\",\"DURATION\":\"60000\"}\n");
     assert(!jac_setmode("APPLICATION")); assert(!jac_title("Test")); assert(!jac_send()); expect("{\"REQ\":\"SETMODE\",\"MODE\":\"APPLICATION\",\"TITLE\":\"Test\"}\n");
+    assert(!jac_setmode(NULL)); assert(!jac_title("BM328")); assert(!jac_send()); expect("{\"REQ\":\"SETMODE\",\"TITLE\":\"BM328\"}\n");
     assert(jac_setseek(1,INT32_MIN)<0); assert(jac_addswitch(0,"bad")<0); expect("");
     assert(!jac_addbutton(5,"AC")); assert(!jac_fgcolor("FFFFFF")); assert(!jac_bgcolor("aa3333")); assert(!jac_send()); expect("{\"REQ\":\"ADDBUTTON\",\"ID\":\"5\",\"TEXT\":\"AC\",\"FGCOLOR\":\"FFFFFF\",\"BGCOLOR\":\"aa3333\"}\n");
     assert(!jac_addtext(0,"Title")); assert(!jac_bgcolor("000000")); assert(!jac_send()); expect("{\"REQ\":\"ADDTEXT\",\"TEXT\":\"Title\",\"BGCOLOR\":\"000000\"}\n");

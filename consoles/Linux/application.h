@@ -17,7 +17,7 @@
 #include "diagnostics.h"
 typedef struct JacApplication JacApplication;
 JacApplication *jac_application_new(JacDiagnostics *diagnostics, GtkOverlay *overlay);
-typedef void (*JacModeHandler)(gpointer data, gboolean application_mode, const char *title);
+typedef void (*JacModeHandler)(gpointer data, int application_mode, const char *title);
 void jac_application_set_host(JacApplication *a, GtkWidget *display, JacModeHandler handler, gpointer data);
 GtkWidget *jac_application_page(JacApplication *a);
 typedef enum { JAC_RECEIVE_OK, JAC_RECEIVE_ERROR, JAC_RECEIVE_UNKNOWN_ID, JAC_RECEIVE_DATETIME, JAC_RECEIVE_WAITING } JacReceiveResult;

@@ -26,11 +26,13 @@ static void receive_line(gpointer data, const char *line)
 typedef struct {
     GtkWindow *window;
     GtkWidget *stack, *navigation, *status;
+    gboolean shortcut_down;
 } JacHost;
-static void host_mode(gpointer data, gboolean application_mode, const char *title)
+static void host_mode(gpointer data, int application_mode, const char *title)
 {
     JacHost *host = data;
     if (title) gtk_window_set_title(host->window, title);
+    if (application_mode < 0) return; /* Title only: preserve presentation. */
     if (application_mode) gtk_stack_set_visible_child_name(GTK_STACK(host->stack), "application");
     gtk_widget_set_visible(host->navigation, !application_mode);
     gtk_widget_set_visible(host->status, !application_mode);
@@ -55,16 +57,33 @@ static void navigate(GtkButton *button, gpointer data)
     JacHost *host = data;
     gtk_stack_set_visible_child_name(GTK_STACK(host->stack), g_object_get_data(G_OBJECT(button), "jac-page"));
 }
-static gboolean restore_development(GtkEventControllerKey *controller, guint keyval,
+static gboolean toggle_development(GtkEventControllerKey *controller, guint keyval,
     guint keycode, GdkModifierType state, gpointer data)
 {
     (void)controller; (void)keycode;
     GdkModifierType mods = state & (GDK_CONTROL_MASK | GDK_ALT_MASK | GDK_SHIFT_MASK | GDK_SUPER_MASK);
     if (gdk_keyval_to_lower(keyval) == GDK_KEY_j && mods == (GDK_CONTROL_MASK | GDK_ALT_MASK)) {
-        host_mode(data, FALSE, NULL);
+        JacHost *host = data;
+        if (!host->shortcut_down) {
+            host->shortcut_down = TRUE;
+            host_mode(host, gtk_widget_get_visible(host->navigation), NULL);
+        }
         return TRUE;
     }
     return FALSE;
+}
+static void shortcut_released(GtkEventControllerKey *controller, guint keyval,
+    guint keycode, GdkModifierType state, gpointer data)
+{
+    (void)controller; (void)keycode; (void)state;
+    JacHost *host = data;
+    if (gdk_keyval_to_lower(keyval) == GDK_KEY_j) host->shortcut_down = FALSE;
+}
+static void shortcut_focus_left(GtkEventControllerFocus *controller, gpointer data)
+{
+    (void)controller;
+    JacHost *host = data;
+    host->shortcut_down = FALSE;
 }
 static void activate(GtkApplication *app, gpointer data)
 {
@@ -105,8 +124,12 @@ static void activate(GtkApplication *app, gpointer data)
     }
     GtkEventController *keys = gtk_event_controller_key_new();
     gtk_event_controller_set_propagation_phase(keys, GTK_PHASE_CAPTURE);
-    g_signal_connect(keys, "key-pressed", G_CALLBACK(restore_development), host);
+    g_signal_connect(keys, "key-pressed", G_CALLBACK(toggle_development), host);
+    g_signal_connect(keys, "key-released", G_CALLBACK(shortcut_released), host);
     gtk_widget_add_controller(window, keys);
+    GtkEventController *focus = gtk_event_controller_focus_new();
+    g_signal_connect(focus, "leave", G_CALLBACK(shortcut_focus_left), host);
+    gtk_widget_add_controller(window, focus);
 
     JacDiagnostics *diagnostics = jac_diagnostics_new(GTK_WINDOW(window));
     g_object_set_data_full(G_OBJECT(window), "jac-diagnostics", diagnostics, (GDestroyNotify)jac_diagnostics_free);

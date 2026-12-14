@@ -569,6 +569,7 @@ static const char *const suite_11_requests[] = {
     "{\"REQ\":\"SETMODE\",\"MODE\":\"APPLICATION\"}",
     "{\"REQ\":\"SETMODE\",\"MODE\":\"DEVELOPMENT\"}",
     "{\"REQ\":\"SETMODE\",\"MODE\":\"DEVELOPMENT\",\"TITLE\":\"JAC 1.0\"}",
+    "{\"REQ\":\"SETMODE\",\"TITLE\":\"Title only\"}",
     "{\"REQ\":\"SETMODE\",\"MODE\":\"INVALID\"}",
     "{\"REQ\":\"SETMODE\"}",
     "{\"REQ\":\"GETCONSOLE\",\"ID\":\"1\"}",

@@ -1511,11 +1511,12 @@ static const char *mode_command(JacApplication *a, const cJSON *o)
     const char *keys[] = {"MODE", "TITLE", NULL};
     if (!allowed(o, keys)) return "INVALIDPARAM: unexpected field";
     const char *mode = jac_field(o, "MODE");
-    if (!mode) return "MISSINGPARAM: MODE required";
-    if (strcmp(mode, "APPLICATION") && strcmp(mode, "DEVELOPMENT"))
+    const char *title = jac_field(o, "TITLE");
+    if (!mode && !title) return "MISSINGPARAM: MODE or TITLE required";
+    if (mode && strcmp(mode, "APPLICATION") && strcmp(mode, "DEVELOPMENT"))
         return "INVALIDPARAM: invalid MODE";
     if (!a->mode_handler) return "INTERNAL: console host unavailable";
-    a->mode_handler(a->host_data, !strcmp(mode, "APPLICATION"), jac_field(o, "TITLE"));
+    a->mode_handler(a->host_data, mode ? !strcmp(mode, "APPLICATION") : -1, title);
     return NULL;
 }
 static const char *console_command(JacApplication *a, const cJSON *o)
@@ -1729,10 +1730,10 @@ void jac_application_set_sender(JacApplication *a, JacSend send, gpointer data)
         a->test_controls = NULL;
     }
     a->send = send; a->send_data = data;
-    /* A remote application must not leave the disconnected console locked
-     * in application-only presentation. Restore the test title as well. */
+    /* A live connection starts in application mode; disconnect restores
+     * development controls. Explicit SETMODE and the shortcut may override. */
     if (a->mode_handler)
-        a->mode_handler(a->host_data, FALSE, send ? JAC_RELEASE_TITLE : a->test_title);
+        a->mode_handler(a->host_data, send != NULL, send ? JAC_RELEASE_TITLE : a->test_title);
     if (!send) g_clear_pointer(&a->test_title, g_free);
     a->switching = FALSE;
 }

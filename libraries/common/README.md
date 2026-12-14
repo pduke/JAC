@@ -1,6 +1,6 @@
 # JAC 1.0 common C client core
 
-Streaming transmission and reception. Platform adapters are maintained separately. Based on protocol draft 0.18. The application supplies `jac_write()` (0 for accepted byte, negative for error). `jac_read()` returns 0–255 or -1 when no byte is available. Calls are single-context, not reentrant. A successful write means the transport accepted the byte, not that the console processed it.
+Streaming transmission and reception. Platform adapters are maintained separately. Based on protocol draft 0.19. The application supplies `jac_write()` (0 for accepted byte, negative for error). `jac_read()` returns 0–255 or -1 when no byte is available. Calls are single-context, not reentrant. A successful write means the transport accepted the byte, not that the console processed it.
 
 ```c
 jac_blank();
@@ -41,6 +41,11 @@ jac_level(0);
 jac_send();
 
 jac_setmode(JAC_APPLICATION);
+jac_title("Motor controller");
+jac_send();
+
+/* Title only: do not override console presentation. */
+jac_setmode(NULL);
 jac_title("Motor controller");
 jac_send();
 ```

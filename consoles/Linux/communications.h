@@ -22,6 +22,9 @@ bool jac_comm_send(JacCommunications *c, const char *line);
 bool jac_comm_send_connect(JacCommunications *c);
 /* Do not accumulate retry notifications behind a blocked transport. */
 bool jac_comm_output_pending(const JacCommunications *c);
+/* Activity pulses reflect successful OS byte transfers, not queued messages. */
+bool jac_comm_tx_active(const JacCommunications *c);
+bool jac_comm_rx_active(const JacCommunications *c);
 /* Poll without blocking; false means the device is closed. */
 bool jac_comm_poll(JacCommunications *c);
 /* Best-effort bounded output drain for orderly disconnect; no RX callbacks. */

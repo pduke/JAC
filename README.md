@@ -237,3 +237,9 @@ This is local development packaging only; it does not create or publish a releas
 The calculator and final acceptance testing remain prerequisites for release review.
 
 Protocol draft 0.18 adds optional text and button foreground/background/border colors and dynamic SETSTYLE updates. Existing requests are unchanged. See the [protocol](protocol/JAC-Protocol.md) and [control style test](tests/linux-test-suites.md); foreground/background rendering, button interaction feedback, visible borders, dynamic border changes and independent border reset were verified on paul-i5. Common, native AVR and Arduino host regression suites passed; target flash/SRAM measurements and broader theme/platform validation remain open.
+
+Protocol draft 0.19 permits title-only SETMODE requests. The Linux console
+defaults to application mode on connection (including automatic reconnection)
+and development mode on disconnection. Calculator Update 10 uses title-only
+requests; Ctrl+Alt+J or an explicit remote MODE request can override the
+default until the next connection transition.

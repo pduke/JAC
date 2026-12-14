@@ -1,7 +1,7 @@
 # JAC Protocol
 
 **JSON Automation Console (JAC 1.0)**  
-Working draft 0.18 — December 13, 2026\
+Working draft 0.19 — December 13, 2026\
 Original JAC design: Paul Duke, 2012–2013
 
 ## 1. Purpose and design requirements
@@ -412,11 +412,12 @@ Linux replaces existing items, selects the first entry without an ACTION, and so
 
 ### 7.4 Console presentation and identification
 
-`SETMODE` requires MODE (`APPLICATION` or `DEVELOPMENT`), with optional TITLE. APPLICATION selects the application screen and hides development navigation and status controls. DEVELOPMENT restores the controls. If TITLE is omitted, retain the current title. The startup title is JAC 1.0 and the startup mode is DEVELOPMENT. A local Ctrl+Alt+J shortcut restores development mode without sending a message to the client. Normal window controls remain available, and diagnostics continue logging. SETMODE produces no reply.
+`SETMODE` requires at least one of MODE (`APPLICATION` or `DEVELOPMENT`) and TITLE. If MODE is omitted, preserve the current presentation and visible page. The Linux console defaults to APPLICATION on transport connection (including automatic reconnection) and DEVELOPMENT on disconnection; Ctrl+Alt+J remains available in either state. Explicit MODE requests override the current presentation until the next connection transition. APPLICATION selects the application screen and hides development navigation and status controls. DEVELOPMENT restores the controls. If TITLE is omitted, retain the current title. The startup title is JAC 1.0 and the startup mode is DEVELOPMENT. A local Ctrl+Alt+J shortcut toggles application and development modes without sending a message to the client. The connection and transport activity indicators remain visible in both modes. Normal window controls remain available, and diagnostics continue logging. SETMODE produces no reply.
 
 ```json
 {"REQ":"SETMODE","MODE":"APPLICATION","TITLE":"Greenhouse Controller"}
 {"REQ":"SETMODE","MODE":"DEVELOPMENT","TITLE":"JAC 1.0"}
+{"REQ":"SETMODE","TITLE":"BM328"}
 ```
 
 `GETCONSOLE` requires no additional fields. Reply with PLATFORM, VERSION (console version), WIDTH and HEIGHT (current available application display area in logical pixels, excluding window decorations and development controls). The dimensions refer to the application page allocation, not the physical monitor or total scrollable content. Zero indicates a dimension not yet allocated. No unsolicited resize reports are sent.
@@ -558,3 +559,4 @@ These provide implementation reference, not a normative JAC 1.0 specification. G
 | 0.16 | 2026-12-04 | Add unsolicited CONNECT and DISCONNECT notifications; no new REQ commands |
 | 0.17 | 2026-12-12 | Require CONNECT/DATETIME startup synchronization across transports |
 | 0.18 | 2026-12-13 | Optional foreground/background/border colors on text and buttons; SETSTYLE and DEFAULT |
+| 0.19 | 2026-12-13 | Allow title-only SETMODE; default to application mode on connection and development mode on disconnection |

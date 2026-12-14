@@ -24,11 +24,19 @@ struct JacCommunications {
     int fd;
     char rx[JAC_WIRE_LIMIT+2], error[256];
     size_t used, tx_start, tx_end;
+    long long tx_until, rx_until;
     bool discard, failed, tcp, bluetooth;
     unsigned char tx[TX_LIMIT];
     JacCommCallback line, report;
     void *data;
 };
+static long long monotonic_ms(void);
+static bool activity(const JacCommunications *c, long long until) {
+    long long now=monotonic_ms();
+    return jac_comm_connected(c) && now>=0 && now<until;
+}
+bool jac_comm_tx_active(const JacCommunications *c) {return c && activity(c,c->tx_until);}
+bool jac_comm_rx_active(const JacCommunications *c) {return c && activity(c,c->rx_until);}
 JacCommunications *jac_comm_new(JacCommCallback line, JacCommCallback error, void *data) {
     JacCommunications *c=calloc(1,sizeof *c);
     if(c) {c->fd=-1;c->line=line;c->report=error;c->data=data;}
@@ -36,6 +44,7 @@ JacCommunications *jac_comm_new(JacCommCallback line, JacCommCallback error, voi
 }
 void jac_comm_close(JacCommunications *c) {
     if(c->fd>=0) close(c->fd);
+    c->tx_until=c->rx_until=0;
     c->fd=-1;c->used=c->tx_start=c->tx_end=0;c->discard=c->failed=c->tcp=c->bluetooth=false;
 }
 void jac_comm_free(JacCommunications *c) {if(c){jac_comm_close(c);free(c);}}
@@ -58,7 +67,9 @@ bool jac_comm_adopt_tcp(JacCommunications *c,int fd) {return adopt_socket(c,fd,t
 bool jac_comm_adopt_bluetooth(JacCommunications *c,int fd) {return adopt_socket(c,fd,false);}
 static ssize_t send_bytes(JacCommunications *c) {
     size_t n=c->tx_end-c->tx_start;
-    return c->tcp?send(c->fd,c->tx+c->tx_start,n,MSG_NOSIGNAL):write(c->fd,c->tx+c->tx_start,n);
+    ssize_t written=c->tcp?send(c->fd,c->tx+c->tx_start,n,MSG_NOSIGNAL):write(c->fd,c->tx+c->tx_start,n);
+    if(written>0)c->tx_until=monotonic_ms()+100;
+    return written;
 }
 static speed_t speed(unsigned n) {
     switch(n) {
@@ -131,6 +142,7 @@ bool jac_comm_poll(JacCommunications *c) {
         unsigned char bytes[4096];ssize_t n=read(c->fd,bytes,sizeof bytes);
         if(n==0)return fail(c,c->tcp?"Socket connection closed":"Serial device closed");
         if(n<0 && errno!=EAGAIN && errno!=EWOULDBLOCK && errno!=EINTR)return sysfail(c);
+        if(n>0)c->rx_until=monotonic_ms()+100;
         for(ssize_t i=0;i<n;i++)feed(c,bytes[i]);
     }
     if(c->failed)return fail(c,"Transmit queue exceeded 1 MiB");

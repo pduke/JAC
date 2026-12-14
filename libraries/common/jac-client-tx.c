@@ -125,7 +125,7 @@ int jac_setcolordisplay(uint16_t id, const char * color) { if (!id || !color || 
 int jac_setradiogroup(uint16_t id, uint16_t selected) { if (!id || begin(jac_wire_SETRADIOGROUP)) return -1; if (number(jac_wire_ID,id)) return -1; if ((selected ? number(jac_wire_SELECTED,selected) : field(jac_wire_SELECTED,L(""),1))) return -1; return 0; }
 int jac_setlist(uint16_t id, uint16_t index) { if (!id || begin(jac_wire_SETLIST)) return -1; if (number(jac_wire_ID,id)) return -1; if (number(jac_wire_INDEX,index)) return -1; return 0; }
 int jac_toast(const char * text) { if (!text || begin(jac_wire_TOAST)) return -1; if (field(jac_wire_TEXT,text,0)) return -1; return 0; }
-int jac_setmode(const char * mode) { if (!mode || begin(jac_wire_SETMODE)) return -1; if (field(jac_wire_MODE,mode,0)) return -1; return 0; }
+int jac_setmode(const char * mode) { if (begin(jac_wire_SETMODE)) return -1; if (mode && field(jac_wire_MODE,mode,0)) return -1; return 0; }
 int jac_gravity(const char * v) { return field(jac_wire_GRAVITY,v,0); }
 int jac_height(const char * v) { return field(jac_wire_HEIGHT,v,0); }
 int jac_state(const char * v) { return field(jac_wire_STATE,v,0); }
@@ -159,7 +159,7 @@ int jac_setcheck_P(uint16_t id, const char * value) { if (!id || !value || begin
 int jac_setcolor_P(uint16_t id, const char * color) { if (!id || !color || begin(jac_wire_SETCOLOR)) return -1; if (number(jac_wire_ID,id)) return -1; if (field(jac_wire_COLOR,color,1)) return -1; return 0; }
 int jac_setcolordisplay_P(uint16_t id, const char * color) { if (!id || !color || begin(jac_wire_SETCOLORDISPLAY)) return -1; if (number(jac_wire_ID,id)) return -1; if (field(jac_wire_COLOR,color,1)) return -1; return 0; }
 int jac_toast_P(const char * text) { if (!text || begin(jac_wire_TOAST)) return -1; if (field(jac_wire_TEXT,text,1)) return -1; return 0; }
-int jac_setmode_P(const char * mode) { if (!mode || begin(jac_wire_SETMODE)) return -1; if (field(jac_wire_MODE,mode,1)) return -1; return 0; }
+int jac_setmode_P(const char * mode) { if (begin(jac_wire_SETMODE)) return -1; if (mode && field(jac_wire_MODE,mode,1)) return -1; return 0; }
 int jac_gravity_P(const char * v) { return field(jac_wire_GRAVITY,v,1); }
 int jac_height_P(const char * v) { return field(jac_wire_HEIGHT,v,1); }
 int jac_state_P(const char * v) { return field(jac_wire_STATE,v,1); }

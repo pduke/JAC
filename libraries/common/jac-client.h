@@ -61,6 +61,7 @@ int jac_setcolordisplay(uint16_t id, const char * color);
 int jac_setradiogroup(uint16_t id, uint16_t selected);
 int jac_setlist(uint16_t id, uint16_t index);
 int jac_toast(const char * text);
+/* NULL mode: append a TITLE with jac_title() before sending. */
 int jac_setmode(const char * mode);
 int jac_gravity(const char * v);
 int jac_height(const char * v);
@@ -125,6 +126,7 @@ int jac_setcheck_P(uint16_t id, const char * value);
 int jac_setcolor_P(uint16_t id, const char * color);
 int jac_setcolordisplay_P(uint16_t id, const char * color);
 int jac_toast_P(const char * text);
+/* NULL mode: append a TITLE with jac_title_P() before sending. */
 int jac_setmode_P(const char * mode);
 int jac_gravity_P(const char * v);
 int jac_height_P(const char * v);

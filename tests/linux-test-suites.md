@@ -60,14 +60,15 @@ the navigation changes.
    chooser must close and pending events must not reach the other screen.
    Repeat with a test chooser open and an automatic connection.
 7. Exercise SETMODE APPLICATION with a custom title on the live screen. Lose
-   the connection; development navigation must return, with the prior test
-   title restored. The remote may set presentation again on reconnect.
+   the connection; development controls must return, with the prior test
+   title restored. On reconnect the console defaults to application mode.
+   Ctrl+Alt+J and explicit remote MODE requests can override that default.
 8. Close the console while connected (with a parked test screen), and while
    disconnected. Check for GTK warnings or crashes.
 
 Transient dialogs and toasts are dismissed on a screen transition. Scroll
-position and application-only presentation are not preserved; test control
-values are retained. On December 10, 2026, the developer confirmed the
+position is not preserved; test control values are retained. Presentation
+resets to the connection-state default on each transition. On December 10, 2026, the developer confirmed the
 updated console working on paul-i5, including TCP and RFCOMM live/test
 screen switching, and subsequent USB gadget and UART regression tests.
 The individual transient-dialog, cancellation, presentation and shutdown

@@ -159,3 +159,7 @@ retain their previous default of 0. Use STACK_CHECK=0 to disable the
 measurement. The Info label is now Unused SRAM (bytes), meaning the
 approximate minimum untouched SRAM since reset, not instantaneous free SRAM.
 LTO remains optional; use LTO=1 for the BM168 build and verify flash fit.
+
+Update 10: request only the window TITLE after the handshake; omit MODE.
+Requires a console supporting title-only SETMODE (draft 0.19). The console defaults to application mode on connect and development mode on
+disconnect. The user can toggle presentation with Ctrl+Alt+J.

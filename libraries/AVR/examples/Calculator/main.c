@@ -126,7 +126,7 @@ static void paint_info(void) {
     info_text(PSTR("UART baud"));
     ultoa(BAUD,buf,10); info_value(buf);
     info_text(PSTR("Timer1 | CPU clock / 8"));
-    info_text(PSTR("JAC 1.0 | Calculator Update 08"));
+    info_text(PSTR("JAC 1.0 | Calculator Update 10"));
 #ifdef CALC_STACK_CHECK
     info_text(PSTR("Unused SRAM (bytes)"));
     ultoa(stack_gap(),buf,10); info_value(buf);
@@ -163,7 +163,6 @@ static void run_pi(uint8_t digits) {
     piElapsed=timer()-start;
 }
 static void paint(void) {
-    jac_setmode_P(JAC_DEVELOPMENT); jac_title_P(PSTR(CALC_NAME)); send();
     if (infoPage) { paint_info(); return; }
     if (piPage) { paint_pi(); return; }
     jac_blank(); send();
@@ -211,7 +210,11 @@ int main(void) {
     sei(); lastProbe=timer()-F_CPU/8UL;
     for (;;) {
         jac_poll();
-        if (paintPending) { paintPending=false; ready=true; paint(); }
+        if (paintPending) {
+            paintPending=false; ready=true;
+            jac_setmode_P(NULL); jac_title_P(PSTR(CALC_NAME)); send();
+            paint();
+        }
         uint32_t now=timer();
         if (!ready && now-lastProbe >= F_CPU/8UL) { lastProbe=now; jac_datetime(); jac_send(); }
         if (ready && head != tail) {

@@ -34,6 +34,8 @@ typedef struct { JacConfiguration *owner; GCancellable *cancel; char *path, *ada
 
 struct JacConfiguration {
     GtkWidget *page, *led, *device, *status, *settings[5], *autoconnect, *reconnect;
+    GtkWidget *led_group, *tx_led, *rx_led;
+    gboolean tx_lit, rx_lit;
     GtkStringList *devices;
     GtkWidget *custom_entry, *transport, *tcp_host, *tcp_port, *bt_address, *bt_channel;
     GtkWidget *bt_devices, *bt_scan_button, *bt_scan_status, *bt_pair_button;
@@ -662,11 +664,25 @@ static gboolean refresh(gpointer data) {
 static void refresh_clicked(GtkButton *b,gpointer data) {(void)b;refresh(data);}
 static void draw_led(GtkDrawingArea *area,cairo_t *cr,int w,int h,gpointer data) {
     (void)area;JacConfiguration *c=data;
-    cairo_arc(cr,w/2.0,h/2.0,6,0,2*G_PI);
+    cairo_arc(cr,w/2.0,h/2.0,9,0,2*G_PI);
     if(jac_comm_connected(c->comm) && !c->serial_session.active) cairo_set_source_rgb(cr,0.15,0.64,0.41);
     else if(c->connecting || c->retry || c->serial_session.active) cairo_set_source_rgb(cr,c->lit?0.90:0.28,c->lit?0.65:0.20,0.04);
     else cairo_set_source_rgb(cr,c->lit?0.88:0.27,c->lit?0.12:0.045,c->lit?0.12:0.045);
     cairo_fill(cr);
+}
+static void draw_activity(GtkDrawingArea *area,cairo_t *cr,int w,int h,gpointer data) {
+    JacConfiguration *c=data;
+    gboolean tx=GTK_WIDGET(area)==c->tx_led;
+    gboolean lit=tx?c->tx_lit:c->rx_lit;
+    cairo_arc(cr,w/2.0,h/2.0,6,0,2*G_PI);
+    if(tx)cairo_set_source_rgb(cr,lit?0.93:0.29,lit?0.65:0.23,lit?0.10:0.12);
+    else cairo_set_source_rgb(cr,lit?0.22:0.12,lit?0.57:0.22,lit?0.90:0.32);
+    cairo_fill(cr);
+}
+static void update_activity(JacConfiguration *c) {
+    gboolean tx=jac_comm_tx_active(c->comm), rx=jac_comm_rx_active(c->comm);
+    if(tx!=c->tx_lit){c->tx_lit=tx;gtk_widget_queue_draw(c->tx_led);}
+    if(rx!=c->rx_lit){c->rx_lit=rx;gtk_widget_queue_draw(c->rx_led);}
 }
 static gboolean blink(gpointer data) {
     JacConfiguration *c=data;
@@ -789,12 +805,25 @@ JacConfiguration *jac_configuration_new(void) {
     GtkWidget *connect=gtk_button_new_with_label("Connect");c->connect=connect;gtk_widget_set_sensitive(connect,FALSE);gtk_box_append(GTK_BOX(row),connect);
     c->led=gtk_drawing_area_new();gtk_widget_set_size_request(c->led,20,20);gtk_widget_set_valign(c->led,GTK_ALIGN_CENTER);gtk_widget_set_tooltip_text(c->led,"Disconnected");c->lit=TRUE;
     gtk_drawing_area_set_draw_func(GTK_DRAWING_AREA(c->led),draw_led,c,NULL);
+    c->led_group=gtk_box_new(GTK_ORIENTATION_HORIZONTAL,4);
+    gtk_box_append(GTK_BOX(c->led_group),c->led);
+    c->tx_led=gtk_drawing_area_new();c->rx_led=gtk_drawing_area_new();
+    GtkWidget *activity_leds[]={c->tx_led,c->rx_led};
+    const char *tips[]={"TX — console transmits data","RX — console receives data"};
+    for(guint i=0;i<G_N_ELEMENTS(activity_leds);i++) {
+        GtkWidget *led=activity_leds[i];
+        gtk_widget_set_size_request(led,16,20);
+        gtk_widget_set_valign(led,GTK_ALIGN_CENTER);
+        gtk_widget_set_tooltip_text(led,tips[i]);
+        gtk_drawing_area_set_draw_func(GTK_DRAWING_AREA(led),draw_activity,c,NULL);
+        gtk_box_append(GTK_BOX(c->led_group),led);
+    }
     refresh(c);g_signal_connect(c->device,"notify::selected",G_CALLBACK(changed),c);
     c->refresh_timer=g_timeout_add(250,refresh,c);c->blink_timer=g_timeout_add(125,blink,c);c->refreshing=FALSE;
     return c;
 }
 GtkWidget *jac_configuration_page(JacConfiguration *c){return c->page;}
-GtkWidget *jac_configuration_led(JacConfiguration *c){return c->led;}
+GtkWidget *jac_configuration_led(JacConfiguration *c){return c->led_group;}
 void jac_configuration_free(JacConfiguration *c){if(!c)return;if(c->bt_pair){c->bt_pair->owner=NULL;if(c->bt_pair->dialog){gtk_window_destroy(GTK_WINDOW(c->bt_pair->dialog));g_clear_object(&c->bt_pair->dialog);}g_cancellable_cancel(c->bt_pair->cancel);}if(c->bt_scan){c->bt_scan->owner=NULL;g_cancellable_cancel(c->bt_scan->cancel);}g_ptr_array_unref(c->bt_results);cancel_attempt(c);if(c->comm_timer)g_source_remove(c->comm_timer);jac_comm_free(c->comm);if(c->geometry_timer)g_source_remove(c->geometry_timer);g_source_remove(c->refresh_timer);g_source_remove(c->blink_timer);g_object_unref(c->devices);g_ptr_array_unref(c->paths);g_hash_table_unref(c->pending_devices);g_free(c->selected);g_free(c->filename);g_free(c);}
 
 /* Geometry is expressed in GTK logical pixels. Position is best-effort on X11;
@@ -953,6 +982,7 @@ static void update_connection(JacConfiguration *c) {
         is_bt(c)?(bt_channel(c)?g_strdup_printf("%s — %s channel %u",state,bt_address(c),bt_channel(c)):g_strdup_printf("%s — %s (SPP auto)",state,bt_address(c))):
         g_strdup_printf("%s — %s at %s baud",state,c->selected&&*c->selected?c->selected:"No device",setting(c,0));
     gtk_widget_set_tooltip_text(c->led,tip);g_free(tip);gtk_widget_queue_draw(c->led);
+    update_activity(c);
 }
 static void queue_connect(JacConfiguration *c) {
     if(jac_comm_send_connect(c->comm))
@@ -1153,6 +1183,7 @@ static gboolean poll_comm(gpointer data) {
             queue_connect(c);
         }
     } else if(!c->connecting && c->retry && available(c) && g_get_monotonic_time()>=c->next_attempt)connect_device(c);
+    update_activity(c);
     return G_SOURCE_CONTINUE;
 }
 void jac_configuration_start(JacConfiguration *c,JacApplication *a,JacDiagnostics *d,GtkWidget *status,GtkStack *stack) {
