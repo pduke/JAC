@@ -9,6 +9,7 @@
  */
 #include "configuration.h"
 #include "communications.h"
+#include "protocol.h"
 #include "serial-session.h"
 #include "../../libraries/Linux/jac-rfcomm-socket.h"
 #include <poll.h>
@@ -33,7 +34,7 @@ typedef struct { JacConfiguration *owner; GCancellable *cancel; char *path, *ada
 #endif
 
 struct JacConfiguration {
-    GtkWidget *page, *led, *device, *status, *settings[5], *autoconnect, *reconnect;
+    GtkWidget *page, *led, *device, *status, *settings[5], *json_mode, *autoconnect, *reconnect;
     GtkWidget *led_group, *tx_led, *rx_led;
     gboolean tx_lit, rx_lit;
     GtkStringList *devices;
@@ -104,6 +105,7 @@ static void cancel_attempt(JacConfiguration *c) {
 static void save(JacConfiguration *c) {
     cJSON *o = cJSON_CreateObject();
     if (!o) return;
+    cJSON_AddStringToObject(o,"json_mode",gtk_drop_down_get_selected(GTK_DROP_DOWN(c->json_mode))==1?"Compact":"Verbose");
     cJSON_AddStringToObject(o,"transport",is_tcp(c)?"TCP/IP":is_bt(c)?"Bluetooth":"USB Serial");
     cJSON_AddStringToObject(o,"tcp_host",tcp_host(c));
     cJSON_AddNumberToObject(o,"tcp_port",tcp_port(c));
@@ -790,6 +792,12 @@ JacConfiguration *jac_configuration_new(void) {
     g_signal_connect(c->bt_scan_button,"clicked",G_CALLBACK(bt_scan_clicked),c);
     g_signal_connect(c->bt_address,"changed",G_CALLBACK(tcp_changed),c);
     g_signal_connect(c->bt_channel,"value-changed",G_CALLBACK(tcp_changed),c);
+    const char *json_modes[]={"Verbose","Compact",NULL};
+    c->json_mode=gtk_drop_down_new_from_strings(json_modes);
+    gtk_drop_down_set_selected(GTK_DROP_DOWN(c->json_mode),!g_strcmp0(field(o,"json_mode"),"Compact")?1:0);
+    gtk_widget_set_tooltip_text(c->json_mode,"Match the JSON representation compiled into the client");
+    attach(GTK_GRID(grid),13,"JSON mode",c->json_mode);
+    g_signal_connect(c->json_mode,"notify::selected",G_CALLBACK(changed),c);
     transport_visibility(c);
     g_signal_connect(c->transport,"notify::selected",G_CALLBACK(changed),c);
     g_signal_connect(c->tcp_host,"changed",G_CALLBACK(tcp_changed),c);
@@ -900,10 +908,26 @@ static void restore_mapped(GtkWidget *widget,gpointer data) {
     if(!c->geometry_timer)
         c->geometry_timer=g_timeout_add(500,poll_geometry,widget);
 }
+/* Keep protocol dispatch and diagnostics in verbose JSON in either mode. */
+static gboolean compact_mode(JacConfiguration *c) {
+    return gtk_drop_down_get_selected(GTK_DROP_DOWN(c->json_mode))==1;
+}
+static gboolean send_wire(JacConfiguration *c,const char *line,gboolean connect) {
+    const char *error=NULL;
+    char *encoded=compact_mode(c)?jac_translate_json(line,true,&error):NULL;
+    if(compact_mode(c)&&!encoded) {
+        jac_diagnostics_log_safe(c->diagnostics,JAC_ERROR,error?error:"Cannot encode compact JSON");
+        return FALSE;
+    }
+    const char *wire=encoded?encoded:line;
+    gboolean ok=connect?jac_comm_send_connect_line(c->comm,wire):jac_comm_send(c->comm,wire);
+    cJSON_free(encoded);
+    return ok;
+}
 /* Queue and flush the last notification before enabling local testing or closing.
  * A blocked or lost device must not prevent the operator from disconnecting. */
 static void send_notification(JacConfiguration *c, const char *line) {
-    if (!(strcmp(line,"{\"REP\":\"CONNECT\"}")==0 ? jac_comm_send_connect(c->comm) : jac_comm_send(c->comm,line))) {
+    if (!send_wire(c,line,FALSE)) {
         char *msg=g_strdup_printf("Cannot queue connection notification | Reply: %s",line);
         jac_diagnostics_log_safe(c->diagnostics,JAC_ERROR,msg);g_free(msg);
         return;
@@ -985,13 +1009,26 @@ static void update_connection(JacConfiguration *c) {
     update_activity(c);
 }
 static void queue_connect(JacConfiguration *c) {
-    if(jac_comm_send_connect(c->comm))
+    if(send_wire(c,"{\"REP\":\"CONNECT\"}",TRUE))
         jac_diagnostics_log_safe(c->diagnostics,JAC_TX,"{\"REP\":\"CONNECT\"}");
     else jac_diagnostics_log_safe(c->diagnostics,JAC_ERROR,"Cannot queue CONNECT notification");
 }
 static void incoming(void *data,const char *line) {
     JacConfiguration *c=data;
-    JacReceiveResult result=jac_application_receive_live(c->application,line,c->serial_session.active);
+    const char *error=NULL;
+    char *decoded=NULL;
+    if(compact_mode(c)) {
+        if(g_utf8_validate(line,-1,NULL))decoded=jac_translate_json(line,false,&error);
+        else error="INVALIDJSON: invalid UTF-8";
+        if(!decoded) {
+            /* Malformed input cannot always be expanded; retain offending wire text. */
+            char *msg=g_strdup_printf("%s | Compact request: %s",error?error:"Cannot decode compact JSON",line);
+            jac_diagnostics_log_safe(c->diagnostics,JAC_ERROR,msg);g_free(msg);
+            return;
+        }
+    }
+    JacReceiveResult result=jac_application_receive_live(c->application,decoded?decoded:line,c->serial_session.active);
+    cJSON_free(decoded);
     if(c->serial_session.active && result==JAC_RECEIVE_DATETIME) {
         jac_serial_session_stop(&c->serial_session);
         jac_diagnostics_log_safe(c->diagnostics,JAC_INFO,"DATETIME handshake complete");
@@ -1000,7 +1037,7 @@ static void incoming(void *data,const char *line) {
     }
 }
 static void framing_error(void *data,const char *line) {JacConfiguration *c=data;jac_diagnostics_log_safe(c->diagnostics,JAC_ERROR,line);}
-static gboolean outgoing(gpointer data,const char *line) {JacConfiguration *c=data;return jac_comm_send(c->comm,line);}
+static gboolean outgoing(gpointer data,const char *line) {JacConfiguration *c=data;return send_wire(c,line,FALSE);}
 static void disconnected(JacConfiguration *c,gboolean lost) {
     jac_serial_session_stop(&c->serial_session);
     if(!lost)notify_disconnect(c);

@@ -7,6 +7,7 @@
  */
 #include "jac-client.h"
 #include "jac-client-strings.h"
+#include "jac-client-keywords.h"
 #ifdef __AVR__
 #include <avr/pgmspace.h>
 #define L(s) PSTR(s)
@@ -41,7 +42,7 @@ static int quoted(const char *p, uint8_t flash) {
 static int begin(const char *cmd) {
     if (state) return -1;
     state=1;
-    if (literal(L("{\"REQ\":\"")) || literal(cmd) || put('"')) return -1;
+    if (literal(L("{\"" JAC_WIRE_WORD(REQ) "\":\"")) || literal(cmd) || put('"')) return -1;
     return 0;
 }
 static int key(const char *name) {

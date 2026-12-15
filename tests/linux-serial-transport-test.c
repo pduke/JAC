@@ -59,6 +59,10 @@ int main(void){
     memset(buf,0,sizeof buf);n=read(master,buf,sizeof buf-1);
     assert(n>0&&!strcmp(buf,"\n{\"REP\":\"CONNECT\"}\n{\"REP\":\"DISCONNECT\"}\n"));
     assert(jac_comm_open(c,alias,115200,8,"None",1,"None"));
+    assert(jac_comm_send_connect_line(c,"{\"RP\":\"CN\"}"));
+    assert(jac_comm_flush(c,250));
+    memset(buf,0,sizeof buf);n=read(master,buf,sizeof buf-1);
+    assert(n>0&&!strcmp(buf,"\n{\"RP\":\"CN\"}\n"));
     close(master);assert(!jac_comm_poll(c));assert(!jac_comm_connected(c));
     assert(unlink(alias)==0);assert(rmdir(dir)==0);
     JacSerialSession session;

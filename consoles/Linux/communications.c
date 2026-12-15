@@ -110,9 +110,12 @@ bool jac_comm_send(JacCommunications *c,const char *line) {
 bool jac_comm_output_pending(const JacCommunications *c) {
     return c && c->tx_end>c->tx_start;
 }
-bool jac_comm_send_connect(JacCommunications *c) {
+bool jac_comm_send_connect_line(JacCommunications *c,const char *line) {
     if(!jac_comm_connected(c))return false;
-    return (c->tcp || jac_comm_send(c,"")) && jac_comm_send(c,"{\"REP\":\"CONNECT\"}");
+    return (c->tcp || jac_comm_send(c,"")) && jac_comm_send(c,line);
+}
+bool jac_comm_send_connect(JacCommunications *c) {
+    return jac_comm_send_connect_line(c,"{\"REP\":\"CONNECT\"}");
 }
 static void feed(JacCommunications *c,unsigned char ch) {
     if(ch=='\n') {

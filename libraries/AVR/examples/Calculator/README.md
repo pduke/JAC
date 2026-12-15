@@ -109,6 +109,32 @@ Remaining: port to Arduino and Linux using the installed client library;
 evaluate hardware/software floating-point selection; package and test on clean
 systems. This is a development milestone, not an official release.
 
+## Compact JSON experiment (December 15, 2026)
+
+Use the same BM168 hardware and configuration as the successful 1152000-baud
+verbose experiment (18.432 MHz, 128-byte UART RX ring, LTO and SRAM monitoring).
+Build and size the calculator with `COMPACT=1`; output is in the separate
+`...-lto-stack-compact` directory. Set **JSON mode: Compact** in the updated
+console before connecting. Preserve the verbose build for an identical
+configuration comparison. The two literal FILL values now use `JAC_FILL`;
+calculator functions, timing and benchmark algorithm are unchanged.
+Physical compact testing passed on December 15 on both BM168 and BM328.
+
+| Target / mode | Flash used | Static SRAM | Untouched SRAM after 50-digit Pi |
+|---|---:|---:|---:|
+| BM168 verbose | 16196 B | 335 B | 268 B |
+| BM168 compact | 16016 B | 335 B | 268 B |
+| BM328 compact | 16016 B | 335 B | 1292 B |
+
+Both compact builds used 18.432 MHz, 1152000 baud, 128-byte UART RX,
+64-byte JSON RX, LTO and stack monitoring. BM328 calculated 50 digits of Pi
+in 153.67883 ms. BM168 recovered 180 bytes of flash, increasing its headroom
+from 188 to 368 bytes. No static SRAM savings were measured. Screen painting
+was observed to be faster in compact mode; wire counts and timings remain
+unmeasured. Retain the 128-byte UART buffer for reliable operation. Both native
+AVR calculator targets are considered complete for this milestone; future
+platform examples are separate applications.
+
 ## Development history (historical notes)
 
 The following entries describe each increment at the time it was prepared;

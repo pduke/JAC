@@ -4,28 +4,40 @@ CXX ?= c++
 CLI ?= arduino-cli
 FQBN ?= arduino:avr:uno
 PORT ?=
-SKETCH := examples/LibrarySmokeTest
+EXAMPLE ?= LibrarySmokeTest
+SKETCH := examples/$(EXAMPLE)
+SMOKE := examples/LibrarySmokeTest
+COMPACT ?= 0
 BUILD := $(CURDIR)/.build
+ifeq ($(COMPACT),1)
+BUILD := $(BUILD)/compact
+MODE_FLAGS := --build-property compiler.c.extra_flags=-DJAC_CLIENT_COMPACT=1 --build-property compiler.cpp.extra_flags=-DJAC_CLIENT_COMPACT=1
+endif
 STAGE := $(BUILD)/libraries/JACClient
+BOARD_BUILD := $(BUILD)/board
+ifneq ($(EXAMPLE),LibrarySmokeTest)
+BOARD_BUILD := $(BUILD)/board-$(EXAMPLE)
+endif
 COMMON := ../common
 DOWNLOADS := $(abspath ../../downloads)
 PACKAGE := $(DOWNLOADS)/JACClient-Arduino.zip
-.PHONY: all stage test test-avr-api upload size package clean
+.PHONY: all stage test test-avr-api test-calculator upload size package clean
 all: stage
-	$(CLI) compile --fqbn $(FQBN) --libraries "$(BUILD)/libraries" --build-path "$(BUILD)/board" "$(SKETCH)"
+	$(CLI) compile $(MODE_FLAGS) --fqbn $(FQBN) --libraries "$(BUILD)/libraries" --build-path "$(BOARD_BUILD)" "$(SKETCH)"
 stage:
 	rm -rf "$(STAGE)"
-	mkdir -p "$(STAGE)/src" "$(STAGE)/examples/LibrarySmokeTest"
-	cp $(COMMON)/jac-client-tx.c $(COMMON)/jac-client-rx.c $(COMMON)/jac-client.h $(COMMON)/jac-client-values.h $(COMMON)/jac-client-strings.h $(COMMON)/jac-client-strings.c JACClient.cpp JACClient.h "$(STAGE)/src/"
+	mkdir -p "$(STAGE)/src" "$(STAGE)/examples/LibrarySmokeTest" "$(STAGE)/examples/Calculator"
+	cp $(COMMON)/jac-client-tx.c $(COMMON)/jac-client-rx.c $(COMMON)/jac-client.h $(COMMON)/jac-client-values.h $(COMMON)/jac-client-strings.h $(COMMON)/jac-client-strings.c $(COMMON)/jac-client-keywords.h JACClient.cpp JACClient.h "$(STAGE)/src/"
 	cp library.properties README.md ../../LICENSE "$(STAGE)/"
-	cp $(SKETCH)/LibrarySmokeTest.ino "$(STAGE)/examples/LibrarySmokeTest/"
+	cp $(SMOKE)/LibrarySmokeTest.ino "$(STAGE)/examples/LibrarySmokeTest/"
+	cp examples/Calculator/Calculator.ino examples/Calculator/calculator.c examples/Calculator/calculator.h examples/Calculator/benchmark-pi.h examples/Calculator/README.md "$(STAGE)/examples/Calculator/"
 test:
 	mkdir -p .build/test
 	$(CC) -std=c99 -Wall -Wextra -Werror -c $(COMMON)/jac-client-tx.c -o .build/test/jac-client-tx.o
 	$(CC) -std=c99 -Wall -Wextra -Werror -c $(COMMON)/jac-client-rx.c -o .build/test/jac-client-rx.o
 	$(CC) -std=c99 -Wall -Wextra -Werror -c $(COMMON)/jac-client-strings.c -o .build/test/jac-client-strings.o
 	$(CXX) -std=c++11 -Wall -Wextra -Werror -Itests -I. -I$(COMMON) -c JACClient.cpp -o .build/test/adapter.o
-	$(CXX) -std=c++11 -Wall -Wextra -Werror -Itests -I. -I$(COMMON) -x c++ -c $(SKETCH)/LibrarySmokeTest.ino -o .build/test/sketch.o
+	$(CXX) -std=c++11 -Wall -Wextra -Werror -Itests -I. -I$(COMMON) -x c++ -c $(SMOKE)/LibrarySmokeTest.ino -o .build/test/sketch.o
 	$(CXX) -std=c++11 -Wall -Wextra -Werror -Itests -I. -I$(COMMON) -c tests/test.cpp -o .build/test/test.o
 	$(CXX) .build/test/jac-client-strings.o .build/test/jac-client-tx.o .build/test/jac-client-rx.o .build/test/adapter.o .build/test/sketch.o .build/test/test.o -o .build/test/test
 	.build/test/test
@@ -36,13 +48,15 @@ test-avr-api:
 	$(CC) -std=c99 -Wall -Wextra -Werror -D__AVR__ -I../AVR/tests/mock -c $(COMMON)/jac-client-rx.c -o .build/test-avr/jac-client-rx.o
 	$(CC) -std=c99 -Wall -Wextra -Werror -D__AVR__ -I../AVR/tests/mock -c $(COMMON)/jac-client-strings.c -o .build/test-avr/jac-client-strings.o
 	$(CXX) -std=c++11 -Wall -Wextra -Werror -D__AVR__ -I../AVR/tests/mock -Itests -I. -I$(COMMON) -c JACClient.cpp -o .build/test-avr/adapter.o
-	$(CXX) -std=c++11 -Wall -Wextra -Werror -D__AVR__ -I../AVR/tests/mock -Itests -I. -I$(COMMON) -x c++ -c $(SKETCH)/LibrarySmokeTest.ino -o .build/test-avr/sketch.o
+	$(CXX) -std=c++11 -Wall -Wextra -Werror -D__AVR__ -I../AVR/tests/mock -Itests -I. -I$(COMMON) -x c++ -c $(SMOKE)/LibrarySmokeTest.ino -o .build/test-avr/sketch.o
 	$(CXX) -std=c++11 -Wall -Wextra -Werror -D__AVR__ -I../AVR/tests/mock -Itests -I. -I$(COMMON) -c tests/test.cpp -o .build/test-avr/test.o
 	$(CXX) .build/test-avr/jac-client-strings.o .build/test-avr/jac-client-tx.o .build/test-avr/jac-client-rx.o .build/test-avr/adapter.o .build/test-avr/sketch.o .build/test-avr/test.o -o .build/test-avr/test
 	.build/test-avr/test
+test-calculator:
+	bash tests/test-calculator.sh
 upload: all
 	@test -n "$(PORT)" || { echo 'Specify PORT=/dev/ttyACM0 (see arduino-cli board list)'; exit 1; }
-	$(CLI) upload --fqbn $(FQBN) --port "$(PORT)" --input-dir "$(BUILD)/board" "$(SKETCH)"
+	$(CLI) upload --fqbn $(FQBN) --port "$(PORT)" --input-dir "$(BOARD_BUILD)" "$(SKETCH)"
 size: all
 	@echo 'Flash and SRAM usage are reported by Arduino CLI above (where supported).'
 package: stage

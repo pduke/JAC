@@ -42,6 +42,10 @@ extern const char jac_value_HORIZONTAL[] JAC_STRING_STORAGE;
 extern const char jac_value_VERTICAL[] JAC_STRING_STORAGE;
 extern const char jac_value_APPLICATION[] JAC_STRING_STORAGE;
 extern const char jac_value_DEVELOPMENT[] JAC_STRING_STORAGE;
+extern const char jac_value_LINUX[] JAC_STRING_STORAGE;
+extern const char jac_value_ANDROID[] JAC_STRING_STORAGE;
+extern const char jac_value_WINDOWS[] JAC_STRING_STORAGE;
+extern const char jac_value_MACOS[] JAC_STRING_STORAGE;
 #ifdef __cplusplus
 }
 #endif
@@ -74,6 +78,10 @@ extern const char jac_value_DEVELOPMENT[] JAC_STRING_STORAGE;
 #define JAC_VERTICAL JAC_VALUE(VERTICAL)
 #define JAC_APPLICATION JAC_VALUE(APPLICATION)
 #define JAC_DEVELOPMENT JAC_VALUE(DEVELOPMENT)
+#define JAC_LINUX JAC_VALUE(LINUX)
+#define JAC_ANDROID JAC_VALUE(ANDROID)
+#define JAC_WINDOWS JAC_VALUE(WINDOWS)
+#define JAC_MACOS JAC_VALUE(MACOS)
 /* Compare a received RAM string with a shared protocol value. */
 static inline int jac_value_is(const char *received, const char *expected) {
     if (!received || !expected) return 0;

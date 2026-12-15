@@ -1,7 +1,7 @@
 # JAC Protocol
 
 **JSON Automation Console (JAC 1.0)**  
-Working draft 0.19 — December 13, 2026\
+Working draft 0.20 — December 15, 2026\
 Original JAC design: Paul Duke, 2012–2013
 
 ## 1. Purpose and design requirements
@@ -41,6 +41,40 @@ A DATETIME exchange establishes application-level readiness on every new transpo
 ### 2.1 Connection lifecycle notifications
 
 After a successful transport open (including automatic reconnection), the console queues `{"REP":"CONNECT"}`. It repeats CONNECT at one-second intervals until a valid `{"REQ":"DATETIME"}` has been processed and the reply queued. Retries continue until synchronization, cancellation or transport failure; a blocked output queue is not filled with duplicate retries. Serial CONNECT is prefixed by an empty line to restore framing. The client must honor every CONNECT even when already running: suspend screen updates, request DATETIME, wait for its validated reply, then redraw current application state. Repeated CONNECT must not reset equipment state. DATETIME may also be requested during normal operation. Before an intentional disconnect or normal console shutdown the console attempts to send `{"REP":"DISCONNECT"}` as the final message. Both notifications carry no other fields. The Linux console makes a bounded best-effort output drain (up to 250 ms) before closing; delivery is not guaranteed. Unexpected connection loss cannot be reported over the failed link. The common streaming client callback reports `JAC_CONNECT` or `JAC_DISCONNECT` with ID zero, `JAC_END` and NULL after validating the entire line. No new wire commands or library API changes are introduced.
+
+### 2.1 JSON communication mode
+
+The operator selects **Verbose** (default) or **Compact** on the console's
+Communications page. Save the selection with other connection settings. It
+applies to both directions and all transports, including CONNECT, DATETIME,
+automatic reconnect and DISCONNECT. Change mode only while disconnected;
+the client must use the same mode. No detection or negotiation is required.
+
+Compact messages retain the flat string-valued JSON format and LF framing.
+Replace protocol field names and enumerated protocol values with their
+permanent, globally unique two-uppercase-letter identifiers in
+[`jac-client-keywords.h`](../libraries/common/jac-client-keywords.h).
+The shared client library chooses its string representation at compile time;
+there is no client-side conversion table or runtime translation. Applications
+use the existing `JAC_*` constants and `jac_value_is()` for enumerated values.
+The console expands incoming messages before dispatch and encodes outgoing
+messages before transmission. TEXT, TITLE, TIMEZONE, numeric strings and
+RGB values are not substituted; named HEIGHT values and style DEFAULT are
+substituted. Known PLATFORM values have symbolic constants; additional
+platform identifiers can be introduced by extending the dictionary.
+
+```json
+{"REQ":"SETSTYLE","ID":"12","FGCOLOR":"FFFFFF","BGCOLOR":"DEFAULT"}
+{"RQ":"SS","ID":"12","FG":"FFFFFF","BG":"DF"}
+```
+
+The console uses readable verbose JSON for routine diagnostics and local
+manual testing in both modes, with the existing password redaction rules.
+Compact input that cannot be decoded is reported using its offending wire
+text; errors after successful decoding show the expanded request. The
+65,536-byte limit applies to incoming wire messages and their expanded form.
+Compact mode is not encryption. Do not reuse or renumber assigned identifiers.
+Physical hardware testing and actual flash and traffic savings are pending.
 
 ## 3. Screen construction and layout
 
@@ -560,3 +594,4 @@ These provide implementation reference, not a normative JAC 1.0 specification. G
 | 0.17 | 2026-12-12 | Require CONNECT/DATETIME startup synchronization across transports |
 | 0.18 | 2026-12-13 | Optional foreground/background/border colors on text and buttons; SETSTYLE and DEFAULT |
 | 0.19 | 2026-12-13 | Allow title-only SETMODE; default to application mode on connection and development mode on disconnection |
+| 0.20 | 2026-12-15 | Operator-selected verbose or compact JSON communication; permanent two-letter dictionary and compile-time client representation |

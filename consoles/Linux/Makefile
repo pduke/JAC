@@ -48,3 +48,9 @@ deb-arm64:
 .PHONY: dist-source
 dist-source:
 	bash ../../packaging/build-source.sh console
+
+# GTK-independent compact wire codec test (uses the console's cJSON dependency).
+.PHONY: test-compact
+test-compact: | $(BUILD)
+	$(CC) -std=c99 -Wall -Wextra -Werror $(shell $(PKG_CONFIG) --cflags libcjson) ../../tests/linux-compact-test.c protocol.c $(shell $(PKG_CONFIG) --libs libcjson) -o $(BUILD)/compact-test
+	$(BUILD)/compact-test

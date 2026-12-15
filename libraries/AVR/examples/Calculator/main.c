@@ -65,7 +65,7 @@ static void send(void) { jac_send(); jac_poll(); }
 static void line(void) { jac_newline(); send(); }
 static void keyline(void) { jac_newline(); jac_weight(1); send(); jac_addspace(); jac_height_P(PSTR("2")); send(); }
 static void button(uint8_t key, const char *label, const char *color) {
-    jac_addbutton_P(KEY_BASE+key,label); jac_weight(1); jac_valign_P(PSTR("FILL")); jac_size_P(JAC_LARGE);
+    jac_addbutton_P(KEY_BASE+key,label); jac_weight(1); jac_valign_P(JAC_FILL); jac_size_P(JAC_LARGE);
     jac_fgcolor_P(PSTR("FFFFFF")); jac_bgcolor_P(color); send();
 }
 #define NUM(k,s) button(k,PSTR(s),PSTR("354252"))
@@ -167,7 +167,7 @@ static void paint(void) {
     if (piPage) { paint_pi(); return; }
     jac_blank(); send();
     jac_addtext_P(0,PSTR(CALC_NAME " Scientific Calculator")); jac_weight(1); jac_gravity_P(JAC_CENTER); jac_size_P(JAC_LARGE); send(); line();
-    jac_addtext_P(DISPLAY,PSTR("0")); jac_weight(1); jac_size_P(JAC_LARGE); jac_gravity_P(JAC_RIGHT); jac_fgcolor_P(PSTR("A6F5B2")); jac_bgcolor_P(PSTR("101B13")); jac_valign_P(PSTR("FILL")); send(); keyline();
+    jac_addtext_P(DISPLAY,PSTR("0")); jac_weight(1); jac_size_P(JAC_LARGE); jac_gravity_P(JAC_RIGHT); jac_fgcolor_P(PSTR("A6F5B2")); jac_bgcolor_P(PSTR("101B13")); jac_valign_P(JAC_FILL); send(); keyline();
     jac_addtext_P(0,PSTR("Calculation time (µs): ")); send();
     jac_addtext_P(TIMING,PSTR("—")); jac_weight(1); jac_gravity_P(JAC_RIGHT); send(); line();
     SCI(K_MODE,"DEG"); SCI(K_PI,"π"); button(K_CLEAR,PSTR("AC"),PSTR("9E3434")); OP(K_DEL,"DEL"); keyline();

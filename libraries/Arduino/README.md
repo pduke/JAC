@@ -151,3 +151,23 @@ RAM strings with predefined values; ordinary `strcmp` is not appropriate for
 AVR flash strings. The portable core supplies the single definitions; no
 runtime string table or lookup is required. `make test-avr-api` exercises the
 AVR overloads with host mocks, using the native AVR test flash shim.
+
+
+## Compact JSON
+
+The shared core supports `JAC_CLIENT_COMPACT=1` at library compile time.
+For the repository Arduino CLI build, use `make COMPACT=1`; the default
+remains verbose. Set the corresponding JSON mode in the console before
+connecting. Use `JAC_*` constants for protocol enumeration values, not
+literal strings. Compact physical Arduino testing remains pending.
+
+## Scientific calculator example
+
+The standalone `examples/Calculator` sketch targets the Arduino Uno and
+classic ATmega328P Nano at 115200 baud. The Nano passed physical testing in
+Verbose JSON using the Arduino IDE on December 15, 2026; Update 02 correctly
+identifies the selected board. Uno hardware, compact mode and higher baud
+rates remain pending. See [Calculator README](examples/Calculator/README.md).
+For repository development, select it using `make EXAMPLE=Calculator COMPACT=1`.
+The existing LibrarySmokeTest remains the default example. Both examples
+are included in the generated Arduino library ZIP.

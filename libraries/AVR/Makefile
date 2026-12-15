@@ -6,6 +6,7 @@
 # SPDX-License-Identifier: MIT
 EXAMPLE ?= LibrarySmokeTest
 LTO ?= 0
+COMPACT ?= 0
 STACK_CHECK ?= $(if $(filter Calculator,$(EXAMPLE)),1,0)
 MCU ?= atmega328p
 F_CPU ?= 16000000UL
@@ -40,6 +41,10 @@ ifeq ($(STACK_CHECK),1)
 BUILD := $(BUILD)-stack
 CPPFLAGS += -DCALC_STACK_CHECK
 endif
+ifeq ($(COMPACT),1)
+BUILD := $(BUILD)-compact
+CPPFLAGS += -DJAC_CLIENT_COMPACT=1
+endif
 LIB := $(BUILD)/libjacclient.a
 ELF := $(BUILD)/$(EXAMPLE).elf
 HEX := $(BUILD)/$(EXAMPLE).hex
@@ -47,18 +52,18 @@ APP_OBJECTS := $(BUILD)/$(EXAMPLE)-main.o
 ifeq ($(EXAMPLE),Calculator)
 APP_OBJECTS += $(BUILD)/calculator.o
 endif
-.PHONY: all library size upload clean test check-strings package calculator-test
+.PHONY: all library size upload clean test test-compact check-strings package calculator-test
 all: $(HEX)
 library: $(LIB) $(BUILD)/jac-uart.o
 $(BUILD):
 	mkdir -p $@
-$(BUILD)/jac-client-%.o: $(COMMON)/jac-client-%.c $(COMMON)/jac-client.h $(COMMON)/jac-client-values.h $(COMMON)/jac-client-strings.h | $(BUILD)
+$(BUILD)/jac-client-%.o: $(COMMON)/jac-client-%.c $(COMMON)/jac-client.h $(COMMON)/jac-client-values.h $(COMMON)/jac-client-strings.h $(COMMON)/jac-client-keywords.h | $(BUILD)
 	$(AVR_CC) $(CPPFLAGS) $(CFLAGS) -c $< -o $@
 $(LIB): $(BUILD)/jac-client-tx.o $(BUILD)/jac-client-rx.o $(BUILD)/jac-client-strings.o
 	$(AVR_AR) rcs $@ $^
-$(BUILD)/jac-uart.o: jac-uart.c jac-uart.h $(COMMON)/jac-client.h $(COMMON)/jac-client-values.h $(COMMON)/jac-client-strings.h | $(BUILD)
+$(BUILD)/jac-uart.o: jac-uart.c jac-uart.h $(COMMON)/jac-client.h $(COMMON)/jac-client-values.h $(COMMON)/jac-client-strings.h $(COMMON)/jac-client-keywords.h | $(BUILD)
 	$(AVR_CC) $(CPPFLAGS) $(CFLAGS) -c $< -o $@
-$(BUILD)/$(EXAMPLE)-main.o: examples/$(EXAMPLE)/main.c jac-uart.h $(COMMON)/jac-client.h $(COMMON)/jac-client-values.h $(COMMON)/jac-client-strings.h | $(BUILD)
+$(BUILD)/$(EXAMPLE)-main.o: examples/$(EXAMPLE)/main.c jac-uart.h $(COMMON)/jac-client.h $(COMMON)/jac-client-values.h $(COMMON)/jac-client-strings.h $(COMMON)/jac-client-keywords.h | $(BUILD)
 	$(AVR_CC) $(CPPFLAGS) $(CFLAGS) -c $< -o $@
 $(BUILD)/Calculator-main.o: examples/Calculator/calculator.h examples/Calculator/benchmark-pi.h
 $(BUILD)/calculator.o: examples/Calculator/calculator.c examples/Calculator/calculator.h | $(BUILD)
@@ -73,7 +78,7 @@ ifneq ($(LTO),1)
 	$(AVR_SIZE) $(BUILD)/jac-client-tx.o $(BUILD)/jac-client-rx.o $(BUILD)/jac-client-strings.o $(BUILD)/jac-uart.o $(APP_OBJECTS)
 endif
 check-strings: $(ELF)
-	sh tests/check-strings.sh $(AVR_NM) $(ELF)
+	sh tests/check-strings.sh $(AVR_NM) $(ELF) $(COMPACT)
 upload: $(HEX)
 	@test -n "$(PORT)" || { echo 'Specify PORT=/dev/ttyUSB0'; exit 1; }
 	$(AVRDUDE) -p $(MCU) -c $(PROGRAMMER) -P "$(PORT)" -b $(UPLOAD_BAUD) -D -U flash:w:$(HEX):i
@@ -98,6 +103,12 @@ test:
 	.build/test/demo-test-18432
 	sh tests/check-strings.sh $(NM) .build/test/demo-test
 
+# Verify compact TX/RX and AVR program-memory API on the host.
+test-compact:
+	mkdir -p .build/test
+	$(CC) $(HOST_FLAGS) -DJAC_CLIENT_COMPACT=1 ../../tests/client-compact-test.c $(COMMON)/jac-client-rx.c $(COMMON)/jac-client-tx.c $(COMMON)/jac-client-strings.c -o .build/test/compact-test
+	.build/test/compact-test
+
 # Stage only distributable sources, keeping the repository-relative layout.
 package:
 	rm -rf "$(STAGE)"
@@ -105,7 +116,7 @@ package:
 	cp Makefile README.md PACKAGE.md jac-uart.c jac-uart.h "$(STAGE)/libraries/AVR/"
 	cp -R examples tests images "$(STAGE)/libraries/AVR/"
 	cp $(COMMON)/Makefile $(COMMON)/README.md $(COMMON)/jac-client*.c $(COMMON)/jac-client*.h "$(STAGE)/libraries/common/"
-	cp ../../tests/client-tx-test.c ../../tests/client-rx-test.c ../../tests/client-values-test.c "$(STAGE)/tests/"
+	cp ../../tests/client-tx-test.c ../../tests/client-rx-test.c ../../tests/client-values-test.c ../../tests/client-compact-test.c "$(STAGE)/tests/"
 	cp ../../protocol/JAC-Protocol.md "$(STAGE)/protocol/"
 	cp ../../LICENSE "$(STAGE)/"
 	cp PACKAGE.md "$(STAGE)/README.md"

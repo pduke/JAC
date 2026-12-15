@@ -595,3 +595,11 @@ TCP and transmit buffering. The helper passes Python syntax compilation.
 ## Debian development package
 
 See [packaging instructions](packaging/README.md) for the installable native client package.
+
+
+## Compact JSON
+
+The source build supports `make COMPACT=1`, with separate build output.
+Use the matching JSON mode in the console. Standard Debian development
+packages remain verbose. The common client tests support compact TX/RX;
+physical Linux compact transport testing remains pending.

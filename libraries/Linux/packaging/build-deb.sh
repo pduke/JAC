@@ -16,7 +16,7 @@ case "$arch" in
     *) echo "Unsupported architecture: $arch" >&2; exit 1 ;;
 esac
 triplet=$(dpkg-architecture -a "$arch" -qDEB_HOST_MULTIARCH)
-make -B TARGET="$target" ${sysroot:+ARM64_SYSROOT="$sysroot"}
+make -B COMPACT=0 TARGET="$target" ${sysroot:+ARM64_SYSROOT="$sysroot"}
 build=".build/$target"
 case "$arch" in
     amd64) machine='Advanced Micro Devices X86-64' ;;

@@ -92,3 +92,27 @@ Bluetooth, including automatic reconnect and application mode. Physical UART ada
 ## Control styles (draft 0.18)
 
 Select **Control styles** in Diagnostics and Paint Screen while disconnected. Check the green-on-dark label, white-on-red AC button, and unstyled adjacent button. Submit the listed SETSTYLE requests one at a time: verify green button background, independent foreground and background reset, label text changes preserving colors, and reset to the active theme. Invalid mixed colors must leave all properties unchanged; missing fields, unknown IDs, unsupported switch styling, a leading # and invalid BORDERCOLOR must produce errors. The valid ADDTEXT with ID 8 after the rejected creation must succeed. Verify button clicks and focus remain usable, then repaint and confirm no styles leak to other controls. Repeat in light and dark themes if available. Initial color rendering was confirmed on paul-i5; custom-background buttons lacked hover feedback. After the interaction-style fix, verify AC, Black and White buttons visibly change on mouse-over and while held down, then return to normal on release and pointer exit. Tab to each button and verify a visible keyboard focus outline; activate with Space. Repeat after changing AC to green, and after resetting both colors verify native theme feedback returns. Disabled appearance is console-side only; no protocol command currently disables these buttons. Interaction-style feedback was subsequently confirmed on paul-i5. Verify visible borders on AC and the label, dynamic border changes and independent DEFAULT resets, border-only styling on the default button without losing native hover/focus feedback, and rejection of invalid border colors and switch styling. On December 13, visible AC and label borders, dynamic AC border changes, independent DEFAULT border reset and retained mouse-over/pressed feedback were confirmed on paul-i5. Broader negative-case, keyboard-focus and theme checks remain to be explicitly recorded. Common, AVR and Arduino host regression suites passed after the border changes.
+
+
+## Compact JSON communication (draft 0.20)
+
+Run `make -C consoles/Linux test-compact` for dictionary uniqueness and
+codec round-trip tests. `make test-embedded` exercises both client modes.
+With BM168 at 18.432 MHz, 1152000 baud and 128-byte UART RX ring, compare
+verbose and `COMPACT=1` builds using identical other parameters. Verify:
+
+1. Verbose is selected for an existing configuration without `json_mode`.
+2. JSON mode is visible for serial, TCP/IP and Bluetooth; change it only
+   while disconnected, and verify the selected mode survives restart.
+3. Compact CONNECT/DATETIME completes, all calculator screens paint and
+   ACTION responses work. Check reconnection and orderly DISCONNECT.
+4. Logs show readable full keywords and literal application text (including
+   text identical to a compact code); password redaction is unchanged.
+5. Mismatched client and console modes fail synchronization without changing
+   the selected mode. Disconnect and select the correct mode to recover.
+6. Disconnected local manual test messages still use verbose JSON. Verify
+   verbose operation again with the matching verbose firmware.
+7. Record linked memory usage, watermark, serial traffic and paint time.
+
+Repeat compact handshake and representative commands on the other transports
+as clients become available. Full GTK and hardware testing remain pending.

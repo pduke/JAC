@@ -1,6 +1,6 @@
 # JAC 1.0 common C client core
 
-Streaming transmission and reception. Platform adapters are maintained separately. Based on protocol draft 0.19. The application supplies `jac_write()` (0 for accepted byte, negative for error). `jac_read()` returns 0–255 or -1 when no byte is available. Calls are single-context, not reentrant. A successful write means the transport accepted the byte, not that the console processed it.
+Streaming transmission and reception. Platform adapters are maintained separately. Based on protocol draft 0.20. The application supplies `jac_write()` (0 for accepted byte, negative for error). `jac_read()` returns 0–255 or -1 when no byte is available. Calls are single-context, not reentrant. A successful write means the transport accepted the byte, not that the console processed it.
 
 ```c
 jac_blank();
@@ -19,6 +19,19 @@ jac_send();
 ID 0 omits the optional ID for ADDTEXT and ADDCOLORDISPLAY; required IDs must be 1–65535. Weights are unsigned integers in this implementation; fractional weights can be represented by scaling the relative integer weights. Call modifiers only where the protocol allows them; do not repeat fields. Strings are NUL-terminated UTF-8. The writer escapes JSON quotes, backslashes and ASCII control characters, but does not validate UTF-8, field semantics or enforce the console's total line length. The caller must keep messages within the protocol limit. Each call returns 0 or -1; applications should check results. Transport errors latch until abort or reset. `jac_abort()` writes NUL and LF (the protocol rejects that line); it may produce a console error, and cannot undo a message already accepted. Use `jac_reset_tx()` only after the transport has been reset and incomplete messages discarded. No acknowledgment waits.
 
 AVR builds keep protocol constants in program memory. `_P` variants accept `PSTR()` strings without copying them to SRAM. The Arduino C++ adapter supplies convenience overloads. Compile with `-ffunction-sections -fdata-sections` and link with `-Wl,--gc-sections` to discard unused functions. No heap or transmit buffer; one static byte of TX state plus bounded call stack (including five digits for unsigned or ten for signed integer conversion).
+
+## Compact JSON mode
+
+Define `JAC_CLIENT_COMPACT=1` when compiling the common core (or use
+`make COMPACT=1`). The shared dictionary is `jac-client-keywords.h`.
+The default build remains verbose. Use the same JSON mode on the console.
+Only the selected protocol strings are compiled into the library; no runtime
+translation or extra buffer is required. The C command API is unchanged.
+Use symbolic `JAC_*` values, not literal enumeration strings; compare received
+state and platform values with `jac_value_is(value, JAC_OFF)` or
+`jac_value_is(value, JAC_LINUX)` and equivalent constants. User text remains
+literal. `make COMPACT=1 test` exercises compact TX/RX using independent wire
+fixtures. `make test` retains the existing verbose regression suite.
 
 ## Host test from repository root
 

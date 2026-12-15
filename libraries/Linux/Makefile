@@ -26,6 +26,11 @@ else ifeq ($(TARGET),pi-zero)
 else
   $(error Unknown TARGET '$(TARGET)'; use native, arm64 or pi-zero)
 endif
+COMPACT ?= 0
+ifeq ($(COMPACT),1)
+BUILD := $(BUILD)-compact
+CPPFLAGS += -DJAC_CLIENT_COMPACT=1
+endif
 COMMON := jac-client-tx jac-client-rx jac-client-strings
 OBJECTS := $(addprefix $(BUILD)/,$(addsuffix .o,$(COMMON))) $(BUILD)/jac-serial.o $(BUILD)/jac-tcp.o $(BUILD)/jac-connection.o $(BUILD)/jac-bluetooth.o $(BUILD)/jac-spp.o
 HEADERS := $(wildcard ../common/*.h) jac-serial.h jac-tcp.h jac-linux-stream.h jac-connection.h jac-bluetooth.h jac-rfcomm-socket.h jac-spp.h
@@ -49,7 +54,10 @@ $(BUILD)/serial-test: tests/serial-test.c $(HEADERS) $(LIB)
 	$(CC) $(CPPFLAGS) $(CFLAGS) $(ARCH_FLAGS) $< $(LIB) $(LDFLAGS) -lutil $(LDLIBS) -o $@
 $(BUILD)/stream-buffer-test: tests/stream-buffer-test.c $(HEADERS) $(LIB)
 	$(CC) $(CPPFLAGS) $(CFLAGS) $(ARCH_FLAGS) $< $(LIB) $(LDFLAGS) $(LDLIBS) -o $@
-ifeq ($(TARGET),native)
+ifeq ($(COMPACT),1)
+test:
+	$(MAKE) -C ../common COMPACT=1 test
+else ifeq ($(TARGET),native)
 test: $(BUILD)/serial-test $(BUILD)/stream-buffer-test $(DEMO)
 	$(MAKE) -C ../common test
 	$(BUILD)/serial-test

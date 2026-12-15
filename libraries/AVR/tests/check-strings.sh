@@ -8,6 +8,7 @@ symbols=$($nm_tool -S --defined-only "$elf")
 for item in CENTER:7 LARGE:6 SMALL:6 MEDIUM:7 ON:3 OFF:4; do
     name=${item%:*}
     bytes=${item#*:}
+    [ "${3:-0}" != 1 ] || bytes=3
     hex=$(printf '%x' "$bytes")
     printf '%s\n' "$symbols" | awk -v name="jac_value_$name" -v size="$hex" '
         $NF == name { n++; actual=$2; sub(/^0+/, "", actual); if (actual != size || $3 ~ /^[bBdD]$/) bad=1 }

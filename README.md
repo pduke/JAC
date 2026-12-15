@@ -127,8 +127,9 @@ example was independently compiled on AMD64 and the Pi Zero. Clean-system
 acceptance testing and installed Bluetooth helper testing remain pending.
 See the [client packaging instructions](libraries/Linux/packaging/README.md)
 for build prerequisites, installation and example source locations.
-The native AVR calculator is now implemented; Arduino and Linux calculator
-ports and their distribution integration remain pending before public release.
+The native AVR calculator is complete on BM168 and BM328. The Arduino
+calculator is working on the classic Nano; the Uno and further boards, Linux
+calculator ports and clean-system acceptance remain pending before public release.
 
 ## Platform testing
 
@@ -184,8 +185,56 @@ reported 268 bytes of untouched SRAM and nearly instantaneous screen painting.
 This is ten times the original serial line rate, with no AVR source changes
 required for the baud experiments. See the [calculator results and build
 instructions](libraries/AVR/examples/Calculator/README.md) for the test matrix
-and limitations. Arduino and Linux calculator ports, clean-machine acceptance
-and release review remain open.
+and limitations. The Arduino Nano calculator is now hardware-tested; further
+Arduino boards, Linux calculator ports, clean-machine acceptance and release
+review remain open.
+
+## Compact JSON communications (draft 0.20)
+
+Communications now offers **JSON mode: Verbose / Compact**, saved with the
+connection settings and used for both directions on every transport. Verbose
+remains the default. Compact uses a shared dictionary of unique two-letter
+keywords without runtime translation on the client. The console handles
+substitution and displays readable diagnostic JSON. Build a native AVR
+client with `COMPACT=1` and select Compact before connecting. Existing
+verbose builds continue to work unchanged. The calculator's application logic
+is unchanged; its two literal FILL arguments now use `JAC_FILL`.
+On December 15, 2026, compact mode passed physical calculator testing on
+BM168 and BM328 at 1152000 baud with a 128-byte UART receive buffer. BM168
+flash usage fell from 16,196 to 16,016 bytes (180 bytes saved), with static
+SRAM unchanged at 335 bytes. Faster screen painting was observed; actual
+wire byte counts and paint timings have not yet been measured.
+
+## Arduino calculator milestone — December 15, 2026
+
+The [Arduino Calculator](libraries/Arduino/examples/Calculator/README.md) is
+a separate, self-contained sketch. Standard Arduino IDE ZIP-library installation,
+compilation and upload were verified on a classic ATmega328P Nano at 16 MHz,
+115200 baud and Verbose JSON. Update 02 identifies the Nano correctly in the
+title, header, footer and Info screen.
+
+| Measurement | BM168 | BM328 | Nano |
+|---|---:|---:|---:|
+| Clock (MHz) | 18.432 | 18.432 | 16 |
+| Baud | 1152000 | 1152000 | 115200 |
+| JSON mode | Compact | Compact | Verbose |
+| Flash used (bytes) | 16016 | 16016 | 18772* |
+| Static SRAM (bytes) | 335 | 335 | 392* |
+| Untouched SRAM after benchmark (bytes) | 268 | 1292 | 1231 |
+| 50-digit Pi (ms) | 153.67622 | 153.67883 | 178.100* |
+
+\* Nano flash, static SRAM and Pi timing were recorded with Update 01;
+Update 02 confirmed the corrected board identity and the same SRAM watermark.
+The exact Update 02 linked size and benchmark time have not been recorded.
+At equal clock speed the measured Nano Pi time is about 0.6% above the
+clock-scaled BM328 result; the builds also differ in their platform code and
+serial configuration. Arduino compact mode and higher baud rates remain to
+be hardware-tested. The bare-metal application sources are unchanged by
+the Arduino port.
+
+Next console usability work: allow long serial-device names to shrink with
+the window so Connect/Disconnect remains accessible; review navigation buttons
+with the operator before redesigning them.
 
 ## Downloads
 

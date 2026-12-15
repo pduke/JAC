@@ -11,4 +11,5 @@ class Stream { public: virtual size_t write(uint8_t)=0; virtual int available()=
 class Mock : public Stream {public: size_t write(uint8_t) override; int available() override; int read() override; void begin(unsigned long) {} operator bool() const {return true;} };
 extern Mock Serial;
 unsigned long millis();
+unsigned long micros();
 void pinMode(int,int); void digitalWrite(int,int);

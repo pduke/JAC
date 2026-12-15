@@ -20,6 +20,7 @@ bool jac_comm_connected(const JacCommunications *c);
 bool jac_comm_send(JacCommunications *c, const char *line);
 /* On serial, terminate any partial reply left in the remote parser first. */
 bool jac_comm_send_connect(JacCommunications *c);
+bool jac_comm_send_connect_line(JacCommunications *c, const char *line);
 /* Do not accumulate retry notifications behind a blocked transport. */
 bool jac_comm_output_pending(const JacCommunications *c);
 /* Activity pulses reflect successful OS byte transfers, not queued messages. */

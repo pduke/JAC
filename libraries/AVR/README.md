@@ -39,6 +39,7 @@ sudo apt install build-essential gcc-avr avr-libc binutils-avr avrdude zip unzip
 | `make` | Compile the demo and generate ELF and HEX files. |
 | `make calculator-test` | Run host calculator and Pi benchmark regression tests. |
 | `make library` | Build the common core archive and UART object. |
+| `make test-compact` | Run compact client TX/RX with the AVR flash-access shim. |
 | `make test` | Run host UART/demo simulations at 16 and 18.432 MHz (demo), plus host linker checks. |
 | `make size` | Report linked flash and static SRAM and individual object sizes. |
 | `make check-strings` | Verify actual AVR linker removal of unused strings. |
@@ -51,6 +52,7 @@ sudo apt install build-essential gcc-avr avr-libc binutils-avr avrdude zip unzip
 | Variable | Default | Meaning |
 | --- | --- | --- |
 | `EXAMPLE` | `LibrarySmokeTest` | Select `Calculator` for the scientific calculator. |
+| `COMPACT` | `0` | Set to 1 to compile compact JSON strings; match the console JSON mode. |
 | `LTO` | `0` | Set to 1 for link-time optimization. |
 | `STACK_CHECK` | `1` for Calculator, otherwise `0` | Enable calculator SRAM watermark diagnostics. |
 | `MCU` | `atmega328p` | Target AVR; also `atmega168`. |
@@ -62,7 +64,7 @@ sudo apt install build-essential gcc-avr avr-libc binutils-avr avrdude zip unzip
 | `PROGRAMMER` | `arduino` | avrdude programmer protocol for upload. |
 | `UPLOAD_BAUD` | `57600` | Programmer/bootloader communication baud, not JAC baud. |
 
-Pass the same MCU, clock, baud and buffer overrides to each build, size and check command. Build output is separated by configuration under `.build/MCU-F_CPU-BAUD-JAC_UART_RX_SIZE-JAC_RX_SIZE/`. Enabled LTO and stack options append `-lto` and `-stack` to the output directory; LTO size reports omit individual object sizes. `F_CPU` does not set clock fuses or change the physical clock.
+Pass the same MCU, clock, baud and buffer overrides to each build, size and check command. Build output is separated by configuration under `.build/MCU-F_CPU-BAUD-JAC_UART_RX_SIZE-JAC_RX_SIZE/`. Enabled LTO, stack and compact options append `-lto`, `-stack` and `-compact` to the output directory; LTO size reports omit individual object sizes. `F_CPU` does not set clock fuses or change the physical clock.
 
 ### Native C on an older Arduino Nano (ATmega328P, 16 MHz)
 
