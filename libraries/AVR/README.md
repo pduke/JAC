@@ -12,6 +12,12 @@ See [Calculator](examples/Calculator/README.md) for current features, build
 commands, hardware results, Easy as π and the SRAM watermark diagnostic. The
 example uses native AVR C and leaves the default smoke test unchanged.
 
+The BM168 calculator was physically tested at 7.3728 MHz up to 921600 baud
+and at 18.432 MHz at 1152000 baud, with `JAC_UART_RX_SIZE=128` for these
+highest speeds. The default 64-byte ring failed the 921600-baud handshake.
+The default baud and buffer settings remain unchanged. See the Calculator
+README for the measured results, build flags and hardware constraints.
+
 ## Build and programming reference
 
 All commands below run from `libraries/AVR` in the JAC repository or extracted AVR distribution. On the development desktop:

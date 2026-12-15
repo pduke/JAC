@@ -68,7 +68,7 @@ struct JacConfiguration {
     gboolean window_position, window_maximized;
 };
 static const char *keys[] = {"baud", "data_bits", "parity", "stop_bits", "flow_control"};
-static const char *baud[] = {"1200","2400","4800","9600","19200","38400","57600","115200","230400","460800","921600",NULL};
+static const char *baud[] = {"1200","2400","4800","9600","19200","38400","57600","115200","230400","460800","921600","1152000",NULL};
 static const char *bits[] = {"5","6","7","8",NULL};
 static const char *parity[] = {"None","Even","Odd",NULL};
 static const char *stop[] = {"1","2",NULL};

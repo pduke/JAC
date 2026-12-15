@@ -88,3 +88,20 @@ seconds and replug it without restarting the Pi application. Verify the new
 live screen is rebuilt, the LED is still on, and the counter continued. Repeat
 several times. Check the log for DATETIME, BLANK and, if needed, the CONNECT
 retry. Repeat a normal disconnect/reconnect. Detailed retry timing and all edge cases were not individually reported during the successful hardware retest.
+
+## High-speed UART
+
+The Linux console also offers 1152000 baud using the native B1152000
+termios setting. The pseudo-terminal regression verifies both configured
+input and output speeds. Physical adapter support must be tested separately.
+For BM168 at 18.432 MHz, build Calculator with BAUD=1152000,
+JAC_UART_RX_SIZE=128 and LTO=1; keep 8N1 and no flow control.
+Verify handshake, screen paints, rapid button input and reconnection.
+
+December 14, 2026: physical BM168 testing at 18.432 MHz and 1152000 baud
+with a 128-byte UART RX buffer succeeded in the operator's setup. Screen
+painting was reported nearly instantaneous and the SRAM watermark was 268 B.
+At 7.3728 MHz, 921600 baud failed the handshake with the default 64-byte
+ring but worked with 128 bytes. The parser buffer stayed at 64 bytes.
+These observations are not a sustained throughput or exhaustive adapter test.
+See [Calculator results](../libraries/AVR/examples/Calculator/README.md).

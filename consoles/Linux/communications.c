@@ -74,7 +74,7 @@ static ssize_t send_bytes(JacCommunications *c) {
 static speed_t speed(unsigned n) {
     switch(n) {
 #define RATE(n) case n: return B##n
-    RATE(1200); RATE(2400); RATE(4800); RATE(9600); RATE(19200); RATE(38400); RATE(57600); RATE(115200); RATE(230400); RATE(460800); RATE(921600);
+    RATE(1200); RATE(2400); RATE(4800); RATE(9600); RATE(19200); RATE(38400); RATE(57600); RATE(115200); RATE(230400); RATE(460800); RATE(921600); RATE(1152000);
 #undef RATE
     default:return 0;
     }

@@ -1,4 +1,4 @@
-# Calculator — native AVR (Update 08)
+# Calculator — native AVR (Update 10)
 
 BM328 / BM168 are compile-time display names in `main.c` (`CALC_NAME`). The
 firmware is `Calculator.hex`. No Arduino runtime is used. The calculator is a
@@ -38,16 +38,15 @@ bootloader upload target is not the ISP procedure.
 Traditional immediate execution (2 + 3 × 4 = 20), scientific functions,
 DEG/RAD, memory, scientific notation (EE during active entry), hardware Info,
 and Easy as π (10, 25 or 50 decimal places). All computations and screen
-construction run on the client. The console is unchanged. The seven-entry
+construction run on the client. The console has no calculator-specific functionality. The seven-entry
 pending-key FIFO drops additional keys if full. Calculator timing includes
 engine overhead but excludes communications and display formatting.
 
-BM328 at 18.432 MHz was physically exercised through Update 07, including
-scientific notation, the hardware page, the 50-digit benchmark, reconnection
-on all three screens, state preservation and LTO operation. Update 08 was
-reported working by the operator; exact linked sizes have not yet been
-recorded. BM168 at 7.3728 MHz has compiled through Update 06 and its LTO
-experiment; physical calculator testing remains pending.
+BM328 at 18.432 MHz passed calculator, benchmark and three-screen
+reconnection testing. On December 14, 2026, BM168 passed physical calculator
+and benchmark testing at 7.3728 MHz, including DEG/RAD and inverse trig checks.
+The complete Update 10 LTO build with SRAM monitoring used 16204 bytes of flash
+and 271 bytes of static SRAM at 115200 baud (180 bytes of flash remaining).
 
 | Build | BM168 flash | BM328 flash | Static SRAM |
 | --- | ---: | ---: | ---: |
@@ -58,18 +57,57 @@ experiment; physical calculator testing remains pending.
 | Update 05 | 16172 B | 16172 B | 270 B |
 | Update 06 | 16366 B | 16368 B | 271 B |
 | Update 06, LTO | 16122 B | 16124 B | 271 B |
+| Update 10, LTO + stack check | 16204 B | — | 271 B (BM168) |
 
-Update 06 with LTO leaves 262 bytes of BM168 flash before adding the
-stack diagnostic. Record the actual Update 08 sizes before programming BM168.
-The BM328 50-place benchmark produced correct digits in 153678.39 µs in
-Update 06, both with and without LTO. Timing includes timer/interrupt overhead.
-The diagnostic BM328 reported 1356 bytes of untouched SRAM after extensive
-exercise; subtracting the 1024-byte capacity difference projects 332 bytes
-on BM168, not a measurement or guarantee on that target.
+### Physical benchmark and UART milestone — December 14, 2026
 
-Remaining: verify final BM168 flash and runtime stack margin on hardware;
-port to Arduino and Linux using the installed client library; evaluate
-hardware/software floating-point selection; package and test on clean systems.
+| Target | Clock | 50 decimal places |
+| --- | ---: | ---: |
+| BM328 | 18.432 MHz | 153.67839 ms |
+| BM168 | 7.3728 MHz | 384.19053 ms |
+| BM168 | 18.432 MHz | 153.67622 ms |
+
+All 50 decimal digits were verified in the original hardware comparison.
+The same integer spigot algorithm is used; timing excludes communications
+and display updates, but includes timer/interrupt overhead.
+
+| BM168 clock | Baud | UART RX allocation | Hardware result | Observed unused SRAM |
+| --- | ---: | ---: | --- | ---: |
+| 7.3728 MHz | 115200 | 64 B | Passed | 332 B |
+| 7.3728 MHz | 230400 | 64 B | Passed | — |
+| 7.3728 MHz | 460800 | 64 B | Passed | — |
+| 7.3728 MHz | 921600 | 64 B | DATETIME handshake failed | — |
+| 7.3728 MHz | 921600 | 128 B | Passed operator testing | 269 B |
+| 18.432 MHz | 1152000 | 128 B | Passed operator testing | 268 B |
+
+Increasing only the UART RX allocation resolved the observed 921600-baud
+handshake failure; buffer exhaustion is the likely explanation, not directly
+instrumented. The JSON parser buffer remained 64 bytes. The 18.432 MHz test
+used the new Linux console B1152000 option. Both high-speed configurations
+have zero nominal UART divisor error. The operator reported nearly instantaneous
+screen painting at 1152000 baud, ten times the original line rate. At 8N1,
+the theoretical payload ceiling is 115200 bytes/s, not measured throughput.
+The recorded SRAM watermark is approximate and does not guarantee stack safety.
+Exact linked sizes for the high-speed builds and long-duration stress testing
+have not been recorded. Default library settings remain unchanged.
+
+Reproduce the high-speed build from `libraries/AVR`:
+
+```sh
+make EXAMPLE=Calculator MCU=atmega168 F_CPU=18432000UL BAUD=1152000 JAC_UART_RX_SIZE=128 LTO=1
+make size EXAMPLE=Calculator MCU=atmega168 F_CPU=18432000UL BAUD=1152000 JAC_UART_RX_SIZE=128 LTO=1
+```
+
+Use a 20 MHz-rated ATmega168 with an appropriate supply (5 V in the tested
+setup), matching physical crystal and ISP programmer. The tested BM168 fuse
+readback after disabling boot reset was F7 D7 FB (low, high, extended).
+Do not blindly copy fuse settings to a different device. Verify the build fits
+before programming. Set the console to 1152000 baud, 8N1, no flow control;
+the ISP programmer baud remains 115200.
+
+Remaining: port to Arduino and Linux using the installed client library;
+evaluate hardware/software floating-point selection; package and test on clean
+systems. This is a development milestone, not an official release.
 
 ## Development history (historical notes)
 

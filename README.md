@@ -171,14 +171,21 @@ benchmark. All calculations execute on the client, with no calculator-specific
 console or protocol changes. The AVR calculator is a neighbor of
 LibrarySmokeTest and retains its state and active screen on reconnection.
 
-December 13, 2026: BM328 at 18.432 MHz passed hardware and three-screen
-reconnection testing. Easy as π calculated 50 correct decimal places in
-approximately 153.68 ms. Update 06 compiled for BM168 at 7.3728 MHz to
-16366 bytes of flash (16122 with LTO), with 271 bytes of static SRAM.
-The subsequent optional SRAM watermark diagnostic was exercised on BM328 and
-is enabled by default for Calculator in Update 08. Final diagnostic-build
-sizes and BM168 hardware validation remain pending. Arduino and Linux ports,
-clean-machine acceptance and release review remain open.
+December 13–14, 2026: BM328 and the original NerdKits BM168 passed physical
+calculator testing. The complete BM168 build with LTO and SRAM monitoring
+fits in 16204 bytes of flash at 7.3728 MHz and 115200 baud, leaving 180 bytes.
+Easy as π calculated 50 decimal places in 384.19053 ms at 7.3728 MHz and
+153.67622 ms at 18.432 MHz. BM328 at 18.432 MHz recorded 153.67839 ms.
+
+BM168 also passed operator testing at 921600 baud with a 128-byte UART RX
+buffer at 7.3728 MHz, and at **1152000 baud** with the same buffer at
+18.432 MHz using the new Linux console baud option. The latter configuration
+reported 268 bytes of untouched SRAM and nearly instantaneous screen painting.
+This is ten times the original serial line rate, with no AVR source changes
+required for the baud experiments. See the [calculator results and build
+instructions](libraries/AVR/examples/Calculator/README.md) for the test matrix
+and limitations. Arduino and Linux calculator ports, clean-machine acceptance
+and release review remain open.
 
 ## Downloads
 

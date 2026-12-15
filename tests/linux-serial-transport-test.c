@@ -10,6 +10,7 @@
 #include <stdlib.h>
 #include <string.h>
 #include <unistd.h>
+#include <termios.h>
 static unsigned lines, errors;
 static char received[JAC_WIRE_LIMIT+1];
 static void line(void *data,const char *s){(void)data;lines++;strcpy(received,s);}
@@ -27,6 +28,11 @@ int main(void){
     assert(snprintf(alias,sizeof alias,"%s/console",dir)>0);
     assert(symlink(path,alias)==0);
     JacCommunications *c=jac_comm_new(line,error,NULL);assert(c);
+    assert(jac_comm_open(c,alias,1152000,8,"None",1,"None"));
+    int check=open(alias,O_RDWR|O_NOCTTY);assert(check>=0);
+    struct termios settings;assert(tcgetattr(check,&settings)==0);
+    assert(cfgetispeed(&settings)==B1152000 && cfgetospeed(&settings)==B1152000);
+    close(check);jac_comm_close(c);
     assert(jac_comm_open(c,alias,115200,8,"None",1,"None"));
     assert(!jac_comm_tx_active(c)&&!jac_comm_rx_active(c));
     put(c,master,"{\"REQ\":",7);assert(lines==0);
