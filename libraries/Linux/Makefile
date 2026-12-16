@@ -26,7 +26,7 @@ else ifeq ($(TARGET),pi-zero)
 else
   $(error Unknown TARGET '$(TARGET)'; use native, arm64 or pi-zero)
 endif
-COMPACT ?= 0
+COMPACT ?= 1
 ifeq ($(COMPACT),1)
 BUILD := $(BUILD)-compact
 CPPFLAGS += -DJAC_CLIENT_COMPACT=1
@@ -54,17 +54,21 @@ $(BUILD)/serial-test: tests/serial-test.c $(HEADERS) $(LIB)
 	$(CC) $(CPPFLAGS) $(CFLAGS) $(ARCH_FLAGS) $< $(LIB) $(LDFLAGS) -lutil $(LDLIBS) -o $@
 $(BUILD)/stream-buffer-test: tests/stream-buffer-test.c $(HEADERS) $(LIB)
 	$(CC) $(CPPFLAGS) $(CFLAGS) $(ARCH_FLAGS) $< $(LIB) $(LDFLAGS) $(LDLIBS) -o $@
+ifeq ($(TARGET),native)
 ifeq ($(COMPACT),1)
-test:
+test: $(DEMO)
 	$(MAKE) -C ../common COMPACT=1 test
-else ifeq ($(TARGET),native)
+	python3 tests/tcp-test.py $(DEMO) Compact
+	$(MAKE) COMPACT=0 test
+else
 test: $(BUILD)/serial-test $(BUILD)/stream-buffer-test $(DEMO)
-	$(MAKE) -C ../common test
+	$(MAKE) -C ../common COMPACT=0 test
 	$(BUILD)/serial-test
 	$(BUILD)/stream-buffer-test
 	python3 tests/demo-test.py $(DEMO)
 	python3 tests/tcp-test.py $(DEMO)
 	python3 tests/spp-ipc-test.py $(DEMO)
+endif
 else
 test:
 	@echo "Cross-built executables must be tested on the target Pi; use make TARGET=native test for host tests." >&2

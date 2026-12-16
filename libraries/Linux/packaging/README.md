@@ -7,6 +7,13 @@ Build natively on Debian with `build-essential`, `dpkg-dev` and `pkg-config`:
 Install the resulting `.build/packages/jac-client-dev_1.0.0_amd64.deb`
 (relative to libraries/Linux) using `sudo apt install ./path/to/package.deb`.
 The package includes the static library, headers, Bluetooth helper and smoke test.
+The default is Compact JSON on all three architectures. Select Compact on
+the console. To build a Verbose package explicitly, use
+`make -C libraries/Linux COMPACT=0 deb` (or the corresponding cross target).
+The installed mode can be checked with
+`pkg-config --variable=json_mode jac-client`. Reinstall the package and
+rebuild applications when changing mode; the static library fixes wire mode
+at build time.
 For example, start a TCP listener with `jac-smoketest --tcp 50000`.
 For your own application, compile with:
 
@@ -49,8 +56,12 @@ development systems. Their declared runtime dependencies match, including
 libc6 (>= 2.34), BlueZ and the Python D-Bus/GLib bindings. Clean-system
 installation, removal/reinstallation and Bluetooth operation using the installed
 helper remain to be verified. The ARM64 dependency analysis still emits a
-nonfatal dpkg-shlibdeps staging warning. The scientific calculator will be
-added to the client distributions before the first public release.
+nonfatal dpkg-shlibdeps staging warning. The AMD64 package was rebuilt and reinstalled in Compact mode on paul-i5 on
+December 15, 2026; installed mode reporting and calculator operation over
+TCP/IP were verified. ARM64 and ARMv6 Compact packages remain to be tested.
+The Linux calculator source example is operational on AMD64 but has not yet
+been added to the client distributions. It will be included before the first
+public release.
 No public release yet.
 
 ## Portable source distribution

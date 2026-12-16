@@ -44,7 +44,7 @@ After a successful transport open (including automatic reconnection), the consol
 
 ### 2.1 JSON communication mode
 
-The operator selects **Verbose** (default) or **Compact** on the console's
+The operator selects **Verbose** or **Compact** (default) on the console's
 Communications page. Save the selection with other connection settings. It
 applies to both directions and all transports, including CONNECT, DATETIME,
 automatic reconnect and DISCONNECT. Change mode only while disconnected;

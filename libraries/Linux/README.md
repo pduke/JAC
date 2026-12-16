@@ -31,7 +31,7 @@ make -C libraries/Linux
 make -C libraries/Linux test
 ```
 
-`make` produces `.build/native/libjacclient.a` and `.build/native/LibrarySmokeTest` under
+`make` produces `.build/native-compact/libjacclient.a` and `.build/native-compact/LibrarySmokeTest` under
 `libraries/Linux/`. `make test` runs the common regression suite, real Linux
 pseudoterminal (PTY) transport tests, a demo with a simulated console and a
 TCP loopback demo regression.
@@ -59,14 +59,14 @@ From the repository root on the i5:
 
 ```sh
 make -C libraries/Linux TARGET=pi-zero
-file libraries/Linux/.build/pi-zero/LibrarySmokeTest
-scp libraries/Linux/.build/pi-zero/LibrarySmokeTest paul@pi-zero-1:~/
+file libraries/Linux/.build/pi-zero-compact/LibrarySmokeTest
+scp libraries/Linux/.build/pi-zero-compact/LibrarySmokeTest paul@pi-zero-1:~/
 ```
 
 Override `PI_ZERO_TOOLCHAIN=/absolute/path/to/toolchain` if installed elsewhere.
 The compiler and archiver both come from the selected toolchain. CPU flags
-select ARM1176JZF-S, VFP and hard-float. Native outputs live in `.build/native/`
-and cross outputs in `.build/pi-zero/`; no cleaning is required when switching
+select ARM1176JZF-S, VFP and hard-float. Native outputs live in `.build/native-compact/`
+and cross outputs in `.build/pi-zero-compact/`; no cleaning is required when switching
 between targets. Old flat `.build/` outputs from previous versions are not used.
 Run `make -C libraries/Linux test` on the i5 for native regressions. The
 cross-target `test` deliberately rejects host execution of ARM binaries.
@@ -105,7 +105,7 @@ repository root, run:
 
 ```sh
 cd libraries/Linux
-.build/native/LibrarySmokeTest /tmp/jac-client
+.build/native-compact/LibrarySmokeTest /tmp/jac-client
 ```
 
 The client requests DATETIME until it receives a valid reply, paints the familiar
@@ -176,17 +176,17 @@ a subsequent CONNECT notification triggers redraw. The console now repeats CONNE
 
 
 For your own C application, supply `jac_receive`, include `../common` and this
-folder, and link `.build/native/libjacclient.a` after your application object(s).
+folder, and link `.build/native-compact/libjacclient.a` after your application object(s).
 For example, from this folder:
 
 ```sh
-cc -std=c99 -I. -I../common myapp.c .build/native/libjacclient.a -o myapp
+cc -std=c99 -I. -I../common myapp.c .build/native-compact/libjacclient.a -o myapp
 ```
 
 ## Physical serial
 
 Use the same executable with the Pi's enabled UART device path, e.g.
-`.build/native/LibrarySmokeTest /dev/serial0` on a Pi where that alias points to the
+`.build/native-compact/LibrarySmokeTest /dev/serial0` on a Pi where that alias points to the
 GPIO UART. Disable the serial login console for that UART first. Verify exact
 model and device path; use a 3.3 V logic adapter, cross TX/RX and connect GND,
 not the power wire. Do not connect 5 V logic directly to Pi GPIO. Hardware UART has been tested on the Zero.
@@ -208,7 +208,7 @@ On the i5, from the repository root:
 ```sh
 make -C libraries/Linux test
 make -C libraries/Linux TARGET=pi-zero
-scp libraries/Linux/.build/pi-zero/LibrarySmokeTest paul@pi-zero-1:~/
+scp libraries/Linux/.build/pi-zero-compact/LibrarySmokeTest paul@pi-zero-1:~/
 ```
 
 Stop any previous demo on the Pi with Ctrl+C before copying. On the Pi:
@@ -391,7 +391,7 @@ On the i5, from the repository root:
 make -C libraries/Linux test
 make -C consoles/Linux
 make -C libraries/Linux TARGET=pi-zero
-scp libraries/Linux/.build/pi-zero/LibrarySmokeTest paul@pi-zero-1:~/
+scp libraries/Linux/.build/pi-zero-compact/LibrarySmokeTest paul@pi-zero-1:~/
 ```
 
 On the Pi (stop any previous demo first):
@@ -407,7 +407,7 @@ retained for later serial use. Host and port are saved independently of the
 serial settings. The console uses asynchronous GIO hostname resolution and
 connection attempts, with cancellation and the existing auto-connect / retry
 controls. Use `hostname -I` on the Pi if hostname resolution is unavailable.
-For a local software LED test, run `.build/native/LibrarySmokeTest --tcp 50000`
+For a local software LED test, run `.build/native-compact/LibrarySmokeTest --tcp 50000`
 from libraries/Linux and connect to `127.0.0.1`.
 
 **Trusted local network only:** the listener binds all IPv4 interfaces and
@@ -502,7 +502,7 @@ From the repository root on the development desktop:
 
 ```sh
 make -C libraries/Linux TARGET=pi-zero
-scp libraries/Linux/.build/pi-zero/{LibrarySmokeTest,jac-spp-helper.py} paul@pi-zero-1:~/
+scp libraries/Linux/.build/pi-zero-compact/{LibrarySmokeTest,jac-spp-helper.py} paul@pi-zero-1:~/
 ```
 
 On the Pi stop any previous demonstration, then start (first-time and previously paired peers use the same command):
@@ -599,9 +599,27 @@ See [packaging instructions](packaging/README.md) for the installable native cli
 
 ## Compact JSON
 
-The source build supports `make COMPACT=1`, with separate build output.
-Use the matching JSON mode in the console. Standard Debian development
-packages remain verbose. The common client tests support compact TX/RX;
-physical Linux compact transport testing remains pending.
+Linux source builds and Debian development packages default to Compact JSON.
+Select Compact in the console. Use `make COMPACT=0` for a Verbose source build,
+or `make -C libraries/Linux COMPACT=0 deb` from the repository root for a
+Verbose development package. Compact build directories have the `-compact`
+suffix; Verbose builds retain the unsuffixed directory. A package's
+`pkg-config --variable=json_mode jac-client` reports its wire representation.
+The default native regression runs Compact TCP and common tests plus the
+existing Verbose transport regressions. Compact TCP operation was verified
+on paul-i5 with the installed development library and the Linux calculator
+on December 15, 2026. Physical Compact serial, USB gadget and Bluetooth
+regressions remain pending.
 
 Protocol draft 0.21 replaces the old SETMODE API with `jac_settitle("My application")` followed by `jac_send()`. Rebuild against the new library and use a matching console.
+
+## Scientific calculator example
+
+The [Calculator](examples/Calculator/README.md) is a separate installed-library
+application alongside LibrarySmokeTest. The same calculator engine, screens
+and 10/25/50-digit Easy as π integer spigot benchmark are used across the
+microcontroller and Linux demos. The AMD64 desktop calculator was verified
+with the current Compact development package, with 50 decimal places
+calculated in 51.127 µs (one observed run on the i5-12600K). The Pi family is
+next; no Pi calculator benchmark has been recorded yet. Packaging integration
+and release review remain pending.

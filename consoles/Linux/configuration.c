@@ -849,7 +849,7 @@ JacConfiguration *jac_configuration_new(void) {
     g_signal_connect(c->bt_channel,"value-changed",G_CALLBACK(tcp_changed),c);
     const char *json_modes[]={"Verbose","Compact",NULL};
     c->json_mode=gtk_drop_down_new_from_strings(json_modes);shrink_dropdown(c->json_mode);
-    gtk_drop_down_set_selected(GTK_DROP_DOWN(c->json_mode),!g_strcmp0(field(o,"json_mode"),"Compact")?1:0);
+    gtk_drop_down_set_selected(GTK_DROP_DOWN(c->json_mode),!g_strcmp0(field(o,"json_mode"),"Verbose")?0:1);
     gtk_widget_set_tooltip_text(c->json_mode,"Match the JSON representation compiled into the client");
     attach(GTK_GRID(grid),13,"JSON mode",c->json_mode);
     g_signal_connect(c->json_mode,"notify::selected",G_CALLBACK(changed),c);

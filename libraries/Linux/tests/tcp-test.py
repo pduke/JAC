@@ -7,6 +7,29 @@ import select
 import subprocess
 import sys
 import time
+import re
+from pathlib import Path
+
+compact = len(sys.argv) > 2 and sys.argv[2] == "Compact"
+codes = dict(re.findall(r'^#define JAC_CODE_(\w+)\s+"([A-Z]{2})"',
+                        (Path(__file__).resolve().parents[2] / "common/jac-client-keywords.h").read_text(),
+                        re.M))
+names = {v:k for k,v in codes.items()}
+
+def encode(fields):
+    if compact:
+        fields = {codes[k]: codes[v] if k in ("REP", "STATE") else v
+                  for k,v in fields.items()}
+    return (json.dumps(fields, separators=(",", ":"))+"\n").encode()
+
+def decode(line):
+    fields = json.loads(line)
+    if compact:
+        fields = {names[k]: v for k,v in fields.items()}
+        for k in ("REQ", "STATE"):
+            if k in fields:
+                fields[k] = names[fields[k]]
+    return fields
 
 with socket.socket() as probe:
     probe.bind(('127.0.0.1', 0))
@@ -33,17 +56,19 @@ try:
         while time.monotonic() < deadline:
             line = stream.readline()
             assert line, 'Unexpected TCP EOF'
-            item = json.loads(line)
+            item = decode(line)
             if predicate(item):
                 return item
         raise AssertionError('Expected request not received')
     def send(**fields):
-        sock.sendall((json.dumps(fields)+'\n').encode())
+        sock.sendall(encode(fields))
     receive(lambda x: x['REQ']=='DATETIME')
     # Fragment a reply across two separate writes.
-    sock.sendall(b'{"REP":"DATE')
+    reply = encode(dict(REP="DATETIME", YEAR="2026", MONTH="12", DAY="10",
+                        HOUR="12", MINUTE="0", SECOND="0", WEEKDAY="4"))
+    sock.sendall(reply[:8])
     time.sleep(.02)
-    sock.sendall(b'TIME","YEAR":"2026","MONTH":"12","DAY":"10","HOUR":"12","MINUTE":"0","SECOND":"0","WEEKDAY":"4"}\n')
+    sock.sendall(reply[8:])
     receive(lambda x: x['REQ']=='BLANK')
     receive(lambda x: x['REQ']=='ADDSWITCH' and x['ID']=='3')
     receive(lambda x: x['REQ']=='SETTEXT' and int(x['TEXT'])>=1)
@@ -53,7 +78,7 @@ try:
     send(REP='ACTION', ID='2')
     receive(lambda x: x['REQ']=='SETTEXT' and x['TEXT']=='0')
     # Lose the transport with a partial inbound JSON line.
-    sock.sendall(b'{"REP":"ACT')
+    sock.sendall(encode(dict(REP='ACTION', ID='2'))[:8])
     sock.shutdown(socket.SHUT_RDWR)
     stream.close(); sock.close(); sock=None
     time.sleep(2.2)
@@ -74,7 +99,7 @@ try:
         assert proc.poll() is None
     proc.terminate()
     assert proc.wait(timeout=3)==0
-    print('Linux demo TCP loopback regression passed')
+    print('Linux demo TCP loopback regression passed ('+('Compact' if compact else 'Verbose')+')')
 finally:
     if sock is not None:
         sock.close()

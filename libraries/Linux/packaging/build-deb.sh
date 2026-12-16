@@ -16,8 +16,13 @@ case "$arch" in
     *) echo "Unsupported architecture: $arch" >&2; exit 1 ;;
 esac
 triplet=$(dpkg-architecture -a "$arch" -qDEB_HOST_MULTIARCH)
-make -B COMPACT=0 TARGET="$target" ${sysroot:+ARM64_SYSROOT="$sysroot"}
-build=".build/$target"
+compact=${COMPACT:-1}
+case "$compact" in
+    1) mode=Compact; build=".build/$target-compact" ;;
+    0) mode=Verbose; build=".build/$target" ;;
+    *) echo "COMPACT must be 0 or 1" >&2; exit 1 ;;
+esac
+make -B COMPACT="$compact" TARGET="$target" ${sysroot:+ARM64_SYSROOT="$sysroot"}
 case "$arch" in
     amd64) machine='Advanced Micro Devices X86-64' ;;
     arm64) machine='AArch64' ;;
@@ -54,6 +59,8 @@ libdir="/usr/lib/$triplet"
 doc=/usr/share/doc/jac-client-dev
 install -d "$stage/DEBIAN" "$stage$libdir/pkgconfig" "$stage/usr/include/jac" "$stage/usr/bin" "$stage/usr/libexec/jac" "$stage$doc/examples/LibrarySmokeTest"
 install -m644 ../common/*.h ./*.h "$stage/usr/include/jac/"
+# Installed keyword header reports the mode of the packaged static library.
+sed -i "s/^#define JAC_CLIENT_COMPACT 0$/#define JAC_CLIENT_COMPACT $compact/" "$stage/usr/include/jac/jac-client-keywords.h"
 install -m644 "$build/libjacclient.a" "$stage$libdir/"
 install -m755 "$build/LibrarySmokeTest" "$stage/usr/bin/jac-smoketest"
 install -m755 jac-spp-helper.py "$stage/usr/libexec/jac/"
@@ -68,6 +75,7 @@ includedir=\${prefix}/include/jac
 Name: JAC client
 Description: JSON Automation Console Linux client library
 Version: $version
+json_mode=$mode
 Libs: -L\${libdir} -ljacclient
 Cflags: -I\${includedir}
 PC

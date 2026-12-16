@@ -13,11 +13,11 @@ On Debian or Raspberry Pi OS, for example:
 sudo apt install build-essential python3 bluez python3-dbus python3-gi
 make -C libraries/Linux
 make -C libraries/Linux test
-libraries/Linux/.build/native/LibrarySmokeTest --tcp 50000
+libraries/Linux/.build/native-compact/LibrarySmokeTest --tcp 50000
 ```
 
-Connect a JAC console to this machine on TCP port 50000. To build your own
-application, link against `libraries/Linux/.build/native/libjacclient.a` and
+Connect a JAC console in Compact JSON mode to this machine on TCP port 50000. To build your own
+application, link against `libraries/Linux/.build/native-compact/libjacclient.a` and
 include headers from `libraries/Linux` and `libraries/common`. For a native
 Debian package, install `dpkg-dev` and `pkg-config` and run
 `make -C libraries/Linux deb` (supported architectures as documented).

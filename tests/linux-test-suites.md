@@ -100,7 +100,7 @@ codec round-trip tests. `make test-embedded` exercises both client modes.
 With BM168 at 18.432 MHz, 1152000 baud and 128-byte UART RX ring, compare
 verbose and `COMPACT=1` builds using identical other parameters. Verify:
 
-1. Verbose is selected for an existing configuration without `json_mode`.
+1. Compact is selected when no `json_mode` is saved. Explicitly saved Verbose remains selected.
 2. JSON mode is visible for serial, TCP/IP and Bluetooth; change it only
    while disconnected, and verify the selected mode survives restart.
 3. Compact CONNECT/DATETIME completes, all calculator screens paint and

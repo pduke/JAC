@@ -186,15 +186,18 @@ This is ten times the original serial line rate, with no AVR source changes
 required for the baud experiments. See the [calculator results and build
 instructions](libraries/AVR/examples/Calculator/README.md) for the test matrix
 and limitations. The Arduino Nano calculator is now hardware-tested; further
-Arduino boards, Linux calculator ports, clean-machine acceptance and release
-review remain open.
+Arduino boards, Raspberry Pi calculator testing, clean-machine acceptance and
+release review remain open. The AMD64 Linux calculator has now passed its
+initial desktop console test (see the Phase 5 milestone below).
 
 ## Compact JSON communications (draft 0.20)
 
 Communications now offers **JSON mode: Verbose / Compact**, saved with the
-connection settings and used for both directions on every transport. Verbose
-remains the console and native client default; the Arduino distribution defaults
-to Compact. Arduino users select Verbose only by editing the installed
+connection settings and used for both directions on every transport. Compact
+is now the default for new console configurations and the Arduino and Linux
+client distributions. The console preserves explicitly saved JSON modes. Native
+AVR source builds retain their existing settings and can select Compact with
+`COMPACT=1`. Arduino users select Verbose only by editing the installed
 library header (see [Arduino library instructions](libraries/Arduino/README.md)).
 Compact uses a shared dictionary of unique two-letter
 keywords without runtime translation on the client. The console handles
@@ -293,6 +296,62 @@ The operator verified the narrower layout, tty-first device labels, logging
 preference and navigation behavior during physical BM328 and Nano testing.
 Broader GTK/theme and transport regression testing remains open.
 
+## Phase 5 Linux calculator milestone — December 15, 2026
+
+The [Linux scientific calculator](libraries/Linux/examples/Calculator/README.md)
+runs as a separate C application alongside LibrarySmokeTest and links against
+the installed `jac-client-dev` library using pkg-config. It deliberately
+preserves the microcontroller demo's screens, button layout, color scheme,
+arithmetic engine, input capacity and Easy as π benchmark. Platform differences
+are reported rather than hidden: processor and OS, current/configured CPU clock,
+logical CPUs, OS-visible RAM, native floating-point precision, transport and
+monotonic timer resolution. The 64-bit double display uses 15 guaranteed
+decimal digits. No calculator-specific console or protocol changes are needed.
+
+The operator rebuilt and reinstalled the AMD64 development package on paul-i5.
+The package reported Compact through `pkg-config --variable=json_mode jac-client`.
+The installed-library calculator connected to the desktop JAC console over
+TCP/IP (port 50000), in Compact JSON mode, and the operator exercised the
+calculator, hardware information and Easy as π screens. The desktop reported
+Debian 12 Bookworm, Intel Core i5-12600K, x86_64, 16 logical CPUs, 15766 MiB
+OS-visible RAM and a configured CPU 0 frequency limit of 4900 MHz. Current
+CPU clock readings varied between screens, as expected under frequency scaling.
+The monotonic clock reported 1 ns resolution; that does not establish
+nanosecond calculation accuracy.
+
+**Easy as π, 50 digits after the decimal point** — the same integer spigot
+source and 382-byte working array are used on the embedded and Linux examples:
+
+| Target | Configured CPU clock / reported limit | Calculation time (ms) |
+| --- | ---: | ---: |
+| BM168 | 7.3728 MHz | 384.19053 |
+| BM168 | 18.432 MHz | 153.67622 |
+| BM328 | 18.432 MHz | 153.67883 |
+| BM328 | 16 MHz | 177.035 |
+| Arduino Nano | 16 MHz | 178.100* |
+| Intel Core i5-12600K | 4900 MHz limit | 0.051127 |
+
+\* Nano timing is an earlier recorded measurement, not a new measurement of
+the final Compact build. The i5 value is one observed calculation (51.127 µs),
+not an average or a measurement at a fixed CPU frequency. All times exclude
+communications and screen rendering. Hardware, compilers, integer widths
+and timer implementations differ; this is an application benchmark, not a
+normalized instruction-throughput comparison. The π benchmark uses integer
+arithmetic, not floating-point arithmetic.
+
+Native AMD64 arithmetic and benchmark regressions and simulated TCP console
+tests passed in both Compact and Verbose modes against independently installed
+library copies. The regression checks the original calculator button rows and
+Easy as π control order, selection color, all three results, timing and state
+retention on reconnect. The Linux package builder and installation were
+verified for AMD64 on paul-i5; ARM64/ARMv6 Compact packages and the new console
+default on fresh settings still need verification.
+
+Next: run the same application first on Pi 5, then Pi 4, Pi 2 and Pi Zero.
+Physical Linux calculator serial, USB gadget and Bluetooth tests, distribution
+integration, clean-machine acceptance and release review remain pending.
+No official release is being published.
+
 ## Downloads
 
 - [Arduino JACClient library ZIP](downloads/JACClient-Arduino.zip) — install using Arduino IDE’s Add .ZIP Library feature.
@@ -326,7 +385,8 @@ Each component's `.build/packages/` directory receives a versioned `.tar.gz`
 and SHA256 checksum. Extract the archive and follow its top-level README.md.
 The archives are generated from the current source tree, include the required
 shared sources or headers and omit build outputs. These are development
-packages; Linux calculator examples and the public release remain pending.
+packages; adding the Linux calculator example to the source archives and
+Debian development packages remains pending, as does the public release.
 
 ## Build all development distributions
 
@@ -347,7 +407,8 @@ analysis requests sudo access to the target sysroot. Individual targets
 `dist-linux`, `dist-source` and `dist-embedded` are also available. The embedded
 ZIPs continue to be generated in the tracked `downloads/` directory.
 This is local development packaging only; it does not create or publish a release.
-The calculator and final acceptance testing remain prerequisites for release review.
+Linux calculator distribution integration, Raspberry Pi testing and final
+acceptance testing remain prerequisites for release review.
 
 Protocol draft 0.18 adds optional text and button foreground/background/border colors and dynamic SETSTYLE updates. Existing requests are unchanged. See the [protocol](protocol/JAC-Protocol.md) and [control style test](tests/linux-test-suites.md); foreground/background rendering, button interaction feedback, visible borders, dynamic border changes and independent border reset were verified on paul-i5. Common, native AVR and Arduino host regression suites passed; target flash/SRAM measurements and broader theme/platform validation remain open.
 
