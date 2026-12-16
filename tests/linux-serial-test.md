@@ -111,3 +111,11 @@ The console also offers 250000, 500000, 1000000 and 2000000 baud for
 there is no standard B250000 constant on Linux; other rates use the
 existing POSIX termios path. The PTY test checks driver-reported rates,
 not actual USB adapter or microcontroller timing.
+
+December 15, 2026: physical BM328 at 16 MHz passed calculator screen and
+benchmark testing at 2000000 baud with Compact JSON and a 128-byte UART RX
+ring. The classic Nano at the same clock frequency passed at 1000000 baud
+with its standard 64-byte RX buffer but did not reliably synchronize at
+2000000 baud, even with 128- and 256-byte RX allocations. These are individual
+hardware test results, not verified sustained throughput or universal adapter
+limits. See the [native AVR calculator results](../libraries/AVR/examples/Calculator/README.md#bm328-at-2000000-baud-december-15-2026).

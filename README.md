@@ -176,7 +176,7 @@ December 13–14, 2026: BM328 and the original NerdKits BM168 passed physical
 calculator testing. The complete BM168 build with LTO and SRAM monitoring
 fits in 16204 bytes of flash at 7.3728 MHz and 115200 baud, leaving 180 bytes.
 Easy as π calculated 50 decimal places in 384.19053 ms at 7.3728 MHz and
-153.67622 ms at 18.432 MHz. BM328 at 18.432 MHz recorded 153.67883 ms.
+153.67622 ms at 18.432 MHz. BM328 at 18.432 MHz recorded 153.67839 ms.
 
 BM168 also passed operator testing at 921600 baud with a 128-byte UART RX
 buffer at 7.3728 MHz, and at **1152000 baud** with the same buffer at
@@ -242,11 +242,36 @@ Historical measurements (not linked sizes or timings of the latest build):
 
 \* Nano flash, static SRAM and Pi timing were recorded with Update 01;
 Update 02 confirmed the corrected board identity and the same SRAM watermark.
-The current draft 0.21 linked sizes and benchmark timings have not been recorded.
-At equal clock speed the measured Nano Pi time is about 0.6% above the
-clock-scaled BM328 result; the builds also differ in their platform code and
-serial configuration. The Arduino port retains separate application sources.
+Current linked sizes and the latest Nano benchmark time have not been recorded.
+The Arduino port retains separate application sources.
 Physical testing on the Uno remains open.
+
+## Bare-metal 2 Mbaud milestone — December 15, 2026
+
+Changing only the BM328 crystal from 18.432 MHz to 16 MHz and selecting
+the matching build clock and UART rate gave successful physical operation at
+**2,000,000 baud**, Compact JSON, with the existing 128-byte UART RX ring.
+No application or library source changes were required. All three calculator
+screens and the 50-digit Pi calculation were exercised successfully.
+
+| Measurement | BM328 (bare metal) | Arduino Nano |
+|---|---:|---:|
+| Processor | ATmega328P | ATmega328P |
+| CPU clock | 16 MHz | 16 MHz |
+| Highest successful application baud tested | 2000000 | 1000000 |
+| UART RX allocation at that rate | 128 B | 64 B |
+| 50-digit Pi time (ms) | 177.035 | 178.100* |
+
+\* Earlier Nano benchmark measurement; not a new measurement of the final
+Compact build. The platforms differ in their serial runtime and timer code.
+At 2 Mbaud, 8N1, each byte occupies 5 us (80 CPU cycles at 16 MHz); nominal
+UART divisor error is zero. The theoretical payload ceiling is 200000 bytes/s,
+not measured sustained throughput. The Nano did not reliably synchronize
+at this rate even with 128- and 256-byte RX buffers. The experiment did not
+isolate the responsible bottleneck. The BM328 result is a hardware-tested
+development milestone, not a guarantee of sustained throughput or reliability.
+See the [native AVR calculator](libraries/AVR/examples/Calculator/README.md)
+for the reproducible build.
 
 ## Operator-controlled presentation (draft 0.21)
 
@@ -262,7 +287,8 @@ independently of connection and reconnect events. The three LEDs stay visible.
 Clients now use SETTITLE, not SETMODE, in either JSON representation. Rebuild
 the console and libraries together; the old command is deliberately rejected.
 The historical flash/SRAM and calculation timing measurements above must
-be repeated for the current build before claiming any size improvement.
+be repeated where not yet recorded for the current build before claiming any
+size improvement.
 The operator verified the narrower layout, tty-first device labels, logging
 preference and navigation behavior during physical BM328 and Nano testing.
 Broader GTK/theme and transport regression testing remains open.
@@ -329,4 +355,5 @@ The Linux console offers 250000, 500000, 1000000 and 2000000 baud for
 16 MHz AVR experiments. These divide the nominal 16 MHz AVR UART clock
 exactly in double-speed mode. Nano operation was verified at 1,000,000 baud
 with Compact JSON and a stock Arduino core; 2,000,000 baud was unsuccessful on
-the tested setup. Other rates and USB-serial adapters have not been fully tested.
+the tested Nano setup but passed on BM328 at 16 MHz with Compact JSON and a
+128-byte UART RX ring. Other rates and adapters have not been fully tested.

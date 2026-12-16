@@ -105,9 +105,10 @@ Do not blindly copy fuse settings to a different device. Verify the build fits
 before programming. Set the console to 1152000 baud, 8N1, no flow control;
 the ISP programmer baud remains 115200.
 
-Remaining: port to Arduino and Linux using the installed client library;
-evaluate hardware/software floating-point selection; package and test on clean
-systems. This is a development milestone, not an official release.
+The Arduino port has since passed Nano hardware testing. Remaining: Linux
+port using the installed client library, hardware/software floating-point
+selection where practical, and clean-system testing. This is a development
+milestone, not an official release.
 
 ## Compact JSON experiment (December 15, 2026)
 
@@ -134,6 +135,45 @@ was observed to be faster in compact mode; wire counts and timings remain
 unmeasured. Retain the 128-byte UART buffer for reliable operation. Both native
 AVR calculator targets are considered complete for this milestone; future
 platform examples are separate applications.
+
+## BM328 at 2,000,000 baud (December 15, 2026)
+
+The same bare-metal ATmega328P board was fitted with a 16 MHz crystal and
+rebuilt for 2000000 baud, with Compact JSON, LTO, stack monitoring, a
+128-byte UART receive ring and a 64-byte JSON receive buffer. This is a
+configuration-only change: no client source modification was necessary.
+
+The operator confirmed physical operation, including the calculator, Info
+and Easy as Pi screens. The correct 50-digit Pi result took 177035.00 us.
+The Info screenshot before the benchmark showed 1571 bytes of unused SRAM;
+this is a stack watermark, not an instantaneous free-memory measurement.
+The post-benchmark watermark and exact linked sizes of this build were not
+recorded. The screenshots showed one accumulated console error, with no
+additional errors visible across the three screens.
+
+At 16 MHz and 8N1, 2000000 baud transfers a byte every 5 us (80 CPU cycles),
+the same cycles-per-byte ratio as the successful BM168 7.3728-MHz /
+921600-baud configuration. The nominal UART divisor error is zero (double
+speed, UBRR=0). The classic Arduino Nano at the identical clock frequency
+passed at 1000000 baud with its stock 64-byte UART receive buffer, but its
+2000000-baud synchronization experiment failed with 64-, 128- and 256-byte
+RX buffers. These observations do not establish the exact cause of its
+limitation. Formal sustained-throughput and long-duration tests remain open.
+
+Build from `libraries/AVR`:
+
+```sh
+make EXAMPLE=Calculator MCU=atmega328p F_CPU=16000000UL BAUD=2000000 JAC_UART_RX_SIZE=128 LTO=1 COMPACT=1
+make size EXAMPLE=Calculator MCU=atmega328p F_CPU=16000000UL BAUD=2000000 JAC_UART_RX_SIZE=128 LTO=1 COMPACT=1
+```
+
+Prerequisites: an ATmega328P with a matching external 16 MHz crystal and
+appropriate fuse configuration, ISP programmer and a USB-UART adapter
+capable of the selected baud rate. Disconnect JAC before programming;
+use the correct target and programmer port. The HEX is under
+`.build/atmega328p-16000000UL-2000000-128-64-lto-stack-compact/`.
+Select 2000000 baud, 8N1, no flow control and Compact JSON in JAC.
+The programming interface baud rate is independent of the application rate.
 
 ## Development history (historical notes)
 

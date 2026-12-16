@@ -119,5 +119,9 @@ BM168/BM328 at 1152000 baud and the Nano at 1000000 baud; the Nano used the
 stock Arduino core and draft 0.21 default Compact library. The Nano's
 2000000-baud handshake was unsuccessful even with larger UART buffers.
 Automatic handshake retries recovered the Nano's startup at 1000000 baud.
+A subsequent 16 MHz BM328 build at 2000000 baud with a 128-byte UART RX
+ring passed physical calculator, Info and Pi screen testing; the correct
+50-digit result took 177035 us. See the
+[BM328 test configuration](../libraries/AVR/examples/Calculator/README.md#bm328-at-2000000-baud-december-15-2026).
 See the [Arduino calculator results](../libraries/Arduino/examples/Calculator/README.md).
 Full GTK and remaining transport regression testing remain pending.
