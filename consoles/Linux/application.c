@@ -183,7 +183,7 @@ struct JacApplication {
     GtkWidget *toast;
     guint toast_timer;
     GtkWidget *host_display;
-    JacModeHandler mode_handler;
+    JacTitleHandler title_handler;
     gpointer host_data;
     JacSend send;
     gpointer send_data;
@@ -1500,23 +1500,20 @@ static const char *timezones_command(JacApplication *a, const cJSON *o)
     return NULL;
 }
 
-void jac_application_set_host(JacApplication *a, GtkWidget *display, JacModeHandler handler, gpointer data)
+void jac_application_set_host(JacApplication *a, GtkWidget *display, JacTitleHandler handler, gpointer data)
 {
     a->host_display = display;
-    a->mode_handler = handler;
+    a->title_handler = handler;
     a->host_data = data;
 }
-static const char *mode_command(JacApplication *a, const cJSON *o)
+static const char *title_command(JacApplication *a, const cJSON *o)
 {
-    const char *keys[] = {"MODE", "TITLE", NULL};
+    const char *keys[] = {"TITLE", NULL};
     if (!allowed(o, keys)) return "INVALIDPARAM: unexpected field";
-    const char *mode = jac_field(o, "MODE");
     const char *title = jac_field(o, "TITLE");
-    if (!mode && !title) return "MISSINGPARAM: MODE or TITLE required";
-    if (mode && strcmp(mode, "APPLICATION") && strcmp(mode, "DEVELOPMENT"))
-        return "INVALIDPARAM: invalid MODE";
-    if (!a->mode_handler) return "INTERNAL: console host unavailable";
-    a->mode_handler(a->host_data, mode ? !strcmp(mode, "APPLICATION") : -1, title);
+    if (!title) return "MISSINGPARAM: TITLE required";
+    if (!a->title_handler) return "INTERNAL: console host unavailable";
+    a->title_handler(a->host_data, title);
     return NULL;
 }
 static const char *console_command(JacApplication *a, const cJSON *o)
@@ -1627,7 +1624,7 @@ static const char *dispatch(JacApplication *a, const cJSON *o)
     else if (!strcmp(cmd, "TOAST")) return toast_command(a, o);
     else if (!strcmp(cmd, "DATETIME")) return datetime_command(a, o);
     else if (!strcmp(cmd, "LISTTIMEZONES")) return timezones_command(a, o);
-    else if (!strcmp(cmd, "SETMODE")) return mode_command(a, o);
+    else if (!strcmp(cmd, "SETTITLE")) return title_command(a, o);
     else if (!strcmp(cmd, "GETCONSOLE")) return console_command(a, o);
     else if (is_interactive(cmd)) return interactive(a, o, cmd);
     else return "UNKNOWNREQ: command not implemented or unrecognized";
@@ -1730,10 +1727,9 @@ void jac_application_set_sender(JacApplication *a, JacSend send, gpointer data)
         a->test_controls = NULL;
     }
     a->send = send; a->send_data = data;
-    /* A live connection starts in application mode; disconnect restores
-     * development controls. Explicit SETMODE and the shortcut may override. */
-    if (a->mode_handler)
-        a->mode_handler(a->host_data, send != NULL, send ? JAC_RELEASE_TITLE : a->test_title);
+    /* Restore the appropriate title without changing operator navigation. */
+    if (a->title_handler)
+        a->title_handler(a->host_data, send ? JAC_RELEASE_TITLE : a->test_title);
     if (!send) g_clear_pointer(&a->test_title, g_free);
     a->switching = FALSE;
 }

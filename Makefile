@@ -27,8 +27,8 @@ dist-embedded:
 test-embedded:
 	$(MAKE) -C libraries/common test
 	$(MAKE) -C libraries/common COMPACT=1 test
-	$(MAKE) -C libraries/AVR test test-compact
-	$(MAKE) -C libraries/Arduino test test-avr-api
+	$(MAKE) -C libraries/AVR test test-compact calculator-test
+	$(MAKE) -C libraries/Arduino test test-avr-api test-calculator
 
 # Sequential submakes keep the package builders and their staging areas isolated.
 dist:

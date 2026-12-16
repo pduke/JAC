@@ -11,7 +11,7 @@ This increment does not open a serial port. Connect is intentionally disabled.
 3. Change parameters, close JAC, and reopen it. Verify the saved values.
    Settings are saved under $XDG_CONFIG_HOME/jac/config.json (normally
    ~/.config/jac/config.json). Check the file if desired.
-4. Verify slow red LED blinking in every page and in application mode.
+4. Verify slow red LED blinking on every page with navigation either hidden or visible.
 5. Confirm navigation, manual diagnostics and application layout still work.
 
 Next increment: termios transport, RX framing, TX queue, disconnect handling,

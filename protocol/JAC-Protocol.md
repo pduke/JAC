@@ -1,7 +1,7 @@
 # JAC Protocol
 
 **JSON Automation Console (JAC 1.0)**  
-Working draft 0.20 — December 15, 2026\
+Working draft 0.21 — December 15, 2026\
 Original JAC design: Paul Duke, 2012–2013
 
 ## 1. Purpose and design requirements
@@ -446,13 +446,26 @@ Linux replaces existing items, selects the first entry without an ACTION, and so
 
 ### 7.4 Console presentation and identification
 
-`SETMODE` requires at least one of MODE (`APPLICATION` or `DEVELOPMENT`) and TITLE. If MODE is omitted, preserve the current presentation and visible page. The Linux console defaults to APPLICATION on transport connection (including automatic reconnection) and DEVELOPMENT on disconnection; Ctrl+Alt+J remains available in either state. Explicit MODE requests override the current presentation until the next connection transition. APPLICATION selects the application screen and hides development navigation and status controls. DEVELOPMENT restores the controls. If TITLE is omitted, retain the current title. The startup title is JAC 1.0 and the startup mode is DEVELOPMENT. A local Ctrl+Alt+J shortcut toggles application and development modes without sending a message to the client. The connection and transport activity indicators remain visible in both modes. Normal window controls remain available, and diagnostics continue logging. SETMODE produces no reply.
+The client may change only the window title with `SETTITLE`. TITLE is
+required (a string, including an empty string); no additional fields are allowed.
+The request does not change the visible page, navigation visibility or bottom
+status controls and produces no reply. The startup title is JAC 1.0. A live
+connection starts with that title until the client sets its own; disconnection
+restores the previous local test title.
+
+Navigation and bottom status controls start hidden. The operator toggles them
+with Ctrl+J; this does not change the visible page or send a protocol message.
+Connection, disconnection, reconnection and screen painting never change this
+visibility choice. Connection and activity LEDs and normal window controls
+remain visible. The existing handshake and automatic page selection are unchanged.
 
 ```json
-{"REQ":"SETMODE","MODE":"APPLICATION","TITLE":"Greenhouse Controller"}
-{"REQ":"SETMODE","MODE":"DEVELOPMENT","TITLE":"JAC 1.0"}
-{"REQ":"SETMODE","TITLE":"BM328"}
+{"REQ":"SETTITLE","TITLE":"Greenhouse Controller"}
+{"RQ":"TT","TI":"Greenhouse Controller"}
 ```
+
+The old SETMODE request and MODE field are unsupported and produce errors.
+The retired compact codes MO, BZ, AN and AY are reserved and must not be reused.
 
 `GETCONSOLE` requires no additional fields. Reply with PLATFORM, VERSION (console version), WIDTH and HEIGHT (current available application display area in logical pixels, excluding window decorations and development controls). The dimensions refer to the application page allocation, not the physical monitor or total scrollable content. Zero indicates a dimension not yet allocated. No unsolicited resize reports are sent.
 
@@ -595,3 +608,4 @@ These provide implementation reference, not a normative JAC 1.0 specification. G
 | 0.18 | 2026-12-13 | Optional foreground/background/border colors on text and buttons; SETSTYLE and DEFAULT |
 | 0.19 | 2026-12-13 | Allow title-only SETMODE; default to application mode on connection and development mode on disconnection |
 | 0.20 | 2026-12-15 | Operator-selected verbose or compact JSON communication; permanent two-letter dictionary and compile-time client representation |
+| 0.21 | 2026-12-15 | Replace SETMODE with SETTITLE; presentation controls belong exclusively to the operator |

@@ -40,8 +40,6 @@ extern const char jac_value_CIRCLE[] JAC_STRING_STORAGE;
 extern const char jac_value_BOX[] JAC_STRING_STORAGE;
 extern const char jac_value_HORIZONTAL[] JAC_STRING_STORAGE;
 extern const char jac_value_VERTICAL[] JAC_STRING_STORAGE;
-extern const char jac_value_APPLICATION[] JAC_STRING_STORAGE;
-extern const char jac_value_DEVELOPMENT[] JAC_STRING_STORAGE;
 extern const char jac_value_LINUX[] JAC_STRING_STORAGE;
 extern const char jac_value_ANDROID[] JAC_STRING_STORAGE;
 extern const char jac_value_WINDOWS[] JAC_STRING_STORAGE;
@@ -76,8 +74,6 @@ extern const char jac_value_MACOS[] JAC_STRING_STORAGE;
 #define JAC_BOX JAC_VALUE(BOX)
 #define JAC_HORIZONTAL JAC_VALUE(HORIZONTAL)
 #define JAC_VERTICAL JAC_VALUE(VERTICAL)
-#define JAC_APPLICATION JAC_VALUE(APPLICATION)
-#define JAC_DEVELOPMENT JAC_VALUE(DEVELOPMENT)
 #define JAC_LINUX JAC_VALUE(LINUX)
 #define JAC_ANDROID JAC_VALUE(ANDROID)
 #define JAC_WINDOWS JAC_VALUE(WINDOWS)

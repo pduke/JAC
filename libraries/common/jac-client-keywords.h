@@ -1,9 +1,18 @@
 /* JAC - JSON Automation Console | Paul Duke | MIT
  * Permanent wire dictionary. Never reuse or change an assigned code.
+ * Retired codes permanently reserved: AN (APPLICATION), AY (DEVELOPMENT),
+ * BZ (MODE), MO (SETMODE). Never assign them again.
  * Only the selected representation is emitted by the client compiler.
  */
 #ifndef JAC_CLIENT_KEYWORDS_H
 #define JAC_CLIENT_KEYWORDS_H
+
+/* JSON mode: 0 = Verbose, 1 = Compact.
+ * Arduino IDE users may edit this default in the installed library (shipped as 1).
+ * A compiler flag such as -DJAC_CLIENT_COMPACT=1 takes precedence. */
+#ifndef JAC_CLIENT_COMPACT
+#define JAC_CLIENT_COMPACT 0
+#endif
 
 #define JAC_CODE_ACTION             "AC"
 #define JAC_CODE_ADDBUTTON          "AB"
@@ -20,7 +29,6 @@
 #define JAC_CODE_ADDSWITCH          "AL"
 #define JAC_CODE_ADDTEXT            "AT"
 #define JAC_CODE_ANDROID            "AM"
-#define JAC_CODE_APPLICATION        "AN"
 #define JAC_CODE_BGCOLOR            "BG"
 #define JAC_CODE_BLANK              "AO"
 #define JAC_CODE_BORDERCOLOR        "BC"
@@ -34,7 +42,6 @@
 #define JAC_CODE_DAY                "AW"
 #define JAC_CODE_DECIMAL            "AX"
 #define JAC_CODE_DEFAULT            "DF"
-#define JAC_CODE_DEVELOPMENT        "AY"
 #define JAC_CODE_DISCONNECT         "DC"
 #define JAC_CODE_DURATION           "AZ"
 #define JAC_CODE_FGCOLOR            "FG"
@@ -69,7 +76,6 @@
 #define JAC_CODE_MEDIUM             "MD"
 #define JAC_CODE_MIN                "BX"
 #define JAC_CODE_MINUTE             "BY"
-#define JAC_CODE_MODE               "BZ"
 #define JAC_CODE_MONTH              "CA"
 #define JAC_CODE_NEWLINE            "NL"
 #define JAC_CODE_NO                 "NO"
@@ -91,12 +97,12 @@
 #define JAC_CODE_SETCOLORDISPLAY    "CK"
 #define JAC_CODE_SETEDIT            "CL"
 #define JAC_CODE_SETLIST            "CM"
-#define JAC_CODE_SETMODE            "MO"
 #define JAC_CODE_SETRADIOGROUP      "CO"
 #define JAC_CODE_SETSEEK            "CP"
 #define JAC_CODE_SETSTYLE           "SS"
 #define JAC_CODE_SETSWITCH          "CQ"
 #define JAC_CODE_SETTEXT            "ST"
+#define JAC_CODE_SETTITLE           "TT"
 #define JAC_CODE_SHAPE              "CR"
 #define JAC_CODE_SIGNED_DECIMAL     "CS"
 #define JAC_CODE_SIGNED_INTEGER     "CT"
@@ -137,7 +143,6 @@
     X(ADDSWITCH) \
     X(ADDTEXT) \
     X(ANDROID) \
-    X(APPLICATION) \
     X(BGCOLOR) \
     X(BLANK) \
     X(BORDERCOLOR) \
@@ -151,7 +156,6 @@
     X(DAY) \
     X(DECIMAL) \
     X(DEFAULT) \
-    X(DEVELOPMENT) \
     X(DISCONNECT) \
     X(DURATION) \
     X(FGCOLOR) \
@@ -186,7 +190,6 @@
     X(MEDIUM) \
     X(MIN) \
     X(MINUTE) \
-    X(MODE) \
     X(MONTH) \
     X(NEWLINE) \
     X(NO) \
@@ -208,12 +211,12 @@
     X(SETCOLORDISPLAY) \
     X(SETEDIT) \
     X(SETLIST) \
-    X(SETMODE) \
     X(SETRADIOGROUP) \
     X(SETSEEK) \
     X(SETSTYLE) \
     X(SETSWITCH) \
     X(SETTEXT) \
+    X(SETTITLE) \
     X(SHAPE) \
     X(SIGNED_DECIMAL) \
     X(SIGNED_INTEGER) \

@@ -8,6 +8,9 @@ extern "C" {
 #include <cassert>
 #include <string>
 #include <iostream>
+#if defined(EXPECT_DEFAULT_COMPACT) && !JAC_CLIENT_COMPACT
+#error The installed Arduino library must default to Compact
+#endif
 #if JAC_CLIENT_COMPACT
 #define W(k) JAC_CODE_##k
 #else
@@ -36,7 +39,7 @@ static void key(unsigned k){feed("{\"" W(REP) "\":\"" W(ACTION) "\",\"" W(ID) "\
 static void datetime(){feed("{\"" W(REP) "\":\"" W(DATETIME) "\",\"" W(YEAR) "\":\"2026\",\"" W(MONTH) "\":\"12\",\"" W(DAY) "\":\"15\",\"" W(HOUR) "\":\"12\",\"" W(MINUTE) "\":\"0\",\"" W(SECOND) "\":\"0\",\"" W(WEEKDAY) "\":\"2\"}\n");}
 int main(){
     setup();loop(); expect("{\"" W(REQ) "\":\"" W(DATETIME) "\"}\n"); tx.clear();
-    datetime(); expect(EXPECT_BOARD " Scientific Calculator"); expect(EXPECT_BOARD " | Software FP"); expect("\"" W(REQ) "\":\"" W(SETMODE) "\"");
+    datetime(); expect(EXPECT_BOARD " Scientific Calculator"); expect(EXPECT_BOARD " | Software FP"); expect("\"" W(REQ) "\":\"" W(SETTITLE) "\"");
     tx.clear();key(2);key(K_ADD);key(3);key(K_EQ); expect("\"" W(ID) "\":\"1\",\"" W(TEXT) "\":\"5\"");
     tx.clear();key(K_INFO);expect(EXPECT_BOARD " Hardware information");expect("115200");key(K_INFO);expect(EXPECT_BOARD " Scientific Calculator");
     tx.clear();key(K_INFO+1);expect("Easy as π");key(K_INFO+4);expect("3.14159265358979323846264338327950288419716939937510");key(K_INFO+1);expect(EXPECT_BOARD " Scientific Calculator");

@@ -29,7 +29,7 @@ that it is reachable or provides RFCOMM/SPP. Scanning itself performs no pairing
    its discovery session is released. Other applications may still be scanning.
 7. With Bluetooth unavailable or powered off, click Scan; verify a readable
    error, responsive UI, and the ability to use Serial/TCP as before.
-8. Verify automatic connect/reconnect, application mode, and page navigation
+8. Verify automatic connect/reconnect, automatic application page selection, and page navigation
    remain unchanged. Test native Bluetooth link loss separately.
 
 This section records the initial direct-channel implementation; standard SPP is now described in the Linux client README.

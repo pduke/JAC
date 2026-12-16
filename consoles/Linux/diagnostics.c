@@ -237,8 +237,8 @@ JacDiagnostics *jac_diagnostics_new(GtkWindow *window)
     GtkWidget *row = gtk_box_new(GTK_ORIENTATION_HORIZONTAL, 8);
     gtk_box_append(GTK_BOX(d->page), row);
     d->enabled = gtk_check_button_new_with_label("Log communications");
-    gtk_check_button_set_active(GTK_CHECK_BUTTON(d->enabled), TRUE);
-    gtk_widget_set_tooltip_text(d->enabled, "Toggle RX/TX messages. Connection events are always logged.");
+    gtk_check_button_set_active(GTK_CHECK_BUTTON(d->enabled), FALSE);
+    gtk_widget_set_tooltip_text(d->enabled, "Toggle RX/TX messages (saved between sessions). Connection events are always logged.");
     gtk_box_append(GTK_BOX(row), d->enabled);
     d->ignore_errors = gtk_check_button_new_with_label("Ignore errors");
     gtk_widget_set_tooltip_text(d->ignore_errors, "Hide error entries, which may contain sensitive values; the error counter still increments.");
@@ -320,6 +320,7 @@ JacDiagnostics *jac_diagnostics_new(GtkWindow *window)
 GtkWidget *jac_diagnostics_page(JacDiagnostics *d) { return d->page; }
 GtkWidget *jac_diagnostics_counter(JacDiagnostics *d) { return d->counter; }
 GtkWidget *jac_diagnostics_connection_button(JacDiagnostics *d) { return d->connect; }
+GtkWidget *jac_diagnostics_logging_button(JacDiagnostics *d) { return d->enabled; }
 void jac_diagnostics_free(JacDiagnostics *d)
 {
     if (d->chooser) {

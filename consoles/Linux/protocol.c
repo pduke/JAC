@@ -125,7 +125,7 @@ static const char *translate(const char *word, bool encode)
 static bool enum_field(const char *key)
 {
     static const char *const fields[] = { "REQ", "REP", "SIZE", "GRAVITY",
-        "VALIGN", "MODE", "STATE", "TYPE", "LOG", "LIVE", "SHAPE", "ORIENTATION" };
+        "VALIGN", "STATE", "TYPE", "LOG", "LIVE", "SHAPE", "ORIENTATION" };
     for (size_t i = 0; i < sizeof fields / sizeof fields[0]; ++i)
         if (!strcmp(key, fields[i])) return true;
     return false;

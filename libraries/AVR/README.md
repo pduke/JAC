@@ -214,3 +214,5 @@ MIT license. No Arduino runtime or repository checkout is required. See
 [package quick start](PACKAGE.md). `make clean` removes staging/build output,
 not the downloadable ZIP. The shared core is maintained only in `libraries/common`;
 packaged copies are generated, not separately maintained.
+
+Protocol draft 0.21 replaces SETMODE with SETTITLE. Use `jac_settitle_P(PSTR("My application"))` followed by `jac_send()` for flash-resident titles; navigation is exclusively operator-controlled. Rebuild the console and clients together.

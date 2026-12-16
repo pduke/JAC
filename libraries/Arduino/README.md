@@ -14,7 +14,7 @@ Download [`JACClient-Arduino.zip`](../../downloads/JACClient-Arduino.zip) from t
 3. Open **File > Examples > JACClient > LibrarySmokeTest**.
 4. Select the appropriate board, processor/bootloader and serial port under Tools.
 5. Disconnect JAC Console from the port, then compile and upload the sketch.
-6. Open JAC Console, select the device, and connect at 115200 baud, 8N1, no flow control.
+6. Open JAC Console, select the device, and connect at 115200 baud, 8N1, no flow control, **Compact JSON**.
 
 Your sketches can include the library with `#include <JACClient.h>`.
 No Git checkout, Makefile, Arduino CLI configuration or symbolic links are
@@ -155,19 +155,35 @@ AVR overloads with host mocks, using the native AVR test flash shim.
 
 ## Compact JSON
 
-The shared core supports `JAC_CLIENT_COMPACT=1` at library compile time.
-For the repository Arduino CLI build, use `make COMPACT=1`; the default
-remains verbose. Set the corresponding JSON mode in the console before
-connecting. Use `JAC_*` constants for protocol enumeration values, not
-literal strings. Compact physical Arduino testing remains pending.
+The Arduino distribution and repository CLI build use Compact by default.
+To use Verbose in the Arduino IDE, open the installed library file
+`JACClient/src/jac-client-keywords.h` (typically under
+`~/Arduino/libraries/`) with a text editor. Near the top, change:
+
+```c
+#define JAC_CLIENT_COMPACT 1
+```
+
+Use 0 for Verbose or 1 for Compact. Save, recompile and upload the sketch;
+then select the matching JSON mode in the console. This setting affects all
+sketches compiled against that installed copy of the library. The header is
+the only supported place to select the mode. Do not define it in a sketch or
+compiler flag: outside definitions are rejected. Reinstalling the distributed
+library ZIP restores Compact (1). Use `JAC_*` constants for protocol enumeration
+values, not literal strings.
 
 ## Scientific calculator example
 
 The standalone `examples/Calculator` sketch targets the Arduino Uno and
-classic ATmega328P Nano at 115200 baud. The Nano passed physical testing in
-Verbose JSON using the Arduino IDE on December 15, 2026; Update 02 correctly
-identifies the selected board. Uno hardware, compact mode and higher baud
-rates remain pending. See [Calculator README](examples/Calculator/README.md).
-For repository development, select it using `make EXAMPLE=Calculator COMPACT=1`.
+classic ATmega328P Nano, with a default application baud of 115200. The Nano
+passed physical testing in Verbose JSON at 115200 baud and, with the draft 0.21
+distribution, in Compact JSON at 1000000 baud on December 15, 2026. The latter
+used the standard Arduino IDE, no compiler flags and the original 64-byte
+serial RX buffer. A 2000000-baud experiment was unsuccessful; do not modify the
+Arduino core for normal JAC operation. Uno hardware testing remains open.
+See [Calculator README](examples/Calculator/README.md) for the results.
+For repository development, select it using `make EXAMPLE=Calculator`.
 The existing LibrarySmokeTest remains the default example. Both examples
 are included in the generated Arduino library ZIP.
+
+For protocol draft 0.21, install the regenerated ZIP and rebuild sketches. Use `jac_settitle(F("My application"))` and `jac_send()` to set the console title; navigation is exclusively operator-controlled.

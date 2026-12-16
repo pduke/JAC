@@ -5,6 +5,7 @@
 #ifndef JAC_ARDUINO_H
 #define JAC_ARDUINO_H
 #include <Arduino.h>
+#include "jac-client-keywords.h"
 #include "jac-client.h"
 #ifdef __AVR__
 /* Select the flash overload without copying the shared string. */
@@ -44,7 +45,7 @@ JAC_FLASH(jac_valign)
 JAC_FLASH(jac_size)
 JAC_FLASH(jac_timezone)
 JAC_FLASH(jac_toast)
-JAC_FLASH(jac_setmode)
+JAC_FLASH(jac_settitle)
 JAC_FLASH(jac_gravity)
 JAC_FLASH(jac_height)
 JAC_FLASH(jac_state)
@@ -57,7 +58,6 @@ JAC_FLASH(jac_bordercolor)
 JAC_FLASH(jac_color)
 JAC_FLASH(jac_shape)
 JAC_FLASH(jac_orientation)
-JAC_FLASH(jac_title)
 #undef JAC_FLASH
 #undef JAC_FLASH_ID
 #endif

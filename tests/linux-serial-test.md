@@ -5,7 +5,7 @@ First test the console without connecting a microcontroller: manual test suites,
 Standalone transport test (no GTK needed), from repository root:
 
 ```
-cc -Wall -Wextra -Werror -O2 tests/linux-serial-transport-test.c consoles/Linux/communications.c -lutil -o /tmp/jac-serial-test
+cc -Wall -Wextra -Werror -O2 tests/linux-serial-transport-test.c consoles/Linux/communications.c consoles/Linux/serial-baud.c -lutil -o /tmp/jac-serial-test
 /tmp/jac-serial-test
 ```
 
@@ -105,3 +105,9 @@ At 7.3728 MHz, 921600 baud failed the handshake with the default 64-byte
 ring but worked with 128 bytes. The parser buffer stayed at 64 bytes.
 These observations are not a sustained throughput or exhaustive adapter test.
 See [Calculator results](../libraries/AVR/examples/Calculator/README.md).
+
+The console also offers 250000, 500000, 1000000 and 2000000 baud for
+16 MHz AVR experiments. Linux termios2 (BOTHER) is used for 250000 because
+there is no standard B250000 constant on Linux; other rates use the
+existing POSIX termios path. The PTY test checks driver-reported rates,
+not actual USB adapter or microcontroller timing.

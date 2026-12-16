@@ -6,9 +6,9 @@ From the repository root:
 
 ```sh
 make -C libraries/Linux test
-cc -Wall -Wextra -Werror -O2 tests/linux-serial-transport-test.c consoles/Linux/communications.c -lutil -o /tmp/jac-serial-test
+cc -Wall -Wextra -Werror -O2 tests/linux-serial-transport-test.c consoles/Linux/communications.c consoles/Linux/serial-baud.c -lutil -o /tmp/jac-serial-test
 /tmp/jac-serial-test
-cc -Wall -Wextra -Werror -O2 tests/linux-tcp-transport-test.c consoles/Linux/communications.c -o /tmp/jac-tcp-test
+cc -Wall -Wextra -Werror -O2 tests/linux-tcp-transport-test.c consoles/Linux/communications.c consoles/Linux/serial-baud.c -o /tmp/jac-tcp-test
 /tmp/jac-tcp-test
 ```
 

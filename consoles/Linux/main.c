@@ -28,14 +28,15 @@ typedef struct {
     GtkWidget *stack, *navigation, *status;
     gboolean shortcut_down;
 } JacHost;
-static void host_mode(gpointer data, int application_mode, const char *title)
+static void host_title(gpointer data, const char *title)
 {
     JacHost *host = data;
     if (title) gtk_window_set_title(host->window, title);
-    if (application_mode < 0) return; /* Title only: preserve presentation. */
-    if (application_mode) gtk_stack_set_visible_child_name(GTK_STACK(host->stack), "application");
-    gtk_widget_set_visible(host->navigation, !application_mode);
-    gtk_widget_set_visible(host->status, !application_mode);
+}
+static void set_navigation_visible(JacHost *host, gboolean visible)
+{
+    gtk_widget_set_visible(host->navigation, visible);
+    gtk_widget_set_visible(host->status, visible);
 }
 /* Keep the navigation highlight synchronized with the actual visible page. */
 static void update_navigation(GtkStack *stack, GParamSpec *pspec, gpointer data)
@@ -57,16 +58,16 @@ static void navigate(GtkButton *button, gpointer data)
     JacHost *host = data;
     gtk_stack_set_visible_child_name(GTK_STACK(host->stack), g_object_get_data(G_OBJECT(button), "jac-page"));
 }
-static gboolean toggle_development(GtkEventControllerKey *controller, guint keyval,
+static gboolean toggle_navigation(GtkEventControllerKey *controller, guint keyval,
     guint keycode, GdkModifierType state, gpointer data)
 {
     (void)controller; (void)keycode;
     GdkModifierType mods = state & (GDK_CONTROL_MASK | GDK_ALT_MASK | GDK_SHIFT_MASK | GDK_SUPER_MASK);
-    if (gdk_keyval_to_lower(keyval) == GDK_KEY_j && mods == (GDK_CONTROL_MASK | GDK_ALT_MASK)) {
+    if (gdk_keyval_to_lower(keyval) == GDK_KEY_j && mods == GDK_CONTROL_MASK) {
         JacHost *host = data;
         if (!host->shortcut_down) {
             host->shortcut_down = TRUE;
-            host_mode(host, gtk_widget_get_visible(host->navigation), NULL);
+            set_navigation_visible(host, !gtk_widget_get_visible(host->navigation));
         }
         return TRUE;
     }
@@ -124,7 +125,7 @@ static void activate(GtkApplication *app, gpointer data)
     }
     GtkEventController *keys = gtk_event_controller_key_new();
     gtk_event_controller_set_propagation_phase(keys, GTK_PHASE_CAPTURE);
-    g_signal_connect(keys, "key-pressed", G_CALLBACK(toggle_development), host);
+    g_signal_connect(keys, "key-pressed", G_CALLBACK(toggle_navigation), host);
     g_signal_connect(keys, "key-released", G_CALLBACK(shortcut_released), host);
     gtk_widget_add_controller(window, keys);
     GtkEventController *focus = gtk_event_controller_focus_new();
@@ -153,7 +154,7 @@ static void activate(GtkApplication *app, gpointer data)
     g_signal_connect(host->stack, "notify::visible-child-name",
                      G_CALLBACK(update_navigation), host);
     update_navigation(GTK_STACK(host->stack), NULL, host);
-    jac_application_set_host(application, host->stack, host_mode, host);
+    jac_application_set_host(application, host->stack, host_title, host);
 
     GtkWidget *status = gtk_box_new(GTK_ORIENTATION_HORIZONTAL, 10);
     host->status = status;
@@ -170,6 +171,7 @@ static void activate(GtkApplication *app, gpointer data)
     gtk_box_append(GTK_BOX(status), spacer);
     gtk_box_append(GTK_BOX(status), jac_diagnostics_counter(diagnostics));
 
+    set_navigation_visible(host, FALSE);
     jac_configuration_start(configuration, application, diagnostics, connection_status,
                             GTK_STACK(host->stack));
     jac_configuration_restore_window(configuration, GTK_WINDOW(window));

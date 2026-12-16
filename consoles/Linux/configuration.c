@@ -50,7 +50,7 @@ struct JacConfiguration {
     unsigned bt_sdp_retries;
     gboolean bt_retry;
     TcpAttempt *attempt;
-    gboolean custom;
+    gboolean custom, log_communications;
     GtkWidget *connect, *grid, *host_status;
     GtkStack *host_stack;
     JacCommunications *comm;
@@ -69,7 +69,7 @@ struct JacConfiguration {
     gboolean window_position, window_maximized;
 };
 static const char *keys[] = {"baud", "data_bits", "parity", "stop_bits", "flow_control"};
-static const char *baud[] = {"1200","2400","4800","9600","19200","38400","57600","115200","230400","460800","921600","1152000",NULL};
+static const char *baud[] = {"1200","2400","4800","9600","19200","38400","57600","115200","230400","250000","460800","500000","921600","1000000","1152000","2000000",NULL};
 static const char *bits[] = {"5","6","7","8",NULL};
 static const char *parity[] = {"None","Even","Odd",NULL};
 static const char *stop[] = {"1","2",NULL};
@@ -117,6 +117,7 @@ static void save(JacConfiguration *c) {
         guint n=gtk_drop_down_get_selected(GTK_DROP_DOWN(c->settings[i]));
         if(n<g_list_model_get_n_items(gtk_drop_down_get_model(GTK_DROP_DOWN(c->settings[i])))) cJSON_AddStringToObject(o,keys[i],options[i][n]);
     }
+    cJSON_AddBoolToObject(o,"log_communications",c->log_communications);
     cJSON_AddBoolToObject(o,"auto_connect",gtk_check_button_get_active(GTK_CHECK_BUTTON(c->autoconnect)));
     cJSON_AddBoolToObject(o,"auto_reconnect",gtk_check_button_get_active(GTK_CHECK_BUTTON(c->reconnect)));
     cJSON *geometry=cJSON_AddObjectToObject(o,"window");
@@ -566,6 +567,11 @@ static void changed(GObject *obj,GParamSpec *spec,gpointer data) {
     if(c->comm) update_connection(c);
 }
 static void toggled(GtkCheckButton *b,gpointer data) {(void)b;JacConfiguration *c=data;if(!c->refreshing) save(c);}
+static void logging_toggled(GtkCheckButton *b,gpointer data) {
+    JacConfiguration *c=data;
+    c->log_communications=gtk_check_button_get_active(b);
+    save(c);
+}
 static gint compare_paths(gconstpointer a,gconstpointer b) {return g_strcmp0(*(char *const *)a,*(char *const *)b);}
 static void add_path(GPtrArray *list,GHashTable *seen,const char *path) {
     char *real=realpath(path,NULL);
@@ -650,7 +656,7 @@ static gboolean refresh(gpointer data) {
         else if(missing && i==index) label=g_strdup_printf("%s (unavailable)",path);
         else if(g_str_has_prefix(path,"/dev/serial/by-id/")) {
             char *base=g_path_get_basename(path);char *real=realpath(path,NULL);
-            label=g_strdup_printf("%s — %s",base,real?real:path);g_free(base);free(real);
+            label=g_strdup_printf("%s — %s",real?real:path,base);g_free(base);free(real);
         } else label=g_strdup(path);
         labels[i]=label;
     }
@@ -692,8 +698,55 @@ static gboolean blink(gpointer data) {
     c->lit=(g_get_monotonic_time()/interval)%2==0;
     gtk_widget_queue_draw(c->led);return G_SOURCE_CONTINUE;
 }
+/* Separate factories: the closed button can shrink to an ellipsis, but the
+ * popup keeps full device names. Do not truncate the model or saved values. */
+static void choice_setup(GtkSignalListItemFactory *factory,GtkListItem *item,gpointer data) {
+    (void)factory;
+    GtkWidget *label=gtk_label_new(NULL);
+    gtk_label_set_xalign(GTK_LABEL(label),0.0);
+    if(GPOINTER_TO_INT(data)) {
+        gtk_label_set_ellipsize(GTK_LABEL(label),PANGO_ELLIPSIZE_END);
+        gtk_label_set_width_chars(GTK_LABEL(label),1);
+        gtk_widget_set_hexpand(label,TRUE);
+    }
+    gtk_list_item_set_child(item,label);
+}
+static void choice_bind(GtkSignalListItemFactory *factory,GtkListItem *item,gpointer data) {
+    (void)factory;(void)data;
+    GtkStringObject *value=GTK_STRING_OBJECT(gtk_list_item_get_item(item));
+    GtkWidget *label=gtk_list_item_get_child(item);
+    const char *text=value?gtk_string_object_get_string(value):"";
+    gtk_label_set_text(GTK_LABEL(label),text);
+    gtk_widget_set_tooltip_text(label,text);
+}
+static void shrink_dropdown(GtkWidget *widget) {
+    for(int closed=0;closed<=1;closed++) {
+        GtkListItemFactory *factory=gtk_signal_list_item_factory_new();
+        g_signal_connect(factory,"setup",G_CALLBACK(choice_setup),GINT_TO_POINTER(closed));
+        g_signal_connect(factory,"bind",G_CALLBACK(choice_bind),NULL);
+        if(closed)gtk_drop_down_set_factory(GTK_DROP_DOWN(widget),factory);
+        else gtk_drop_down_set_list_factory(GTK_DROP_DOWN(widget),factory);
+        g_object_unref(factory);
+    }
+}
+static void shrink_entry(GtkWidget *widget) {
+    gtk_editable_set_width_chars(GTK_EDITABLE(widget),1);
+}
+static GtkWidget *wrap_check(const char *text) {
+    GtkWidget *button=gtk_check_button_new();
+    GtkWidget *label=gtk_label_new(text);
+    gtk_label_set_wrap(GTK_LABEL(label),TRUE);
+    gtk_label_set_wrap_mode(GTK_LABEL(label),PANGO_WRAP_WORD_CHAR);
+    gtk_label_set_xalign(GTK_LABEL(label),0.0);
+    gtk_check_button_set_child(GTK_CHECK_BUTTON(button),label);
+    gtk_accessible_update_property(GTK_ACCESSIBLE(button),GTK_ACCESSIBLE_PROPERTY_LABEL,text,-1);
+    return button;
+}
 static void attach(GtkGrid *grid,int row,const char *name,GtkWidget *w) {
     GtkWidget *label=gtk_label_new(name);gtk_widget_set_halign(label,GTK_ALIGN_START);
+    gtk_label_set_wrap(GTK_LABEL(label),TRUE);
+    gtk_label_set_wrap_mode(GTK_LABEL(label),PANGO_WRAP_WORD_CHAR);
+    gtk_label_set_xalign(GTK_LABEL(label),0.0);
     gtk_grid_attach(grid,label,0,row,1,1);gtk_widget_set_hexpand(w,TRUE);gtk_grid_attach(grid,w,1,row,1,1);
 }
 JacConfiguration *jac_configuration_new(void) {
@@ -701,6 +754,7 @@ JacConfiguration *jac_configuration_new(void) {
     c->filename=g_build_filename(g_get_user_config_dir(),"jac","config.json",NULL);
     char *raw=NULL; cJSON *o=NULL;
     if(g_file_get_contents(c->filename,&raw,NULL,NULL)) {o=cJSON_Parse(raw);g_free(raw);}
+    c->log_communications=cJSON_IsTrue(cJSON_GetObjectItemCaseSensitive(o,"log_communications"));
     cJSON *geometry=cJSON_GetObjectItemCaseSensitive(o,"window");
     cJSON *w=cJSON_GetObjectItemCaseSensitive(geometry,"width"), *h=cJSON_GetObjectItemCaseSensitive(geometry,"height");
     cJSON *x=cJSON_GetObjectItemCaseSensitive(geometry,"x"), *y=cJSON_GetObjectItemCaseSensitive(geometry,"y");
@@ -722,7 +776,7 @@ JacConfiguration *jac_configuration_new(void) {
     gtk_scrolled_window_set_propagate_natural_height(scroll,FALSE);
     /* Keep the configuration content accessible even in a small window. */
     GtkWidget *viewport=gtk_viewport_new(NULL,NULL);
-    gtk_scrollable_set_hscroll_policy(GTK_SCROLLABLE(viewport),GTK_SCROLL_NATURAL);
+    gtk_scrollable_set_hscroll_policy(GTK_SCROLLABLE(viewport),GTK_SCROLL_MINIMUM);
     gtk_scrollable_set_vscroll_policy(GTK_SCROLLABLE(viewport),GTK_SCROLL_MINIMUM);
     GtkWidget *box=gtk_box_new(GTK_ORIENTATION_VERTICAL,12);
     gtk_viewport_set_child(GTK_VIEWPORT(viewport),box);
@@ -733,15 +787,15 @@ JacConfiguration *jac_configuration_new(void) {
     GtkWidget *heading=gtk_label_new("Communications");gtk_widget_set_halign(heading,GTK_ALIGN_START);gtk_widget_add_css_class(heading,"title-2");gtk_box_append(GTK_BOX(box),heading);
     GtkWidget *grid=gtk_grid_new();c->grid=grid;gtk_grid_set_row_spacing(GTK_GRID(grid),8);gtk_grid_set_column_spacing(GTK_GRID(grid),16);gtk_box_append(GTK_BOX(box),grid);
     const char *types[]={"USB Serial","TCP/IP","Bluetooth",NULL};
-    c->transport=gtk_drop_down_new_from_strings(types);
+    c->transport=gtk_drop_down_new_from_strings(types);shrink_dropdown(c->transport);
     gtk_drop_down_set_selected(GTK_DROP_DOWN(c->transport),!g_strcmp0(field(o,"transport"),"TCP/IP")?1:!g_strcmp0(field(o,"transport"),"Bluetooth")?2:0);
     attach(GTK_GRID(grid),0,"Connection type",c->transport);
-    c->devices=gtk_string_list_new(NULL);c->device=gtk_drop_down_new(G_LIST_MODEL(g_object_ref(c->devices)),NULL);
+    c->devices=gtk_string_list_new(NULL);c->device=gtk_drop_down_new(G_LIST_MODEL(g_object_ref(c->devices)),NULL);shrink_dropdown(c->device);
     GtkWidget *devrow=gtk_box_new(GTK_ORIENTATION_HORIZONTAL,6);gtk_widget_set_hexpand(c->device,TRUE);gtk_box_append(GTK_BOX(devrow),c->device);
     GtkWidget *button=gtk_button_new_from_icon_name("view-refresh-symbolic");gtk_widget_set_tooltip_text(button,"Refresh serial devices");gtk_box_append(GTK_BOX(devrow),button);g_signal_connect(button,"clicked",G_CALLBACK(refresh_clicked),c);
     GtkWidget *devbox=gtk_box_new(GTK_ORIENTATION_VERTICAL,6);
     gtk_box_append(GTK_BOX(devbox),devrow);
-    c->custom_entry=gtk_entry_new();
+    c->custom_entry=gtk_entry_new();shrink_entry(c->custom_entry);
     gtk_entry_set_placeholder_text(GTK_ENTRY(c->custom_entry),"/tmp/jac-console or /dev/rfcomm0");
     gtk_widget_set_tooltip_text(c->custom_entry,"Absolute path to a serial device; saved as entered");
     if(c->custom && c->selected)gtk_editable_set_text(GTK_EDITABLE(c->custom_entry),c->selected);
@@ -751,28 +805,28 @@ JacConfiguration *jac_configuration_new(void) {
     attach(GTK_GRID(grid),1,"Serial device",devbox);
     const char *labels[]={"Baud rate","Data bits","Parity","Stop bits","Flow control"};
     for(guint i=0;i<G_N_ELEMENTS(keys);i++) {
-        c->settings[i]=gtk_drop_down_new_from_strings(options[i]);guint n=defaults[i];const char *v=field(o,keys[i]);
+        c->settings[i]=gtk_drop_down_new_from_strings(options[i]);shrink_dropdown(c->settings[i]);guint n=defaults[i];const char *v=field(o,keys[i]);
         for(guint j=0;options[i][j];j++) if(v && !strcmp(v,options[i][j])) {n=j;break;}
         gtk_drop_down_set_selected(GTK_DROP_DOWN(c->settings[i]),n);attach(GTK_GRID(grid),i+2,labels[i],c->settings[i]);
         g_signal_connect(c->settings[i],"notify::selected",G_CALLBACK(changed),c);
     }
-    c->tcp_host=gtk_entry_new();gtk_entry_set_placeholder_text(GTK_ENTRY(c->tcp_host),"Hostname or IPv4 address");
+    c->tcp_host=gtk_entry_new();shrink_entry(c->tcp_host);gtk_entry_set_placeholder_text(GTK_ENTRY(c->tcp_host),"Hostname or IPv4 address");
     gtk_editable_set_text(GTK_EDITABLE(c->tcp_host),field(o,"tcp_host")?field(o,"tcp_host"):"localhost");
     attach(GTK_GRID(grid),7,"Host",c->tcp_host);
-    c->tcp_port=gtk_spin_button_new_with_range(1,65535,1);
+    c->tcp_port=gtk_spin_button_new_with_range(1,65535,1);shrink_entry(c->tcp_port);
     cJSON *port=cJSON_GetObjectItemCaseSensitive(o,"tcp_port");
     gtk_spin_button_set_value(GTK_SPIN_BUTTON(c->tcp_port),cJSON_IsNumber(port)&&port->valueint>=1&&port->valueint<=65535?port->valueint:50000);
     attach(GTK_GRID(grid),8,"Port",c->tcp_port);
-    c->bt_address=gtk_entry_new();gtk_entry_set_placeholder_text(GTK_ENTRY(c->bt_address),"AA:BB:CC:DD:EE:FF");
+    c->bt_address=gtk_entry_new();shrink_entry(c->bt_address);gtk_entry_set_placeholder_text(GTK_ENTRY(c->bt_address),"AA:BB:CC:DD:EE:FF");
     gtk_editable_set_text(GTK_EDITABLE(c->bt_address),field(o,"bt_address")?field(o,"bt_address"):"");
     attach(GTK_GRID(grid),9,"Bluetooth address",c->bt_address);
-    c->bt_channel=gtk_spin_button_new_with_range(0,30,1);
+    c->bt_channel=gtk_spin_button_new_with_range(0,30,1);shrink_entry(c->bt_channel);
     cJSON *channel=cJSON_GetObjectItemCaseSensitive(o,"bt_channel");
     gtk_spin_button_set_value(GTK_SPIN_BUTTON(c->bt_channel),cJSON_IsNumber(channel)&&channel->valueint>=0&&channel->valueint<=30?channel->valueint:0);
     attach(GTK_GRID(grid),10,"RFCOMM channel (0 = Auto)",c->bt_channel);
     c->bt_results=g_ptr_array_new_with_free_func(bt_device_free);
     const char *bt_choices[]={"Select a Bluetooth device",NULL};
-    c->bt_devices=gtk_drop_down_new_from_strings(bt_choices);
+    c->bt_devices=gtk_drop_down_new_from_strings(bt_choices);shrink_dropdown(c->bt_devices);
     GtkWidget *bt_row=gtk_box_new(GTK_ORIENTATION_HORIZONTAL,8);
     gtk_widget_set_hexpand(c->bt_devices,TRUE);
     gtk_box_append(GTK_BOX(bt_row),c->bt_devices);
@@ -785,6 +839,7 @@ JacConfiguration *jac_configuration_new(void) {
     attach(GTK_GRID(grid),11,"Bluetooth devices",bt_row);
     c->bt_scan_status=gtk_label_new("Scan for known and nearby devices");
     gtk_label_set_wrap(GTK_LABEL(c->bt_scan_status),TRUE);
+    gtk_label_set_wrap_mode(GTK_LABEL(c->bt_scan_status),PANGO_WRAP_WORD_CHAR);
     gtk_label_set_xalign(GTK_LABEL(c->bt_scan_status),0.0);
     gtk_label_set_max_width_chars(GTK_LABEL(c->bt_scan_status),55);
     attach(GTK_GRID(grid),12,"Discovery",c->bt_scan_status);
@@ -793,7 +848,7 @@ JacConfiguration *jac_configuration_new(void) {
     g_signal_connect(c->bt_address,"changed",G_CALLBACK(tcp_changed),c);
     g_signal_connect(c->bt_channel,"value-changed",G_CALLBACK(tcp_changed),c);
     const char *json_modes[]={"Verbose","Compact",NULL};
-    c->json_mode=gtk_drop_down_new_from_strings(json_modes);
+    c->json_mode=gtk_drop_down_new_from_strings(json_modes);shrink_dropdown(c->json_mode);
     gtk_drop_down_set_selected(GTK_DROP_DOWN(c->json_mode),!g_strcmp0(field(o,"json_mode"),"Compact")?1:0);
     gtk_widget_set_tooltip_text(c->json_mode,"Match the JSON representation compiled into the client");
     attach(GTK_GRID(grid),13,"JSON mode",c->json_mode);
@@ -802,14 +857,14 @@ JacConfiguration *jac_configuration_new(void) {
     g_signal_connect(c->transport,"notify::selected",G_CALLBACK(changed),c);
     g_signal_connect(c->tcp_host,"changed",G_CALLBACK(tcp_changed),c);
     g_signal_connect(c->tcp_port,"value-changed",G_CALLBACK(tcp_changed),c);
-    c->autoconnect=gtk_check_button_new_with_label("Connect automatically at startup");c->reconnect=gtk_check_button_new_with_label("Reconnect automatically after device loss");
+    c->autoconnect=wrap_check("Connect automatically at startup");c->reconnect=wrap_check("Reconnect automatically after device loss");
     gtk_check_button_set_active(GTK_CHECK_BUTTON(c->autoconnect),cJSON_IsTrue(cJSON_GetObjectItemCaseSensitive(o,"auto_connect")));
     gtk_check_button_set_active(GTK_CHECK_BUTTON(c->reconnect),cJSON_IsTrue(cJSON_GetObjectItemCaseSensitive(o,"auto_reconnect")));cJSON_Delete(o);
     gtk_box_append(GTK_BOX(box),c->autoconnect);gtk_box_append(GTK_BOX(box),c->reconnect);
     g_signal_connect(c->autoconnect,"toggled",G_CALLBACK(toggled),c);g_signal_connect(c->reconnect,"toggled",G_CALLBACK(toggled),c);
     gtk_box_append(GTK_BOX(box),gtk_separator_new(GTK_ORIENTATION_HORIZONTAL));
     GtkWidget *row=gtk_box_new(GTK_ORIENTATION_HORIZONTAL,8);gtk_box_append(GTK_BOX(box),row);
-    c->status=gtk_label_new("Disconnected");gtk_label_set_wrap(GTK_LABEL(c->status),TRUE);gtk_widget_set_hexpand(c->status,TRUE);gtk_widget_set_halign(c->status,GTK_ALIGN_START);gtk_box_append(GTK_BOX(row),c->status);
+    c->status=gtk_label_new("Disconnected");gtk_label_set_wrap(GTK_LABEL(c->status),TRUE);gtk_label_set_wrap_mode(GTK_LABEL(c->status),PANGO_WRAP_WORD_CHAR);gtk_widget_set_hexpand(c->status,TRUE);gtk_widget_set_halign(c->status,GTK_ALIGN_START);gtk_box_append(GTK_BOX(row),c->status);
     GtkWidget *connect=gtk_button_new_with_label("Connect");c->connect=connect;gtk_widget_set_sensitive(connect,FALSE);gtk_box_append(GTK_BOX(row),connect);
     c->led=gtk_drawing_area_new();gtk_widget_set_size_request(c->led,20,20);gtk_widget_set_valign(c->led,GTK_ALIGN_CENTER);gtk_widget_set_tooltip_text(c->led,"Disconnected");c->lit=TRUE;
     gtk_drawing_area_set_draw_func(GTK_DRAWING_AREA(c->led),draw_led,c,NULL);
@@ -1225,6 +1280,11 @@ static gboolean poll_comm(gpointer data) {
 }
 void jac_configuration_start(JacConfiguration *c,JacApplication *a,JacDiagnostics *d,GtkWidget *status,GtkStack *stack) {
     c->application=a;c->diagnostics=d;c->host_status=status;c->host_stack=stack;
+    /* Restore logging before the auto-connect timer can produce traffic.
+     * Connecting the signal afterward avoids rewriting settings at startup. */
+    GtkWidget *logging=jac_diagnostics_logging_button(d);
+    gtk_check_button_set_active(GTK_CHECK_BUTTON(logging),c->log_communications);
+    g_signal_connect(logging,"toggled",G_CALLBACK(logging_toggled),c);
     c->comm=jac_comm_new(incoming,framing_error,c);
     if(!c->comm){jac_diagnostics_log_safe(d,JAC_ERROR,"Cannot allocate communications transport");return;}
     g_signal_connect(c->connect,"clicked",G_CALLBACK(connect_clicked),c);

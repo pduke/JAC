@@ -28,11 +28,20 @@ int main(void){
     assert(snprintf(alias,sizeof alias,"%s/console",dir)>0);
     assert(symlink(path,alias)==0);
     JacCommunications *c=jac_comm_new(line,error,NULL);assert(c);
-    assert(jac_comm_open(c,alias,1152000,8,"None",1,"None"));
-    int check=open(alias,O_RDWR|O_NOCTTY);assert(check>=0);
-    struct termios settings;assert(tcgetattr(check,&settings)==0);
-    assert(cfgetispeed(&settings)==B1152000 && cfgetospeed(&settings)==B1152000);
-    close(check);jac_comm_close(c);
+    const struct { unsigned baud; speed_t speed; } rates[]={
+        {500000,B500000},{1000000,B1000000},{1152000,B1152000},{2000000,B2000000}
+    };
+    for(size_t i=0;i<sizeof rates/sizeof rates[0];i++){
+        assert(jac_comm_open(c,alias,rates[i].baud,8,"None",1,"None"));
+        int check=open(alias,O_RDWR|O_NOCTTY);assert(check>=0);
+        struct termios settings;assert(tcgetattr(check,&settings)==0);
+        assert(cfgetispeed(&settings)==rates[i].speed && cfgetospeed(&settings)==rates[i].speed);
+        close(check);jac_comm_close(c);
+    }
+    /* The custom-rate helper verifies exact input/output readback via TCGETS2. */
+    assert(jac_comm_open(c,alias,250000,8,"None",1,"None"));
+    jac_comm_close(c);
+    assert(!jac_comm_open(c,alias,250001,8,"None",1,"None"));
     assert(jac_comm_open(c,alias,115200,8,"None",1,"None"));
     assert(!jac_comm_tx_active(c)&&!jac_comm_rx_active(c));
     put(c,master,"{\"REQ\":",7);assert(lines==0);

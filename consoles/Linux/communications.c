@@ -6,6 +6,7 @@
  */
 #define _DEFAULT_SOURCE
 #include "communications.h"
+#include "serial-baud.h"
 #include <errno.h>
 #include <fcntl.h>
 #include <poll.h>
@@ -74,14 +75,15 @@ static ssize_t send_bytes(JacCommunications *c) {
 static speed_t speed(unsigned n) {
     switch(n) {
 #define RATE(n) case n: return B##n
-    RATE(1200); RATE(2400); RATE(4800); RATE(9600); RATE(19200); RATE(38400); RATE(57600); RATE(115200); RATE(230400); RATE(460800); RATE(921600); RATE(1152000);
+    RATE(1200); RATE(2400); RATE(4800); RATE(9600); RATE(19200); RATE(38400); RATE(57600); RATE(115200); RATE(230400); RATE(460800); RATE(500000); RATE(921600); RATE(1000000); RATE(1152000); RATE(2000000);
 #undef RATE
     default:return 0;
     }
 }
 bool jac_comm_open(JacCommunications *c,const char *path,unsigned baud,unsigned bits,const char *parity,unsigned stop,const char *flow) {
     jac_comm_close(c);c->error[0]=0;
-    speed_t rate=speed(baud);
+    bool custom=baud==250000;
+    speed_t rate=custom?B115200:speed(baud);
     if(!rate || bits<5 || bits>8 || (stop!=1 && stop!=2)) return fail(c,"Invalid serial settings");
     c->fd=open(path,O_RDWR|O_NOCTTY|O_NONBLOCK|O_CLOEXEC);
     if(c->fd<0)return sysfail(c);
@@ -98,6 +100,7 @@ bool jac_comm_open(JacCommunications *c,const char *path,unsigned baud,unsigned 
     else if(strcmp(flow,"None"))return fail(c,"Invalid flow control");
     t.c_cc[VMIN]=1;t.c_cc[VTIME]=0;
     if(cfsetispeed(&t,rate)<0 || cfsetospeed(&t,rate)<0 || tcsetattr(c->fd,TCSANOW,&t)<0)return sysfail(c);
+    if(custom && jac_serial_set_custom_baud(c->fd,baud)<0)return sysfail(c);
     return true;
 }
 bool jac_comm_send(JacCommunications *c,const char *line) {

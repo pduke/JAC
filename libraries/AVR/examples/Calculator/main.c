@@ -212,7 +212,7 @@ int main(void) {
         jac_poll();
         if (paintPending) {
             paintPending=false; ready=true;
-            jac_setmode_P(NULL); jac_title_P(PSTR(CALC_NAME)); send();
+            jac_settitle_P(PSTR(CALC_NAME)); send();
             paint();
         }
         uint32_t now=timer();

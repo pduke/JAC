@@ -176,7 +176,7 @@ December 13–14, 2026: BM328 and the original NerdKits BM168 passed physical
 calculator testing. The complete BM168 build with LTO and SRAM monitoring
 fits in 16204 bytes of flash at 7.3728 MHz and 115200 baud, leaving 180 bytes.
 Easy as π calculated 50 decimal places in 384.19053 ms at 7.3728 MHz and
-153.67622 ms at 18.432 MHz. BM328 at 18.432 MHz recorded 153.67839 ms.
+153.67622 ms at 18.432 MHz. BM328 at 18.432 MHz recorded 153.67883 ms.
 
 BM168 also passed operator testing at 921600 baud with a 128-byte UART RX
 buffer at 7.3728 MHz, and at **1152000 baud** with the same buffer at
@@ -193,11 +193,13 @@ review remain open.
 
 Communications now offers **JSON mode: Verbose / Compact**, saved with the
 connection settings and used for both directions on every transport. Verbose
-remains the default. Compact uses a shared dictionary of unique two-letter
+remains the console and native client default; the Arduino distribution defaults
+to Compact. Arduino users select Verbose only by editing the installed
+library header (see [Arduino library instructions](libraries/Arduino/README.md)).
+Compact uses a shared dictionary of unique two-letter
 keywords without runtime translation on the client. The console handles
 substitution and displays readable diagnostic JSON. Build a native AVR
-client with `COMPACT=1` and select Compact before connecting. Existing
-verbose builds continue to work unchanged. The calculator's application logic
+client with `COMPACT=1` and select Compact before connecting. Verbose remains available; clients using the retired SETMODE API must be rebuilt for draft 0.21. The calculator's application logic
 is unchanged; its two literal FILL arguments now use `JAC_FILL`.
 On December 15, 2026, compact mode passed physical calculator testing on
 BM168 and BM328 at 1152000 baud with a 128-byte UART receive buffer. BM168
@@ -211,7 +213,22 @@ The [Arduino Calculator](libraries/Arduino/examples/Calculator/README.md) is
 a separate, self-contained sketch. Standard Arduino IDE ZIP-library installation,
 compilation and upload were verified on a classic ATmega328P Nano at 16 MHz,
 115200 baud and Verbose JSON. Update 02 identifies the Nano correctly in the
-title, header, footer and Info screen.
+title, header, footer and Info screen. Draft 0.21 subsequently passed on the
+Nano at **1,000,000 baud, Compact JSON**, with the installed distribution's
+default setting, standard Arduino IDE, FT232R USB-UART and unmodified 64-byte
+Arduino RX buffer. The sketch's application baud was changed independently of
+the old bootloader upload rate.
+
+The 2,000,000-baud experiment did not achieve reliable synchronization: the
+console received DATETIME requests but the Nano did not reliably accept the
+replies. Increasing the Arduino core RX buffer to 128 and 256 bytes and retrying
+after a clean rebuild did not solve the problem. The exact cause was not
+instrumented. The original 64-byte buffer was restored and the Nano successfully
+reconnected at 1,000,000 baud. The automatic CONNECT retries also recovered
+from startup delay and a single invalid NUL byte. No Arduino core modification
+is required for JAC.
+
+Historical measurements (not linked sizes or timings of the latest build):
 
 | Measurement | BM168 | BM328 | Nano |
 |---|---:|---:|---:|
@@ -225,16 +242,30 @@ title, header, footer and Info screen.
 
 \* Nano flash, static SRAM and Pi timing were recorded with Update 01;
 Update 02 confirmed the corrected board identity and the same SRAM watermark.
-The exact Update 02 linked size and benchmark time have not been recorded.
+The current draft 0.21 linked sizes and benchmark timings have not been recorded.
 At equal clock speed the measured Nano Pi time is about 0.6% above the
 clock-scaled BM328 result; the builds also differ in their platform code and
-serial configuration. Arduino compact mode and higher baud rates remain to
-be hardware-tested. The bare-metal application sources are unchanged by
-the Arduino port.
+serial configuration. The Arduino port retains separate application sources.
+Physical testing on the Uno remains open.
 
-Next console usability work: allow long serial-device names to shrink with
-the window so Connect/Disconnect remains accessible; review navigation buttons
-with the operator before redesigning them.
+## Operator-controlled presentation (draft 0.21)
+
+The Communications selectors truncate their displayed text as the window
+narrows; the open list retains full names, and editable values are preserved.
+Serial device labels show the current tty path before the hardware description;
+the persistent by-id path remains the connection identity. Communications
+logging defaults to off (RX/TX) and remembers the operator's choice between
+sessions. Connection events and error counting remain unchanged.
+Navigation and bottom status controls start hidden and Ctrl+J toggles them
+without changing the current page. Only the operator controls visibility,
+independently of connection and reconnect events. The three LEDs stay visible.
+Clients now use SETTITLE, not SETMODE, in either JSON representation. Rebuild
+the console and libraries together; the old command is deliberately rejected.
+The historical flash/SRAM and calculation timing measurements above must
+be repeated for the current build before claiming any size improvement.
+The operator verified the narrower layout, tty-first device labels, logging
+preference and navigation behavior during physical BM328 and Nano testing.
+Broader GTK/theme and transport regression testing remains open.
 
 ## Downloads
 
@@ -294,8 +325,8 @@ The calculator and final acceptance testing remain prerequisites for release rev
 
 Protocol draft 0.18 adds optional text and button foreground/background/border colors and dynamic SETSTYLE updates. Existing requests are unchanged. See the [protocol](protocol/JAC-Protocol.md) and [control style test](tests/linux-test-suites.md); foreground/background rendering, button interaction feedback, visible borders, dynamic border changes and independent border reset were verified on paul-i5. Common, native AVR and Arduino host regression suites passed; target flash/SRAM measurements and broader theme/platform validation remain open.
 
-Protocol draft 0.19 permits title-only SETMODE requests. The Linux console
-defaults to application mode on connection (including automatic reconnection)
-and development mode on disconnection. Calculator Update 10 uses title-only
-requests; Ctrl+Alt+J or an explicit remote MODE request can override the
-default until the next connection transition.
+The Linux console offers 250000, 500000, 1000000 and 2000000 baud for
+16 MHz AVR experiments. These divide the nominal 16 MHz AVR UART clock
+exactly in double-speed mode. Nano operation was verified at 1,000,000 baud
+with Compact JSON and a stock Arduino core; 2,000,000 baud was unsuccessful on
+the tested setup. Other rates and USB-serial adapters have not been fully tested.

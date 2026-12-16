@@ -230,7 +230,7 @@ void loop() {
     jac_poll();
     if (paintPending) {
         paintPending=false; ready=true;
-        jac_setmode(static_cast<const char *>(nullptr)); jac_title(F(CALC_NAME)); send();
+        jac_settitle(F(CALC_NAME)); send();
         paint();
     }
     uint32_t now=timer();

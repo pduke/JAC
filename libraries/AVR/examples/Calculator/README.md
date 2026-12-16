@@ -224,6 +224,9 @@ measurement. The Info label is now Unused SRAM (bytes), meaning the
 approximate minimum untouched SRAM since reset, not instantaneous free SRAM.
 LTO remains optional; use LTO=1 for the BM168 build and verify flash fit.
 
-Update 10: request only the window TITLE after the handshake; omit MODE.
-Requires a console supporting title-only SETMODE (draft 0.19). The console defaults to application mode on connect and development mode on
-disconnect. The user can toggle presentation with Ctrl+Alt+J.
+Draft 0.21: the calculator sends SETTITLE after the handshake using
+`jac_settitle_P(PSTR(CALC_NAME))`. Ctrl+J toggles navigation locally and
+the operator's choice survives reconnects. A draft 0.21 console is required.
+Calculator arithmetic, timing, benchmark and SRAM watermark are unchanged.
+Previous hardware size measurements refer to draft 0.20; rebuild and measure
+both chips, but no ATmega168 hardware swap is required for this increment.

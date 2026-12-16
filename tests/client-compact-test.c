@@ -51,14 +51,14 @@ int main(void) {
     expect("{\"RQ\":\"AB\",\"ID\":\"12\",\"TX\":\"RQ FL π\",\"SZ\":\"LG\",\"VA\":\"FL\",\"FG\":\"FFFFFF\",\"BG\":\"101B13\"}\n");
     assert(!jac_setstyle(12) && !CALL(jac_bordercolor)(JAC_DEFAULT) && !jac_send());
     expect("{\"RQ\":\"SS\",\"ID\":\"12\",\"BC\":\"DF\"}\n");
-    assert(!CALL(jac_setmode)(JAC_APPLICATION) && !CALL(jac_title)(TEXT("MO")) && !jac_send());
-    expect("{\"RQ\":\"MO\",\"BZ\":\"AN\",\"TI\":\"MO\"}\n");
+    assert(!CALL(jac_settitle)(TEXT("MO")) && !jac_send());
+    expect("{\"RQ\":\"TT\",\"TI\":\"MO\"}\n");
     assert(!CALL(jac_setswitch)(42,JAC_OFF) && !jac_send());
     expect("{\"RQ\":\"CQ\",\"ID\":\"42\",\"SA\":\"OF\"}\n");
     assert(!jac_addspace() && !CALL(jac_height)(JAC_SMALL) && !jac_send());
     expect("{\"RQ\":\"AS\",\"HT\":\"SM\"}\n");
-    assert(!CALL(jac_setmode)(NULL) && !CALL(jac_title)(TEXT("BM168")) && !jac_send());
-    expect("{\"RQ\":\"MO\",\"TI\":\"BM168\"}\n");
+    assert(!CALL(jac_settitle)(TEXT("BM168")) && !jac_send());
+    expect("{\"RQ\":\"TT\",\"TI\":\"BM168\"}\n");
     feed("{\"RP\":\"CN\"}\n"); assert(last_action==JAC_CONNECT && last_field==JAC_END);
     feed("{\"RP\":\"DT\",\"DH\":\"2026\",\"CA\":\"12\",\"AW\":\"15\",\"BN\":\"10\",\"BY\":\"11\",\"CG\":\"5\",\"DD\":\"2\"}\n");
     assert(date_fields==7 && last_action==JAC_DATETIME && last_field==JAC_END);

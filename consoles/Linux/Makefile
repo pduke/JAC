@@ -22,7 +22,7 @@ endif
 # Preserve ./jac as the public launch command; intermediate files live in .build.
 TARGET = jac
 BUILD = .build
-OBJECTS = $(addprefix $(BUILD)/,main.o diagnostics.o protocol.o application.o configuration.o communications.o)
+OBJECTS = $(addprefix $(BUILD)/,main.o diagnostics.o protocol.o application.o configuration.o communications.o serial-baud.o)
 all: $(TARGET)
 $(TARGET): $(OBJECTS)
 	mkdir -p $(dir $@)

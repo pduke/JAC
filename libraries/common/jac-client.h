@@ -61,8 +61,8 @@ int jac_setcolordisplay(uint16_t id, const char * color);
 int jac_setradiogroup(uint16_t id, uint16_t selected);
 int jac_setlist(uint16_t id, uint16_t index);
 int jac_toast(const char * text);
-/* NULL mode: append a TITLE with jac_title() before sending. */
-int jac_setmode(const char * mode);
+/* Set the window title; finish with jac_send(). */
+int jac_settitle(const char *title);
 int jac_gravity(const char * v);
 int jac_height(const char * v);
 int jac_state(const char * v);
@@ -76,7 +76,6 @@ int jac_bordercolor(const char *v);
 int jac_color(const char * v);
 int jac_shape(const char * v);
 int jac_orientation(const char * v);
-int jac_title(const char * v);
 int jac_length(uint16_t v);
 int jac_rate(uint16_t v);
 int jac_duration(uint16_t v);
@@ -126,8 +125,8 @@ int jac_setcheck_P(uint16_t id, const char * value);
 int jac_setcolor_P(uint16_t id, const char * color);
 int jac_setcolordisplay_P(uint16_t id, const char * color);
 int jac_toast_P(const char * text);
-/* NULL mode: append a TITLE with jac_title_P() before sending. */
-int jac_setmode_P(const char * mode);
+/* Set the window title; finish with jac_send(). */
+int jac_settitle_P(const char *title);
 int jac_gravity_P(const char * v);
 int jac_height_P(const char * v);
 int jac_state_P(const char * v);
@@ -140,7 +139,6 @@ int jac_bordercolor_P(const char *v);
 int jac_color_P(const char * v);
 int jac_shape_P(const char * v);
 int jac_orientation_P(const char * v);
-int jac_title_P(const char * v);
 #endif
 #ifdef __cplusplus
 }

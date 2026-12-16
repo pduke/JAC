@@ -560,18 +560,18 @@ static const char *const suite_11_paint[] = {
     "{\"REQ\":\"BLANK\"}",
     "{\"REQ\":\"ADDTEXT\",\"TEXT\":\"Console Presentation Test\",\"SIZE\":\"LARGE\"}",
     "{\"REQ\":\"NEWLINE\"}",
-    "{\"REQ\":\"ADDTEXT\",\"TEXT\":\"Ctrl+Alt+J restores development mode.\"}",
+    "{\"REQ\":\"ADDTEXT\",\"TEXT\":\"Ctrl+J toggles navigation.\"}",
     NULL
 };
 static const char *const suite_11_requests[] = {
     "{\"REQ\":\"GETCONSOLE\"}",
-    "{\"REQ\":\"SETMODE\",\"MODE\":\"APPLICATION\",\"TITLE\":\"JAC Application Test\"}",
+    "{\"REQ\":\"SETTITLE\",\"TITLE\":\"JAC Application Test\"}",
     "{\"REQ\":\"SETMODE\",\"MODE\":\"APPLICATION\"}",
     "{\"REQ\":\"SETMODE\",\"MODE\":\"DEVELOPMENT\"}",
-    "{\"REQ\":\"SETMODE\",\"MODE\":\"DEVELOPMENT\",\"TITLE\":\"JAC 1.0\"}",
-    "{\"REQ\":\"SETMODE\",\"TITLE\":\"Title only\"}",
-    "{\"REQ\":\"SETMODE\",\"MODE\":\"INVALID\"}",
-    "{\"REQ\":\"SETMODE\"}",
+    "{\"REQ\":\"SETTITLE\",\"TITLE\":\"JAC 1.0\"}",
+    "{\"REQ\":\"SETTITLE\",\"TITLE\":\"Title only\"}",
+    "{\"REQ\":\"SETTITLE\",\"MODE\":\"APPLICATION\",\"TITLE\":\"Reject me\"}",
+    "{\"REQ\":\"SETTITLE\"}",
     "{\"REQ\":\"GETCONSOLE\",\"ID\":\"1\"}",
     NULL
 };

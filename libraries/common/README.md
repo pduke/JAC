@@ -1,6 +1,6 @@
 # JAC 1.0 common C client core
 
-Streaming transmission and reception. Platform adapters are maintained separately. Based on protocol draft 0.20. The application supplies `jac_write()` (0 for accepted byte, negative for error). `jac_read()` returns 0–255 or -1 when no byte is available. Calls are single-context, not reentrant. A successful write means the transport accepted the byte, not that the console processed it.
+Streaming transmission and reception. Platform adapters are maintained separately. Based on protocol draft 0.21. The application supplies `jac_write()` (0 for accepted byte, negative for error). `jac_read()` returns 0–255 or -1 when no byte is available. Calls are single-context, not reentrant. A successful write means the transport accepted the byte, not that the console processed it.
 
 ```c
 jac_blank();
@@ -22,9 +22,13 @@ AVR builds keep protocol constants in program memory. `_P` variants accept `PSTR
 
 ## Compact JSON mode
 
-Define `JAC_CLIENT_COMPACT=1` when compiling the common core (or use
+The default `JAC_CLIENT_COMPACT 0` is visible near the top of
+`jac-client-keywords.h`. Define `JAC_CLIENT_COMPACT=1` when compiling the common core (or use
 `make COMPACT=1`). The shared dictionary is `jac-client-keywords.h`.
-The default build remains verbose. Use the same JSON mode on the console.
+The native common build remains verbose. The Arduino distribution changes
+its packaged header to Compact (1) and rejects external mode definitions.
+Arduino IDE users select Verbose only by editing that installed header.
+Use the same JSON mode on the console.
 Only the selected protocol strings are compiled into the library; no runtime
 translation or extra buffer is required. The C command API is unchanged.
 Use symbolic `JAC_*` values, not literal enumeration strings; compare received
@@ -53,13 +57,8 @@ jac_max(100);
 jac_level(0);
 jac_send();
 
-jac_setmode(JAC_APPLICATION);
-jac_title("Motor controller");
-jac_send();
-
-/* Title only: do not override console presentation. */
-jac_setmode(NULL);
-jac_title("Motor controller");
+/* Set the title only; navigation is controlled locally by the operator. */
+jac_settitle("Motor controller");
 jac_send();
 ```
 
@@ -125,3 +124,5 @@ to the same storage and `--gc-sections` can discard unreferenced strings.
 six used public constants, selected common wire names and unused-constant
 elimination. Actual memory usage must be measured on the AVR toolchain;
 the host simulation does not model Harvard memory or AVR instructions.
+
+Draft 0.21 removes the former SETMODE API. Use jac_settitle() (or jac_settitle_P() for AVR flash strings) followed by jac_send(). Recompile clients using the old API; the console rejects SETMODE and MODE.

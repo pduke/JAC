@@ -59,16 +59,15 @@ the navigation changes.
 6. Disconnect while a live color chooser or slider interaction is active. The
    chooser must close and pending events must not reach the other screen.
    Repeat with a test chooser open and an automatic connection.
-7. Exercise SETMODE APPLICATION with a custom title on the live screen. Lose
-   the connection; development controls must return, with the prior test
-   title restored. On reconnect the console defaults to application mode.
-   Ctrl+Alt+J and explicit remote MODE requests can override that default.
+7. Exercise SETTITLE with a custom title on the live screen. Lose the
+   connection; prior test title is restored and visibility remains unchanged.
+   Reconnect; verify the new title and unchanged navigation visibility.
+   Repeat with controls hidden and visible. Ctrl+J alone toggles visibility.
 8. Close the console while connected (with a parked test screen), and while
    disconnected. Check for GTK warnings or crashes.
 
 Transient dialogs and toasts are dismissed on a screen transition. Scroll
-position is not preserved; test control values are retained. Presentation
-resets to the connection-state default on each transition. On December 10, 2026, the developer confirmed the
+position is not preserved; test control values are retained. Navigation visibility is independent of connection state. On December 10, 2026, the developer confirmed the
 updated console working on paul-i5, including TCP and RFCOMM live/test
 screen switching, and subsequent USB gadget and UART regression tests.
 The individual transient-dialog, cancellation, presentation and shutdown
@@ -87,7 +86,7 @@ retries stop, the indicator becomes green and Application is selected.
 Send BLANK and draw a screen, then request DATETIME again during normal
 operation and verify it does not clear the screen. Cancel while waiting and
 verify retry stops and manual testing returns. Repeat over serial, TCP/IP and
-Bluetooth, including automatic reconnect and application mode. Physical UART adapter recovery with the new handshake passed on December 12 using the GTK console. The full checklist and post-change physical checks of the other transports remain open; earlier transport tests passed before the handshake change.
+Bluetooth, including automatic reconnect and automatic application page selection. Physical UART adapter recovery with the new handshake passed on December 12 using the GTK console. The full checklist and post-change physical checks of the other transports remain open; earlier transport tests passed before the handshake change.
 
 ## Control styles (draft 0.18)
 
@@ -115,4 +114,10 @@ verbose and `COMPACT=1` builds using identical other parameters. Verify:
 7. Record linked memory usage, watermark, serial traffic and paint time.
 
 Repeat compact handshake and representative commands on the other transports
-as clients become available. Full GTK and hardware testing remain pending.
+as clients become available. Physical compact calculator tests passed on
+BM168/BM328 at 1152000 baud and the Nano at 1000000 baud; the Nano used the
+stock Arduino core and draft 0.21 default Compact library. The Nano's
+2000000-baud handshake was unsuccessful even with larger UART buffers.
+Automatic handshake retries recovered the Nano's startup at 1000000 baud.
+See the [Arduino calculator results](../libraries/Arduino/examples/Calculator/README.md).
+Full GTK and remaining transport regression testing remain pending.
