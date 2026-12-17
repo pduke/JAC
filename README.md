@@ -1,4 +1,6 @@
-![JAC 1.0 — JSON Automation Console](assets/jac-readme-banner.png)
+<p align="center">
+  <img src="assets/jac-readme-banner.png" alt="JAC 1.0 — JSON Automation Console" width="40%">
+</p>
 
 JSON Automation Console — A universal graphical interface for client applications, from small microcontrollers to Linux computers.
 
@@ -128,8 +130,10 @@ acceptance testing and installed Bluetooth helper testing remain pending.
 See the [client packaging instructions](libraries/Linux/packaging/README.md)
 for build prerequisites, installation and example source locations.
 The native AVR calculator is complete on BM168 and BM328. The Arduino
-calculator is working on the classic Nano; the Uno and further boards, Linux
-calculator ports and clean-system acceptance remain pending before public release.
+calculator is working on the classic Nano; the Uno and further boards remain
+to be tested. Linux calculator TCP demonstrations have passed on seven
+systems. Distribution integration and clean-system acceptance remain pending
+before public release.
 
 ## Platform testing
 
@@ -283,7 +287,10 @@ narrows; the open list retains full names, and editable values are preserved.
 Serial device labels show the current tty path before the hardware description;
 the persistent by-id path remains the connection identity. Communications
 logging defaults to off (RX/TX) and remembers the operator's choice between
-sessions. Connection events and error counting remain unchanged.
+sessions. Ignore errors also remembers its setting, defaults to unchecked
+when absent and is restored before automatic connection. Connection events
+and error counting remain unchanged. The operator verified persistence on
+paul-i5 on December 16, 2026.
 Navigation and bottom status controls start hidden and Ctrl+J toggles them
 without changing the current page. Only the operator controls visibility,
 independently of connection and reconnect events. The three LEDs stay visible.
@@ -296,61 +303,72 @@ The operator verified the narrower layout, tty-first device labels, logging
 preference and navigation behavior during physical BM328 and Nano testing.
 Broader GTK/theme and transport regression testing remains open.
 
-## Phase 5 Linux calculator milestone — December 15, 2026
+## Phase 5 Linux calculator milestone — December 16, 2026
+
+<img src="libraries/Linux/examples/Calculator/images/pi-5-calculator.webp" alt="JAC scientific calculator running on Raspberry Pi 5" width="40%" align="right">
 
 The [Linux scientific calculator](libraries/Linux/examples/Calculator/README.md)
 runs as a separate C application alongside LibrarySmokeTest and links against
-the installed `jac-client-dev` library using pkg-config. It deliberately
-preserves the microcontroller demo's screens, button layout, color scheme,
-arithmetic engine, input capacity and Easy as π benchmark. Platform differences
-are reported rather than hidden: processor and OS, current/configured CPU clock,
-logical CPUs, OS-visible RAM, native floating-point precision, transport and
-monotonic timer resolution. The 64-bit double display uses 15 guaranteed
-decimal digits. No calculator-specific console or protocol changes are needed.
+the installed `jac-client-dev` library using pkg-config. It preserves the
+microcontroller demo's screens, button layout, color scheme, arithmetic
+engine, input capacity and Easy as π benchmark. The Linux application
+reports processor and OS, CPU clock snapshots and configured limits, logical
+CPUs, OS-visible RAM, native floating-point precision, transport and monotonic
+timer resolution. The 64-bit double display uses 15 guaranteed decimal digits.
+No calculator-specific console or protocol changes are required.
 
-The operator rebuilt and reinstalled the AMD64 development package on paul-i5.
-The package reported Compact through `pkg-config --variable=json_mode jac-client`.
-The installed-library calculator connected to the desktop JAC console over
-TCP/IP (port 50000), in Compact JSON mode, and the operator exercised the
-calculator, hardware information and Easy as π screens. The desktop reported
-Debian 12 Bookworm, Intel Core i5-12600K, x86_64, 16 logical CPUs, 15766 MiB
-OS-visible RAM and a configured CPU 0 frequency limit of 4900 MHz. Current
-CPU clock readings varied between screens, as expected under frequency scaling.
-The monotonic clock reported 1 ns resolution; that does not establish
-nanosecond calculation accuracy.
+Physical TCP/IP demonstrations using Compact JSON on port 50000 passed on
+the Pi Zero W, Pi 2, Pi 3, Pi 4, Pi 5, the garage Core i7-3770K and
+paul-i5 (Core i5-12600K). All seven showed the calculator, hardware
+information and Easy as π screens. The Raspberry Pi applications were
+cross-compiled on paul-i5 against the packaged Linux development library;
+the AMD64 applications also built there against the installed library.
 
-**Easy as π, 50 digits after the decimal point** — the same integer spigot
-source and 382-byte working array are used on the embedded and Linux examples:
+The Pi 5 finished the 50-digit calculation in 49.463 µs, close to
+the processor-specific i5 result of 47.931 µs. The Pi 2 and Pi 3 benefited
+substantially from processor-specific builds that enabled hardware integer
+division rather than ARMv6-compatible software division. See the
+[Linux calculator README](libraries/Linux/examples/Calculator/README.md)
+for compiler flags, initial and final measurements, hardware photographs
+and screenshots.
 
-| Target | Configured CPU clock / reported limit | Calculation time (ms) |
+<br clear="all">
+
+### Easy as π — 50 decimal places
+
+The embedded and Linux demos use the same integer spigot source and
+382-byte benchmark working array. Times are client-side calculations,
+excluding communications and screen rendering.
+
+| Target | CPU clock or reported limit | Calculation time (ms) |
 | --- | ---: | ---: |
 | BM168 | 7.3728 MHz | 384.19053 |
 | BM168 | 18.432 MHz | 153.67622 |
 | BM328 | 18.432 MHz | 153.67883 |
 | BM328 | 16 MHz | 177.035 |
 | Arduino Nano | 16 MHz | 178.100* |
-| Intel Core i5-12600K | 4900 MHz limit | 0.051127 |
+| Raspberry Pi Zero W | 700 MHz snapshot / 1000 MHz limit | 1.755968 |
+| Raspberry Pi 2 | 900 MHz | 0.233494 |
+| Raspberry Pi 3 | 1200 MHz | 0.145258 |
+| Raspberry Pi 4 | 1500 MHz | 0.093942 |
+| Raspberry Pi 5 | 2400 MHz | 0.049463 |
+| Garage Core i7-3770K | Dynamic / 3900 MHz limit | 0.073473 |
+| paul-i5 Core i5-12600K | Dynamic / 4900 MHz limit | 0.047931 |
 
-\* Nano timing is an earlier recorded measurement, not a new measurement of
-the final Compact build. The i5 value is one observed calculation (51.127 µs),
-not an average or a measurement at a fixed CPU frequency. All times exclude
-communications and screen rendering. Hardware, compilers, integer widths
-and timer implementations differ; this is an application benchmark, not a
-normalized instruction-throughput comparison. The π benchmark uses integer
-arithmetic, not floating-point arithmetic.
+\* Nano timing is an earlier recorded measurement, not a new measurement
+of the final Compact build. Linux timings are individual observed runs,
+not averages. CPU 0 frequency readings are snapshots, not measured
+calculation frequencies. Clock scaling, scheduling, compilers, integer
+widths and timer implementations differ. The benchmark measures the
+application workload, not normalized instruction throughput or
+floating-point performance.
 
 Native AMD64 arithmetic and benchmark regressions and simulated TCP console
 tests passed in both Compact and Verbose modes against independently installed
-library copies. The regression checks the original calculator button rows and
-Easy as π control order, selection color, all three results, timing and state
-retention on reconnect. The Linux package builder and installation were
-verified for AMD64 on paul-i5; ARM64/ARMv6 Compact packages and the new console
-default on fresh settings still need verification.
-
-Next: run the same application first on Pi 5, then Pi 4, Pi 2 and Pi Zero.
-Physical Linux calculator serial, USB gadget and Bluetooth tests, distribution
-integration, clean-machine acceptance and release review remain pending.
-No official release is being published.
+library copies. Physical Linux calculator serial, USB gadget and Bluetooth
+tests, distribution integration, repeatable target-specific build rules,
+clean-machine acceptance and release review remain pending. No official
+release is being published.
 
 ## Downloads
 
@@ -407,7 +425,7 @@ analysis requests sudo access to the target sysroot. Individual targets
 `dist-linux`, `dist-source` and `dist-embedded` are also available. The embedded
 ZIPs continue to be generated in the tracked `downloads/` directory.
 This is local development packaging only; it does not create or publish a release.
-Linux calculator distribution integration, Raspberry Pi testing and final
+Linux calculator distribution integration, remaining transport tests and final
 acceptance testing remain prerequisites for release review.
 
 Protocol draft 0.18 adds optional text and button foreground/background/border colors and dynamic SETSTYLE updates. Existing requests are unchanged. See the [protocol](protocol/JAC-Protocol.md) and [control style test](tests/linux-test-suites.md); foreground/background rendering, button interaction feedback, visible borders, dynamic border changes and independent border reset were verified on paul-i5. Common, native AVR and Arduino host regression suites passed; target flash/SRAM measurements and broader theme/platform validation remain open.

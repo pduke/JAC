@@ -241,7 +241,7 @@ JacDiagnostics *jac_diagnostics_new(GtkWindow *window)
     gtk_widget_set_tooltip_text(d->enabled, "Toggle RX/TX messages (saved between sessions). Connection events are always logged.");
     gtk_box_append(GTK_BOX(row), d->enabled);
     d->ignore_errors = gtk_check_button_new_with_label("Ignore errors");
-    gtk_widget_set_tooltip_text(d->ignore_errors, "Hide error entries, which may contain sensitive values; the error counter still increments.");
+    gtk_widget_set_tooltip_text(d->ignore_errors, "Hide error entries, which may contain sensitive values (saved between sessions); the error counter still increments.");
     gtk_box_append(GTK_BOX(row), d->ignore_errors);
     add_button(row, "Clear", G_CALLBACK(clear_log), d);
     add_button(row, "Save…", G_CALLBACK(save_log), d);
@@ -321,6 +321,7 @@ GtkWidget *jac_diagnostics_page(JacDiagnostics *d) { return d->page; }
 GtkWidget *jac_diagnostics_counter(JacDiagnostics *d) { return d->counter; }
 GtkWidget *jac_diagnostics_connection_button(JacDiagnostics *d) { return d->connect; }
 GtkWidget *jac_diagnostics_logging_button(JacDiagnostics *d) { return d->enabled; }
+GtkWidget *jac_diagnostics_ignore_errors_button(JacDiagnostics *d) { return d->ignore_errors; }
 void jac_diagnostics_free(JacDiagnostics *d)
 {
     if (d->chooser) {

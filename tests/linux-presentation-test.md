@@ -40,3 +40,14 @@
    Check rendering, calculations, Info, Easy as Pi and reconnect.
    Repeat on Linux/Pi targets before release. No ATmega168 hardware swap
    is needed for this increment.
+11. With a fresh configuration (or one without ignore_errors), verify Ignore
+    errors starts unchecked. Disconnect any client, clear the log, enable
+    Ignore errors, and use Test error: the counter must increment but no
+    error entry should appear. Test info must still log. Close and reopen JAC;
+    verify Ignore errors remains checked, and repeat Test error. Disable
+    Ignore errors, restart JAC, and verify Test error adds an error entry and
+    increments the counter again. Verify the independently saved Log
+    communications preference is unchanged. Change a Communications setting
+    and resize the window; confirm both diagnostic preferences still persist.
+    Repeat startup with auto-connect enabled; the restored Ignore errors
+    setting must apply before connection errors can be logged.

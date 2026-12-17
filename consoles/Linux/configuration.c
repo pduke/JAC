@@ -50,7 +50,7 @@ struct JacConfiguration {
     unsigned bt_sdp_retries;
     gboolean bt_retry;
     TcpAttempt *attempt;
-    gboolean custom, log_communications;
+    gboolean custom, log_communications, ignore_errors;
     GtkWidget *connect, *grid, *host_status;
     GtkStack *host_stack;
     JacCommunications *comm;
@@ -118,6 +118,7 @@ static void save(JacConfiguration *c) {
         if(n<g_list_model_get_n_items(gtk_drop_down_get_model(GTK_DROP_DOWN(c->settings[i])))) cJSON_AddStringToObject(o,keys[i],options[i][n]);
     }
     cJSON_AddBoolToObject(o,"log_communications",c->log_communications);
+    cJSON_AddBoolToObject(o,"ignore_errors",c->ignore_errors);
     cJSON_AddBoolToObject(o,"auto_connect",gtk_check_button_get_active(GTK_CHECK_BUTTON(c->autoconnect)));
     cJSON_AddBoolToObject(o,"auto_reconnect",gtk_check_button_get_active(GTK_CHECK_BUTTON(c->reconnect)));
     cJSON *geometry=cJSON_AddObjectToObject(o,"window");
@@ -572,6 +573,11 @@ static void logging_toggled(GtkCheckButton *b,gpointer data) {
     c->log_communications=gtk_check_button_get_active(b);
     save(c);
 }
+static void ignore_errors_toggled(GtkCheckButton *b,gpointer data) {
+    JacConfiguration *c=data;
+    c->ignore_errors=gtk_check_button_get_active(b);
+    save(c);
+}
 static gint compare_paths(gconstpointer a,gconstpointer b) {return g_strcmp0(*(char *const *)a,*(char *const *)b);}
 static void add_path(GPtrArray *list,GHashTable *seen,const char *path) {
     char *real=realpath(path,NULL);
@@ -755,6 +761,7 @@ JacConfiguration *jac_configuration_new(void) {
     char *raw=NULL; cJSON *o=NULL;
     if(g_file_get_contents(c->filename,&raw,NULL,NULL)) {o=cJSON_Parse(raw);g_free(raw);}
     c->log_communications=cJSON_IsTrue(cJSON_GetObjectItemCaseSensitive(o,"log_communications"));
+    c->ignore_errors=cJSON_IsTrue(cJSON_GetObjectItemCaseSensitive(o,"ignore_errors"));
     cJSON *geometry=cJSON_GetObjectItemCaseSensitive(o,"window");
     cJSON *w=cJSON_GetObjectItemCaseSensitive(geometry,"width"), *h=cJSON_GetObjectItemCaseSensitive(geometry,"height");
     cJSON *x=cJSON_GetObjectItemCaseSensitive(geometry,"x"), *y=cJSON_GetObjectItemCaseSensitive(geometry,"y");
@@ -1280,11 +1287,14 @@ static gboolean poll_comm(gpointer data) {
 }
 void jac_configuration_start(JacConfiguration *c,JacApplication *a,JacDiagnostics *d,GtkWidget *status,GtkStack *stack) {
     c->application=a;c->diagnostics=d;c->host_status=status;c->host_stack=stack;
-    /* Restore logging before the auto-connect timer can produce traffic.
-     * Connecting the signal afterward avoids rewriting settings at startup. */
+    /* Restore diagnostic preferences before the auto-connect timer can produce traffic.
+     * Connecting the signals afterward avoids rewriting settings at startup. */
     GtkWidget *logging=jac_diagnostics_logging_button(d);
+    GtkWidget *ignore=jac_diagnostics_ignore_errors_button(d);
     gtk_check_button_set_active(GTK_CHECK_BUTTON(logging),c->log_communications);
+    gtk_check_button_set_active(GTK_CHECK_BUTTON(ignore),c->ignore_errors);
     g_signal_connect(logging,"toggled",G_CALLBACK(logging_toggled),c);
+    g_signal_connect(ignore,"toggled",G_CALLBACK(ignore_errors_toggled),c);
     c->comm=jac_comm_new(incoming,framing_error,c);
     if(!c->comm){jac_diagnostics_log_safe(d,JAC_ERROR,"Cannot allocate communications transport");return;}
     g_signal_connect(c->connect,"clicked",G_CALLBACK(connect_clicked),c);

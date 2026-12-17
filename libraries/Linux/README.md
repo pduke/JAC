@@ -77,6 +77,8 @@ On the Pi, after enabling the UART (serial login disabled), run:
 ~/LibrarySmokeTest /dev/serial0
 ```
 
+<img src="images/pi-zero-uart.webp" alt="Pi Zero W with hardware UART adapter, voltage divider and lit GPIO17 LED" width="40%" align="right">
+
 On the i5 select the physical USB serial adapter in JAC and use 115200 8N1,
 no flow control. Stop any manual serial readers before running JAC. The
 original Pi Zero W has been tested with `/dev/serial0` pointing to `/dev/ttyS0`,
@@ -88,7 +90,7 @@ This divider is specific to the measured 3.545 V adapter, not a 5 V adapter.
 Raw serial data and JAC application communication have been verified on the Zero.
 Physical GPIO17 LED control has also been verified on the Zero.
 
-![Pi Zero W with hardware UART adapter, voltage divider and lit GPIO17 LED](images/pi-zero-uart.webp)
+<br clear="all">
 
 ## Virtual serial cable
 
@@ -229,12 +231,14 @@ is entirely in the demo application, not the client library.
 
 ## USB gadget serial (Raspberry Pi Zero W)
 
+<img src="images/pi-zero-usb-gadget.webp" alt="Pi Zero W with lit GPIO17 LED and a single USB cable to the i5" width="40%" align="right">
+
 The same ARMv6 executable and GPIO17 LED were tested successfully using USB
 CDC ACM gadget serial on Raspberry Pi OS Bookworm. A single USB data cable
 provides power and communications from the i5. No UART adapter, voltage divider,
 or JAC source changes are needed.
 
-![Pi Zero W with lit GPIO17 LED and a single USB cable to the i5](images/pi-zero-usb-gadget.webp)
+<br clear="all">
 
 On the Zero, back up the boot configuration:
 
@@ -618,8 +622,9 @@ Protocol draft 0.21 replaces the old SETMODE API with `jac_settitle("My applicat
 The [Calculator](examples/Calculator/README.md) is a separate installed-library
 application alongside LibrarySmokeTest. The same calculator engine, screens
 and 10/25/50-digit Easy as π integer spigot benchmark are used across the
-microcontroller and Linux demos. The AMD64 desktop calculator was verified
-with the current Compact development package, with 50 decimal places
-calculated in 51.127 µs (one observed run on the i5-12600K). The Pi family is
-next; no Pi calculator benchmark has been recorded yet. Packaging integration
-and release review remain pending.
+microcontroller and Linux demos. Physical Compact TCP/IP calculator tests
+passed on Pi Zero W, Pi 2, Pi 3, Pi 4, Pi 5, Core i7-3770K and Core i5-12600K.
+See the calculator README for the measured results, target CPU flags and
+photographs. The Linux calculator remains a separate example rather than an
+installed distribution component. Its physical serial, USB gadget and Bluetooth
+tests, distribution integration and release review remain pending.

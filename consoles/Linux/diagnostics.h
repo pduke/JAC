@@ -22,6 +22,7 @@ GtkWidget *jac_diagnostics_page(JacDiagnostics *d);
 GtkWidget *jac_diagnostics_counter(JacDiagnostics *d);
 GtkWidget *jac_diagnostics_connection_button(JacDiagnostics *d);
 GtkWidget *jac_diagnostics_logging_button(JacDiagnostics *d);
+GtkWidget *jac_diagnostics_ignore_errors_button(JacDiagnostics *d);
 /* RX/TX and INFO must contain only safe diagnostic text. ERROR may contain the complete raw rejected request, including sensitive values.
  * RX/TX honor the communications toggle; INFO always logs; ERROR honors Ignore errors but always counts. */
 void jac_diagnostics_log_safe(JacDiagnostics *d, JacLogKind kind, const char *text);

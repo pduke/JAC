@@ -31,3 +31,20 @@ Every new JAC C source file, C header, Makefile and shell script should start wi
 ## Existing files
 
 The first header pass uses November 30, 2026, the local date of the initial Linux development session, for the existing active Linux files.
+
+## Documentation images
+
+Use relative repository paths and descriptive alternative text. Preserve
+the original image resolution; control display size in Markdown using
+HTML image attributes. The default for photographs and screenshots is
+`width="40%" align="right"` with the related prose to the left. For example:
+
+```html
+<img src="images/example.webp" alt="Descriptive caption" width="40%" align="right">
+```
+
+Place the tag before the related prose. Clear the image flow before an
+unrelated section or a wide table or code block where needed. Center a
+banner or arrange related screenshots together when that is more readable;
+avoid full-width photographs unless their detail requires it. Keep the
+original legacy documentation unchanged.

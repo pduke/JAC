@@ -2,7 +2,7 @@
 
 Paul Duke — MIT license. Native C, without the Arduino runtime. Supported development targets are ATmega328P and ATmega168. The 16 MHz Nano and standalone ATmega328P and ATmega168 at 18.432 MHz have been hardware tested. The ATmega168 was the original NerdKits chip; the ATmega328P is our ongoing development target.
 
-![Standalone AVR development breadboard](images/standalone-avr.webp)
+<img src="images/standalone-avr.webp" alt="Standalone AVR development breadboard" width="40%" align="right">
 
 *December 2026: Pro Micro ISP programmer, standalone ATmega328P, 18.432 MHz crystal, application LED and original NerdKits serial cable.*
 
@@ -17,6 +17,8 @@ and at 18.432 MHz at 1152000 baud, with `JAC_UART_RX_SIZE=128` for these
 highest speeds. The default 64-byte ring failed the 921600-baud handshake.
 The default baud and buffer settings remain unchanged. See the Calculator
 README for the measured results, build flags and hardware constraints.
+
+<br clear="all">
 
 ## Build and programming reference
 
@@ -132,11 +134,13 @@ avrdude -p atmega168 -c arduino -P /dev/ttyACM0 -b 115200 \
 
 ### Standalone serial connection and smoke test
 
-![Top-down view of the standalone AVR breadboard wiring](images/standalone-avr-wiring.webp)
+<img src="images/standalone-avr-wiring.webp" alt="Top-down view of the standalone AVR breadboard wiring" width="40%" align="right">
 
 *Top-down view of the Pro Micro ISP programmer and standalone ATmega328P, showing the breadboard jumpers, crystal, programmer status LEDs, application LED and serial cable connections.*
 
 For the 28-pin DIP ATmega328P/168, use a logic-level UART adapter compatible with target voltage, not RS-232. Our original NerdKits cable wiring (verify if using another cable):
+
+<br clear="all">
 
 | Cable | Target |
 | --- | --- |
