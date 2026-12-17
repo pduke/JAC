@@ -130,8 +130,8 @@ acceptance testing and installed Bluetooth helper testing remain pending.
 See the [client packaging instructions](libraries/Linux/packaging/README.md)
 for build prerequisites, installation and example source locations.
 The native AVR calculator is complete on BM168 and BM328. The Arduino
-calculator is working on the classic Nano; the Uno and further boards remain
-to be tested. Linux calculator TCP demonstrations have passed on seven
+calculator is working on the classic Nano, Pico 2 W and ESP32; physical Uno
+testing remains open. Linux calculator TCP demonstrations have passed on seven
 systems. Distribution integration and clean-system acceptance remain pending
 before public release.
 
@@ -189,10 +189,9 @@ reported 268 bytes of untouched SRAM and nearly instantaneous screen painting.
 This is ten times the original serial line rate, with no AVR source changes
 required for the baud experiments. See the [calculator results and build
 instructions](libraries/AVR/examples/Calculator/README.md) for the test matrix
-and limitations. The Arduino Nano calculator is now hardware-tested; further
-Arduino boards, Raspberry Pi calculator testing, clean-machine acceptance and
-release review remain open. The AMD64 Linux calculator has now passed its
-initial desktop console test (see the Phase 5 milestone below).
+and limitations. The Arduino Nano, Pico 2 W, ESP32 and seven Linux systems have passed
+physical calculator demonstrations (see milestones below). Clean-machine
+acceptance and release review remain open.
 
 ## Compact JSON communications (draft 0.20)
 
@@ -334,6 +333,33 @@ and screenshots.
 
 <br clear="all">
 
+## Phase 5 microcontroller milestone — December 16, 2026
+
+<img src="libraries/Arduino/examples/Calculator/images/pico-2w-hardware.webp" alt="Pico 2 W connected by native USB on a breadboard" width="40%" align="right">
+
+The Raspberry Pi Pico 2 W (RP2350, Cortex-M33, 150 MHz) and original ESP32
+(Xtensa LX6, 240 MHz) ran the same Arduino calculator and installed JACClient
+library in Compact mode. All three screens and the correct 50-digit integer
+benchmark result were demonstrated. The Pico 2 W used native USB CDC and
+passed unplug/replug automatic reconnect. It measured 1481 µs with the CLI
+optimized build and 1482 µs with the optimized IDE build; the unoptimized
+IDE build measured 4916 µs.
+
+<br clear="all">
+
+<img src="libraries/Arduino/examples/Calculator/images/esp32-hardware.webp" alt="ESP32-WROOM-32 development board with CP2102 USB-UART" width="40%" align="right">
+
+The ESP32 measured 1048 µs with the CLI -O3 build and 1091 µs with the IDE
+build. Screen painting improved at 921600 baud compared with 115200; occasional
+errors occurred at 1000000 baud. The ESP32 calculator now defaults to 921600.
+USB unplug/replug generally reconnected, but more slowly and with one reported
+failure. Reconnect regression remains on the pre-release checklist.
+Wi-Fi/TCP and Bluetooth demonstrations on both microcontrollers are deferred
+until after 1.0. See the [Arduino calculator README](libraries/Arduino/examples/Calculator/README.md)
+for build settings, photos, screenshots and limitations.
+
+<br clear="all">
+
 ### Easy as π — 50 decimal places
 
 The embedded and Linux demos use the same integer spigot source and
@@ -347,6 +373,8 @@ excluding communications and screen rendering.
 | BM328 | 18.432 MHz | 153.67883 |
 | BM328 | 16 MHz | 177.035 |
 | Arduino Nano | 16 MHz | 178.100* |
+| Raspberry Pi Pico 2 W | 150 MHz | 1.481 |
+| ESP32 | 240 MHz | 1.048 |
 | Raspberry Pi Zero W | 700 MHz snapshot / 1000 MHz limit | 1.755968 |
 | Raspberry Pi 2 | 900 MHz | 0.233494 |
 | Raspberry Pi 3 | 1200 MHz | 0.145258 |
@@ -356,7 +384,7 @@ excluding communications and screen rendering.
 | paul-i5 Core i5-12600K | Dynamic / 4900 MHz limit | 0.047931 |
 
 \* Nano timing is an earlier recorded measurement, not a new measurement
-of the final Compact build. Linux timings are individual observed runs,
+of the final Compact build. Pico and ESP32 entries use the CLI -O3 builds; all timings are individual observed runs,
 not averages. CPU 0 frequency readings are snapshots, not measured
 calculation frequencies. Clock scaling, scheduling, compilers, integer
 widths and timer implementations differ. The benchmark measures the

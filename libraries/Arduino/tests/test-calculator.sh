@@ -21,18 +21,30 @@ verbose=.build/test-calculator-verbose-src
 mkdir -p "$verbose"
 cp "$common"/* "$verbose/"
 sed -i 's/^#define JAC_CLIENT_COMPACT 1$/#define JAC_CLIENT_COMPACT 0/' "$verbose/jac-client-keywords.h"
-for board in UNO NANO; do
+for board in UNO NANO PICO2W ESP32 ESP32_ALT; do
 for mode in 0 default; do
     out=.build/test-calculator-$board-$mode
     mkdir -p "$out"
-    flags=(-DARDUINO_AVR_$board -Wall -Wextra -Werror)
+    if [[ $board == PICO2W ]]; then
+        flags=(-DARDUINO_RASPBERRY_PI_PICO_2W -Wall -Wextra -Werror)
+        clock=150000000UL
+    elif [[ $board == ESP32 ]]; then
+        flags=(-DARDUINO_ESP32_DEV -Wall -Wextra -Werror)
+        clock=240000000UL
+    elif [[ $board == ESP32_ALT ]]; then
+        flags=(-DARDUINO_ARCH_ESP32 -DCONFIG_IDF_TARGET_ESP32=1 -Wall -Wextra -Werror)
+        clock=240000000UL
+    else
+        flags=(-DARDUINO_AVR_$board -Wall -Wextra -Werror)
+        clock=16000000UL
+    fi
     if [[ $mode == default ]]; then flags+=(-DEXPECT_DEFAULT_COMPACT=1); src=$common; else src=$verbose; fi
     for f in jac-client-tx jac-client-rx jac-client-strings; do
         "${CC:-cc}" -std=c99 "${flags[@]}" -c "$src/$f.c" -o "$out/$f.o"
     done
     "${CC:-cc}" -std=c99 "${flags[@]}" -c "$sketch/calculator.c" -o "$out/calculator.o"
     for f in "$src/JACClient.cpp" tests/calculator-test.cpp "$sketch/Calculator.ino"; do
-        "${CXX:-c++}" -std=c++11 "${flags[@]}" -DF_CPU=16000000UL -Itests -I"$src" -I"$sketch" -x c++ -c "$f" -o "$out/$(basename "$f").o"
+        "${CXX:-c++}" -std=c++11 "${flags[@]}" -DF_CPU=$clock -Itests -I"$src" -I"$sketch" -x c++ -c "$f" -o "$out/$(basename "$f").o"
     done
     "${CXX:-c++}" "$out"/*.o -lm -o "$out/test"
     "$out/test"

@@ -147,16 +147,24 @@ only as diagnostic history; it is not an equivalent comparison.
 
 ### Raspberry Pi 4 and Pi 5
 
+<img src="images/pi-4-hardware.webp" alt="Pi 4 in a transparent fan-cooled case on the USB SSD" width="40%" align="right">
+
 The Pi 4 Model B Rev 1.2 (Cortex-A72, 3795 MiB of OS-visible RAM) ran
 64-bit Debian 13 Trixie. The CPU 0 snapshot and configured maximum were
 1500 MHz. The final Cortex-A72 build took 93.942 µs, essentially unchanged
 from the initial generic AArch64 build (93.835 µs).
+
+<br clear="all">
+
+<img src="images/pi-5-hardware.webp" alt="Pi 5 in a black ventilated case using the same USB SSD" width="40%" align="right">
 
 The Pi 5 Model B Rev 1.0 (Cortex-A76, 8058 MiB of OS-visible RAM) ran
 the same 64-bit Debian 13 installation. Before the test the ARM clock
 was 2400.020480 MHz, temperature 42.2°C and throttling flags `0x0`.
 The performance governor was selected and the calculator reported
 2400 MHz. The Cortex-A76 build took 49.463 µs.
+
+<br clear="all">
 
 ### AMD64 desktops
 

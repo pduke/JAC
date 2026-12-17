@@ -16,16 +16,31 @@ extern "C" {
 #include <string.h>
 #include <stdio.h>
 
-// Application serial rate, independent of the Arduino bootloader upload rate.
-#ifndef CALC_BAUD
-#define CALC_BAUD 115200UL
-#endif
 #if defined(ARDUINO_AVR_NANO)
 #define CALC_NAME "Arduino Nano"
 #elif defined(ARDUINO_AVR_UNO)
 #define CALC_NAME "Arduino Uno"
+#elif defined(ARDUINO_RASPBERRY_PI_PICO_2W)
+#define CALC_NAME "Pico 2 W"
+#define CALC_PICO2W 1
+#elif defined(ARDUINO_ESP32_DEV) || (defined(ARDUINO_ARCH_ESP32) && defined(CONFIG_IDF_TARGET_ESP32))
+#define CALC_NAME "ESP32"
+#define CALC_ESP32 1
 #else
 #define CALC_NAME "Arduino"
+#endif
+// Application serial rate, independent of the Arduino bootloader upload rate.
+#ifndef CALC_BAUD
+#if defined(CALC_ESP32)
+#define CALC_BAUD 921600UL
+#else
+#define CALC_BAUD 115200UL
+#endif
+#endif
+#if defined(CALC_PICO2W) || defined(CALC_ESP32)
+#define CALC_DISPLAY_DIGITS DBL_DIG
+#else
+#define CALC_DISPLAY_DIGITS 7
 #endif
 
 #ifdef __AVR__
@@ -55,7 +70,7 @@ static uint16_t stack_gap(void) {
 #else
 #define CALC_SNPRINTF(buf, len, fmt, ...) snprintf(buf, len, fmt, __VA_ARGS__)
 #endif
-#define DISPLAY 1
+#define CALC_DISPLAY_ID 1
 #define TIMING 2
 #define KEY_BASE 100
 #define PI_RESULT 3
@@ -63,6 +78,9 @@ static uint16_t stack_gap(void) {
 enum { K_BENCH=K_INFO+1, K_PI10, K_PI25, K_PI50 };
 static Calculator calc;
 static bool ready, paintPending, infoPage;
+#if defined(CALC_PICO2W)
+static bool usbAttached;
+#endif
 static uint8_t queue[8], head, tail;
 static bool timed, piPage;
 static uint8_t piSelected;
@@ -82,7 +100,7 @@ static void format_scientific(double value, char *buf) {
 #ifdef __AVR__
     dtostre(value,buf,6,0);
 #else
-    CALC_SNPRINTF(buf,24,"%.6e",value);
+    CALC_SNPRINTF(buf,24,"%.*e",CALC_DISPLAY_DIGITS-1,value);
 #endif
 }
 static void format_time(uint32_t us, char *buf) {
@@ -100,19 +118,19 @@ static void button(uint8_t key, const __FlashStringHelper *label, const __FlashS
 #define SCI(k,s) button(k,F(s),F("254F70"))
 static void update(void) {
     char buf[24];
-    if (calc.error) jac_settext(DISPLAY,F("Error"));
-    else if (calc.entering) jac_settext(DISPLAY,calc.entry);
+    if (calc.error) jac_settext(CALC_DISPLAY_ID,F("Error"));
+    else if (calc.entering) jac_settext(CALC_DISPLAY_ID,calc.entry);
     else {
         double a = fabs(calc.value);
-        if (a == 0) jac_settext(DISPLAY,F("0"));
+        if (a == 0) jac_settext(CALC_DISPLAY_ID,F("0"));
         else {
             if (a >= 0.0001 && a < 1000000) {
-                int places = 6-(int)floor(log10(a));
+                int places = CALC_DISPLAY_DIGITS-1-(int)floor(log10(a));
                 format_fixed(calc.value,(unsigned char)places,buf);
                 char *p = buf; while (*p) ++p;
                 if (places) { while (p > buf && p[-1]=='0') *--p=0; if (p>buf && p[-1]=='.') *--p=0; }
             } else format_scientific(calc.value,buf);
-            jac_settext(DISPLAY,buf);
+            jac_settext(CALC_DISPLAY_ID,buf);
         }
     }
     send();
@@ -133,17 +151,38 @@ static void clock_mhz(char *buf) {
 static void paint_info(void) {
     jac_blank(); send();
     info_text(F(CALC_NAME " Hardware information"));
+#if defined(CALC_PICO2W)
+    info_text(F("RP2350 | Flash 4 MiB | SRAM 520 KiB"));
+    info_text(F("32-bit Cortex-M33 | Hardware FP"));
+#elif defined(CALC_ESP32)
+    info_text(F("ESP32 | Xtensa LX6 | SRAM 520 KiB"));
+    info_text(F("Hardware FP32 | Software FP64"));
+#else
     info_text(F("ATmega328P | Flash 32 KiB | SRAM 2 KiB"));
     info_text(F("8-bit AVR | Software floating point"));
+#endif
     char buf[24];
     info_text(F("Configured CPU clock"));
     clock_mhz(buf); info_value(buf);
     info_text(F("Double: bits / guaranteed decimal digits"));
     CALC_SNPRINTF(buf,sizeof buf,"%u / %u",(unsigned)(sizeof(double)*8),(unsigned)DBL_DIG); info_value(buf);
+#if defined(CALC_PICO2W)
+    info_text(F("Transport"));
+    info_text(F("Native USB CDC serial"));
+    info_text(F("Arduino micros() | 1 us units"));
+    info_text(F("JAC 1.0 | Arduino Calculator"));
+#elif defined(CALC_ESP32)
+    info_text(F("Transport: USB-UART"));
+    info_text(F("UART baud"));
+    CALC_SNPRINTF(buf,sizeof buf,"%lu",(unsigned long)CALC_BAUD); info_value(buf);
+    info_text(F("Arduino micros() | 1 us units"));
+    info_text(F("JAC 1.0 | Arduino Calculator"));
+#else
     info_text(F("UART baud"));
     CALC_SNPRINTF(buf,sizeof buf,"%lu",(unsigned long)CALC_BAUD); info_value(buf);
     info_text(F("Arduino micros() | 16 MHz AVR: 4 us"));
     info_text(F("JAC 1.0 | Arduino Calculator Update 02"));
+#endif
 #ifdef __AVR__
     info_text(F("Unused SRAM (bytes, stack watermark)"));
     if (stackPainted && !__brkval) {
@@ -186,7 +225,7 @@ static void paint(void) {
     if (piPage) { paint_pi(); return; }
     jac_blank(); send();
     jac_addtext(0,F(CALC_NAME " Scientific Calculator")); jac_weight(1); jac_gravity(JAC_CENTER); jac_size(JAC_LARGE); send(); line();
-    jac_addtext(DISPLAY,F("0")); jac_weight(1); jac_size(JAC_LARGE); jac_gravity(JAC_RIGHT); jac_fgcolor(F("A6F5B2")); jac_bgcolor(F("101B13")); jac_valign(JAC_FILL); send(); keyline();
+    jac_addtext(CALC_DISPLAY_ID,F("0")); jac_weight(1); jac_size(JAC_LARGE); jac_gravity(JAC_RIGHT); jac_fgcolor(F("A6F5B2")); jac_bgcolor(F("101B13")); jac_valign(JAC_FILL); send(); keyline();
     jac_addtext(0,F("Calculation time (µs): ")); send();
     jac_addtext(TIMING,F("—")); jac_weight(1); jac_gravity(JAC_RIGHT); send(); line();
     SCI(K_MODE,"DEG"); SCI(K_PI,"π"); button(K_CLEAR,F("AC"),F("9E3434")); OP(K_DEL,"DEL"); keyline();
@@ -200,9 +239,19 @@ static void paint(void) {
     NUM(1,"1"); NUM(2,"2"); NUM(3,"3"); OP(K_SUB,"−"); keyline();
     NUM(K_SIGN,"±"); NUM(0,"0"); NUM(K_DOT,"."); OP(K_ADD,"+"); keyline();
     SCI(K_EE,"EE"); button(K_EQ,F("="),F("28764A")); SCI(K_INFO,"Info"); SCI(K_BENCH,"Easy as π"); keyline();
+#if defined(CALC_PICO2W)
+    jac_addtext(0,F(CALC_NAME " | Hardware FP")); jac_weight(1); jac_gravity(JAC_CENTER); send(); line();
+    char info[48];
+    CALC_SNPRINTF(info,sizeof info,"%lu MHz | USB CDC",(unsigned long)(F_CPU/1000000UL));
+#elif defined(CALC_ESP32)
+    jac_addtext(0,F(CALC_NAME " | Hardware FP32 | Software FP64")); jac_weight(1); jac_gravity(JAC_CENTER); send(); line();
+    char info[48];
+    CALC_SNPRINTF(info,sizeof info,"%lu MHz | UART %lu baud",(unsigned long)(F_CPU/1000000UL),(unsigned long)CALC_BAUD);
+#else
     jac_addtext(0,F(CALC_NAME " | Software FP")); jac_weight(1); jac_gravity(JAC_CENTER); send(); line();
     char info[48];
     CALC_SNPRINTF(info,sizeof info,"%lu MHz | UART %lu baud",(unsigned long)(F_CPU/1000000UL),(unsigned long)CALC_BAUD);
+#endif
     info_value(info);
     update();
 }
@@ -210,6 +259,10 @@ void jac_receive(uint8_t action,uint16_t id,uint8_t field,const char *value) {
     (void)value;
     if (field != JAC_END) return;
     if (action == JAC_CONNECT || action == JAC_DISCONNECT) {
+#if defined(CALC_PICO2W)
+        // A new protocol session can recover a failed transmit after USB loss.
+        jac_reset_tx();
+#endif
         ready = paintPending = false; head = tail = 0;
         lastProbe = timer() - 1000000UL;
     } else if (action == JAC_DATETIME && !ready) paintPending = true;
@@ -227,6 +280,24 @@ void setup() {
     lastProbe=timer()-1000000UL;
 }
 void loop() {
+#if defined(CALC_PICO2W)
+    // USB CDC writes can fail before the host asserts DTR. Do not start a
+    // protocol message until the host is ready; reset the streaming state
+    // on every new USB session, not just on power-up.
+    if (!Serial.dtr()) {
+        usbAttached=false;
+        ready=paintPending=false;
+        head=tail=0;
+        return;
+    }
+    if (!usbAttached) {
+        usbAttached=true;
+        jac_begin(Serial);
+        ready=paintPending=false;
+        head=tail=0;
+        lastProbe=timer()-1000000UL;
+    }
+#endif
     jac_poll();
     if (paintPending) {
         paintPending=false; ready=true;

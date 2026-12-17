@@ -175,12 +175,17 @@ values, not literal strings.
 ## Scientific calculator example
 
 The standalone `examples/Calculator` sketch targets the Arduino Uno and
-classic ATmega328P Nano, with a default application baud of 115200. The Nano
+classic ATmega328P Nano, Raspberry Pi Pico 2 W and original ESP32. The default
+application baud is 115200 for AVR and nominal USB CDC, and 921600 for ESP32. The Nano
 passed physical testing in Verbose JSON at 115200 baud and, with the draft 0.21
 distribution, in Compact JSON at 1000000 baud on December 15, 2026. The latter
 used the standard Arduino IDE, no compiler flags and the original 64-byte
 serial RX buffer. A 2000000-baud experiment was unsuccessful; do not modify the
 Arduino core for normal JAC operation. Uno hardware testing remains open.
+Pico 2 W and ESP32 both passed physical calculator demonstrations on December
+16, 2026. Pico USB reconnection passed; ESP32 USB-UART reconnection generally
+worked with one observed failure. Wireless calculator tests are deferred until
+after 1.0.
 See [Calculator README](examples/Calculator/README.md) for the results.
 For repository development, select it using `make EXAMPLE=Calculator`.
 The existing LibrarySmokeTest remains the default example. Both examples

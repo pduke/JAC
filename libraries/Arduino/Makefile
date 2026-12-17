@@ -29,6 +29,7 @@ stage:
 	cp library.properties README.md ../../LICENSE "$(STAGE)/"
 	cp $(SMOKE)/LibrarySmokeTest.ino "$(STAGE)/examples/LibrarySmokeTest/"
 	cp examples/Calculator/Calculator.ino examples/Calculator/calculator.c examples/Calculator/calculator.h examples/Calculator/benchmark-pi.h examples/Calculator/README.md "$(STAGE)/examples/Calculator/"
+	cp -a examples/Calculator/images "$(STAGE)/examples/Calculator/"
 test:
 	mkdir -p .build/test
 	$(CC) -std=c99 -Wall -Wextra -Werror -c $(COMMON)/jac-client-tx.c -o .build/test/jac-client-tx.o
