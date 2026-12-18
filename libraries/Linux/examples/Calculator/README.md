@@ -56,6 +56,25 @@ Direct RFCOMM channel selection (`--bluetooth CHANNEL`) is for
 diagnostic use. These transports use the same managed connection API as
 LibrarySmokeTest. Ctrl+C stops the application.
 
+## Android console demonstration — December 17, 2026
+
+<img src="../../../../consoles/Android/images/oneplus-calculator-update05.webp" alt="Android JAC console rendering the Linux calculator over TCP/IP" width="40%" align="right">
+
+The same native Linux Calculator running on paul-i5 was demonstrated on
+a OnePlus 11 handset (Android 16) using the native Android JAC console
+over TCP/IP in Compact mode. No change to the calculator source, numerical
+engine, screen definitions or protocol was needed. Enter the Linux host's
+reachable LAN address and port 50000 in the Android Connection / Device
+page. See the [Android console development README](../../../../consoles/Android/README.md)
+for command-line build and installation instructions.
+
+The image shows Android development update 05; update 06 subsequently
+refined the navigation, indicators and status line. All calculation and
+benchmark execution still occurs on the Linux client, so this demonstrates
+console portability rather than measuring the phone's CPU.
+
+<br clear="all">
+
 ## Calculator
 
 Immediate-execution arithmetic and scientific functions match the

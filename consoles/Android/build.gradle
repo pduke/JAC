@@ -1,0 +1,4 @@
+// JAC - JSON Automation Console | Paul Duke | MIT
+plugins {
+    id 'com.android.application' version '9.5.3' apply false
+}

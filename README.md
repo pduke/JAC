@@ -21,8 +21,10 @@ system, graphics system or hardware. Keep the protocol portable, efficient,
 simple and easy to adopt. Complete, test, document and release 1.0 before
 introducing significant new functionality.
 
-Future development includes an Android console, with support for older phones
-and tablets wherever practical as dedicated wireless touchscreen panels.
+Phase 6 introduces a native Android console, with support for older phones
+and tablets wherever practical as dedicated touchscreen panels. The first
+TCP/IP calculator demonstration is working on a physical Android phone.
+Full widget and transport compatibility remain prerequisites for JAC 1.0.
 File upload/download is a future enhancement for configuration, logs,
 calibration, settings, recipes, operating profiles and firmware distribution;
 no file-transfer protocol or implementation is planned for the current release.
@@ -94,9 +96,8 @@ and successfully connected to the smoke test (zero errors displayed). The ARM64
 cross-build target is `make -C consoles/Linux deb-arm64`. See the
 [packaging instructions](consoles/Linux/packaging/README.md).
 
-These are development packages, not an official release. Public release will
-be reconsidered after the scientific calculator works on the AVR and Raspberry
-Pi targets. The plan is to generate distribution packages centrally on the
+These are development packages, not an official release. Public release remains
+subject to Phase 6 completion and final package and clean-system acceptance. The plan is to generate distribution packages centrally on the
 AMD64 development machine, cross-compiling where required.
 
 ## Linux client installation packages (development)
@@ -352,8 +353,9 @@ IDE build measured 4916 µs.
 The ESP32 measured 1048 µs with the CLI -O3 build and 1091 µs with the IDE
 build. Screen painting improved at 921600 baud compared with 115200; occasional
 errors occurred at 1000000 baud. The ESP32 calculator now defaults to 921600.
-USB unplug/replug generally reconnected, but more slowly and with one reported
-failure. Reconnect regression remains on the pre-release checklist.
+The operator subsequently confirmed normal operation at 921600 baud and
+attributed the earlier communication difficulty to an overly high experimental
+baud rate. Routine transport regression testing remains part of release review.
 Wi-Fi/TCP and Bluetooth demonstrations on both microcontrollers are deferred
 until after 1.0. See the [Arduino calculator README](libraries/Arduino/examples/Calculator/README.md)
 for build settings, photos, screenshots and limitations.
@@ -398,6 +400,46 @@ tests, distribution integration, repeatable target-specific build rules,
 clean-machine acceptance and release review remain pending. No official
 release is being published.
 
+## Phase 6 Android console milestone — December 17, 2026
+
+<img src="consoles/Android/images/oneplus-calculator-update05.webp" alt="JAC Android development update 05 rendering the native Linux scientific calculator on a OnePlus phone" width="40%" align="right">
+
+JAC now has a native Java Android console using the Android View framework.
+The first physical demonstration on a OnePlus 11 (CPH2451, Android 16,
+API 36, ARM64) connected over TCP/IP to the existing Linux Calculator
+on paul-i5, using Compact JSON, port 50000. Scientific calculation,
+hardware information and Easy as π displayed and operated without
+calculator-specific Android code or changes to the client protocol.
+The calculator executes on the Linux computer; Android supplies the
+native user interface.
+
+Development updates 01–06 establish the command-line Android build,
+generated protocol dictionary, TCP session, initial screen renderer,
+and Linux-style console controls. The phone accepted the initial build
+and subsequent updates; the operator approved the appearance of the
+latest presentation. The screenshot at right is from update 05, before
+the updated navigation order, larger connection LED, and bottom status
+line in update 06.
+
+The title bar retains connection, TX and RX indicators. The three
+navigation icons are ordered Application, Diagnostics, Connection / Device.
+A right-hand chevron toggles the navigation and bottom status/error line
+together, analogous to Ctrl+J on Linux. The preference is saved between
+launches. No change to the wire protocol is required.
+
+The independent Java suites passed 603 checks: protocol 433, screen
+model and allocation 51, TCP/session 119. Android build and deployment
+use the command line on Debian 12; Android Studio and an emulator are
+not required. The current source builds with the pinned SDK and Gradle
+toolchain documented in the [Android console README](consoles/Android/README.md).
+Bluetooth Classic SPP with service discovery, USB serial, the remaining
+widgets and services, diagnostic parity and broader device acceptance
+are still in development. This is not a production APK or a release.
+
+<br clear="all">
+
+See the [Phase 6 checkpoint and remaining work](docs/Phase-6.md).
+
 ## Downloads
 
 - [Arduino JACClient library ZIP](downloads/JACClient-Arduino.zip) — install using Arduino IDE’s Add .ZIP Library feature.
@@ -411,6 +453,8 @@ Developers can regenerate the Arduino ZIP with `make -C libraries/Arduino packag
 ## Documentation
 
 - [JAC protocol specification](protocol/JAC-Protocol.md)
+- [Native Android console build, development and testing](consoles/Android/README.md)
+- [Phase 6 checkpoint and remaining work](docs/Phase-6.md)
 - [Client applications and communications security](docs/Client-Applications-and-Security.md)
 
 ## License

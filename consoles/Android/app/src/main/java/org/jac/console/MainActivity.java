@@ -1,0 +1,528 @@
+/*
+ * JAC - JSON Automation Console
+ * File: MainActivity.java
+ * Description: Native Android console and presentation controls.
+ * Author: Paul Duke | Created: 2026-12-17
+ * SPDX-License-Identifier: MIT
+ */
+package org.jac.console;
+
+import android.app.Activity;
+import android.content.SharedPreferences;
+import android.content.pm.PackageManager;
+import android.content.res.ColorStateList;
+import android.graphics.Canvas;
+import android.graphics.Color;
+import android.graphics.Paint;
+import android.graphics.drawable.GradientDrawable;
+import android.graphics.drawable.RippleDrawable;
+import android.graphics.Insets;
+import android.os.Build;
+import android.os.Bundle;
+import android.os.Handler;
+import android.os.Looper;
+import android.text.InputType;
+import android.view.Gravity;
+import android.view.View;
+import android.view.inputmethod.InputMethodManager;
+import android.view.WindowInsets;
+import android.view.WindowInsetsController;
+import android.widget.ArrayAdapter;
+import android.widget.Button;
+import android.widget.CheckBox;
+import android.widget.EditText;
+import android.widget.FrameLayout;
+import android.widget.ImageButton;
+import android.widget.ImageView;
+import android.widget.LinearLayout;
+import android.widget.ScrollView;
+import android.widget.Spinner;
+import android.widget.TextView;
+import android.widget.Toast;
+import org.jac.console.protocol.Protocol;
+import org.jac.console.application.ScreenModel;
+import org.jac.console.application.ScreenRenderer;
+import org.jac.console.session.Session;
+import org.jac.console.session.TcpTransport;
+
+public final class MainActivity extends Activity {
+    private static final String LAN_PERMISSION = "android.permission.ACCESS_LOCAL_NETWORK";
+    private static final int LAN_REQUEST = 1;
+    private final Handler handler = new Handler(Looper.getMainLooper());
+    private static final class Retained {
+        Session session;
+        int page = 1;
+        boolean compactToolbar;
+    }
+    private Retained retained;
+    private SharedPreferences preferences;
+    private LinearLayout shell, toolbar, statusRow;
+    private FrameLayout pageHost;
+    private StatusLeds leds;
+    private final ScrollView[] pages = new ScrollView[3];
+    private final ImageButton[] nav = new ImageButton[3];
+    private ImageButton chromeToggle;
+    private EditText host, port;
+    private Spinner mode;
+    private CheckBox autoConnect, autoReconnect;
+    private Button connect;
+    private TextView title, status, footerStatus, footerErrors, diagnosticStats, diagnosticText;
+    private ScreenRenderer renderer;
+    private Session renderedSession;
+    private long renderedRevision=-1;
+    private LinearLayout applicationPage;
+    private ScrollView diagnostics;
+    private boolean permissionPending;
+    private String lastLog = "";
+    private Session.State lastState = Session.State.DISCONNECTED;
+
+    private final Runnable refresh = new Runnable() {
+        @Override public void run() {
+            update();
+            handler.postDelayed(this, 50);
+        }
+    };
+
+    @Override protected void onCreate(Bundle saved) {
+        super.onCreate(saved);
+        Object old = getLastNonConfigurationInstance();
+        retained = old instanceof Retained ? (Retained) old : new Retained();
+        preferences = getSharedPreferences("jac", MODE_PRIVATE);
+        if (!(old instanceof Retained))
+            retained.compactToolbar = preferences.getBoolean("compact_toolbar", false);
+
+        shell = new LinearLayout(this);
+        shell.setOrientation(LinearLayout.VERTICAL);
+        shell.setBackgroundColor(Color.WHITE);
+        if (Build.VERSION.SDK_INT >= 30) {
+            getWindow().setDecorFitsSystemWindows(false);
+            shell.setOnApplyWindowInsetsListener((view, windowInsets) -> {
+                Insets i = windowInsets.getInsets(
+                        WindowInsets.Type.systemBars() | WindowInsets.Type.displayCutout());
+                view.setPadding(i.left, i.top, i.right, i.bottom);
+                return windowInsets;
+            });
+        }
+        buildToolbar();
+        buildApplication();
+        buildConfiguration();
+        buildDiagnostics();
+        // All pages share the same measured viewport. Hiding a page neither
+        // discards native controls nor changes their geometry.
+        pageHost = new FrameLayout(this);
+        for (ScrollView page : pages) {
+            page.setVisibility(View.INVISIBLE);
+            pageHost.addView(page, new FrameLayout.LayoutParams(-1, -1));
+        }
+        pageHost.addOnLayoutChangeListener((v,l,t,r,b,ol,ot,or,ob) -> updateDimensions());
+        shell.addView(pageHost, new LinearLayout.LayoutParams(-1, 0, 1));
+        buildStatusRow();
+        applyToolbarMode();
+        setContentView(shell);
+        if (Build.VERSION.SDK_INT >= 30) {
+            WindowInsetsController controller = getWindow().getInsetsController();
+            if (controller != null) {
+                int flags = WindowInsetsController.APPEARANCE_LIGHT_STATUS_BARS |
+                        WindowInsetsController.APPEARANCE_LIGHT_NAVIGATION_BARS;
+                controller.setSystemBarsAppearance(flags, flags);
+            }
+        }
+        shell.requestApplyInsets();
+        showPage(retained.page);
+        if (old != null && retained.session != null) lastState = retained.session.snapshot().state;
+        if (old == null && saved == null && autoConnect.isChecked()
+                && !host.getText().toString().trim().isEmpty()) beginConnect();
+    }
+
+    private void buildToolbar() {
+        toolbar = new LinearLayout(this);
+        toolbar.setOrientation(LinearLayout.HORIZONTAL);
+        toolbar.setGravity(Gravity.CENTER_VERTICAL);
+        toolbar.setPadding(dp(6), 0, dp(4), 0);
+        toolbar.setBackgroundColor(0xfff3f4f5);
+
+        leds = new StatusLeds();
+        toolbar.addView(leds, new LinearLayout.LayoutParams(dp(58), -1));
+
+        title = label("JAC 1.0", 16);
+        title.setSingleLine(true);
+        title.setEllipsize(android.text.TextUtils.TruncateAt.END);
+        title.setGravity(Gravity.CENTER);
+        title.setPadding(dp(2), 0, dp(2), 0);
+        toolbar.addView(title, new LinearLayout.LayoutParams(0, -1, 1));
+
+        // Keep internal page IDs unchanged. Present the buttons in the Linux
+        // order: application, diagnostics, connection/device.
+        String[] names = {"Application", "Connection / Device", "Diagnostics"};
+        int[] icons = {R.drawable.nav_application, R.drawable.nav_comms, R.drawable.nav_diagnostics};
+        int[] order = {0, 2, 1};
+        for (int index : order) {
+            ImageButton button = new ImageButton(this);
+            nav[index] = button;
+            button.setImageResource(icons[index]);
+            button.setBackground(null);
+            button.setScaleType(ImageView.ScaleType.FIT_CENTER);
+            button.setPadding(dp(10), dp(12), dp(10), dp(12));
+            button.setContentDescription(names[index]);
+            button.setTooltipText(names[index]);
+            button.setOnClickListener(v -> showPage(index));
+            toolbar.addView(button, new LinearLayout.LayoutParams(dp(44), dp(48)));
+        }
+
+        chromeToggle = new ImageButton(this);
+        chromeToggle.setScaleType(ImageView.ScaleType.FIT_CENTER);
+        chromeToggle.setColorFilter(0xff303840);
+        GradientDrawable mask = new GradientDrawable();
+        mask.setCornerRadius(dp(5));
+        mask.setColor(Color.WHITE);
+        chromeToggle.setBackground(new RippleDrawable(ColorStateList.valueOf(0x22000000), null, mask));
+        chromeToggle.setPadding(dp(10), dp(7), dp(10), dp(7));
+        chromeToggle.setOnClickListener(v -> {
+            retained.compactToolbar = !retained.compactToolbar;
+            preferences.edit().putBoolean("compact_toolbar", retained.compactToolbar).apply();
+            applyToolbarMode();
+        });
+        toolbar.addView(chromeToggle, new LinearLayout.LayoutParams(dp(40), -1));
+        shell.addView(toolbar, new LinearLayout.LayoutParams(-1, dp(48)));
+    }
+
+    private void buildStatusRow() {
+        statusRow = new LinearLayout(this);
+        statusRow.setOrientation(LinearLayout.HORIZONTAL);
+        statusRow.setGravity(Gravity.CENTER_VERTICAL);
+        statusRow.setPadding(dp(8), dp(3), dp(8), dp(3));
+        statusRow.setMinimumHeight(dp(26));
+        statusRow.setBackgroundColor(0xfff3f4f5);
+
+        footerStatus = label("Disconnected", 14);
+        footerStatus.setSingleLine(true);
+        footerStatus.setEllipsize(android.text.TextUtils.TruncateAt.END);
+        footerStatus.setPadding(0, 0, dp(6), 0);
+        statusRow.addView(footerStatus, new LinearLayout.LayoutParams(0, -2, 1));
+
+        footerErrors = label("Errors: 0", 14);
+        footerErrors.setTypeface(android.graphics.Typeface.DEFAULT, android.graphics.Typeface.BOLD);
+        footerErrors.setTextColor(0xff137333);
+        statusRow.addView(footerErrors, new LinearLayout.LayoutParams(-2, -2));
+        shell.addView(statusRow, new LinearLayout.LayoutParams(-1, -2));
+    }
+
+    private void applyToolbarMode() {
+        boolean compact = retained.compactToolbar;
+        toolbar.getLayoutParams().height = dp(compact ? 32 : 48);
+        toolbar.requestLayout();
+        for (ImageButton button : nav) button.setVisibility(compact ? View.GONE : View.VISIBLE);
+        statusRow.setVisibility(compact ? View.GONE : View.VISIBLE);
+        chromeToggle.setImageResource(compact ? R.drawable.nav_expand : R.drawable.nav_collapse);
+        String hint = compact ? "Show navigation and status" : "Hide navigation and status";
+        chromeToggle.setTooltipText(hint);
+        chromeToggle.setContentDescription(hint);
+    }
+
+    private void updateNav(int page) {
+        for (int i = 0; i < nav.length; ++i) {
+            ImageButton button = nav[i];
+            boolean selected = i == page;
+            if (button.getBackground() != null && button.isSelected() == selected) continue;
+            button.setSelected(selected);
+            GradientDrawable background = new GradientDrawable();
+            background.setCornerRadius(dp(5));
+            background.setColor(selected ? 0xffd7e5f6 : Color.TRANSPARENT);
+            GradientDrawable mask = new GradientDrawable();
+            mask.setCornerRadius(dp(5));
+            mask.setColor(Color.WHITE);
+            button.setBackground(new RippleDrawable(ColorStateList.valueOf(0x22000000), background, mask));
+            button.setPadding(dp(10), dp(12), dp(10), dp(12));
+            button.setColorFilter(selected ? 0xff164b87 : 0xff303840);
+        }
+    }
+
+    // Small indicator lamps never change layout. Only actual state/color
+    // changes invalidate their drawing.
+    private final class StatusLeds extends View {
+        private final Paint paint = new Paint(Paint.ANTI_ALIAS_FLAG);
+        private Session.State state = Session.State.DISCONNECTED;
+        private boolean tx, rx;
+        StatusLeds() {
+            super(MainActivity.this);
+            setTooltipText("Connection / TX / RX");
+            setContentDescription("Disconnected. TX idle. RX idle.");
+            setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_YES);
+        }
+        void update(Session.State next, boolean transmit, boolean receive) {
+            if (state == next && tx == transmit && rx == receive) return;
+            state = next; tx = transmit; rx = receive;
+            setContentDescription(state.name() + ". TX " + (tx ? "active" : "idle") +
+                    ". RX " + (rx ? "active" : "idle"));
+            invalidate();
+        }
+        @Override protected void onDraw(Canvas canvas) {
+            super.onDraw(canvas);
+            float d = getResources().getDisplayMetrics().density;
+            float center = getHeight() * 0.5f - 4 * d;
+            int connection = state == Session.State.READY ? 0xff16883e :
+                    state == Session.State.DISCONNECTED ? 0xffc92e35 : 0xffd18b00;
+            int[] colors = {connection, tx ? 0xffe19b00 : 0xffc1c3c6,
+                    rx ? 0xff1786d5 : 0xffc1c3c6};
+            paint.setTextAlign(Paint.Align.CENTER);
+            paint.setTextSize(9 * d);
+            for (int i = 0; i < 3; ++i) {
+                float x = (i + 0.5f) * getWidth() / 3;
+                paint.setColor(colors[i]);
+                canvas.drawCircle(x, center, (i == 0 ? 6f : 4f) * d, paint);
+                paint.setColor(0xff45494e);
+                canvas.drawText(i == 0 ? "C" : i == 1 ? "TX" : "RX",
+                        x, center + 13 * d, paint);
+            }
+        }
+    }
+
+    private LinearLayout page(int index) {
+        ScrollView scroll = new ScrollView(this);
+        scroll.setFillViewport(true);
+        LinearLayout content = new LinearLayout(this);
+        content.setOrientation(LinearLayout.VERTICAL);
+        content.setPadding(dp(16), dp(14), dp(16), dp(14));
+        scroll.addView(content);
+        pages[index] = scroll;
+        return content;
+    }
+
+    private TextView label(String text, int sp) {
+        TextView view = new TextView(this);
+        view.setText(text);
+        view.setTextSize(sp);
+        view.setTextColor(Color.BLACK);
+        return view;
+    }
+    private void buildApplication() {
+        applicationPage = page(0);
+        applicationPage.setPadding(dp(3),dp(3),dp(3),dp(3));
+        renderer = new ScreenRenderer(applicationPage,(id,token)->{
+            Session s=retained.session;
+            if (s!=null && !s.press(id,token)) Toast.makeText(this,"Control is no longer active",Toast.LENGTH_SHORT).show();
+        });
+    }
+
+    private void buildConfiguration() {
+        LinearLayout page = page(1);
+        status = label("Disconnected", 14);
+        page.addView(status);
+        page.addView(label("TCP/IP", 22));
+        page.addView(label("Host or IP address", 14));
+        host = new EditText(this);
+        host.setSingleLine(true);
+        host.setInputType(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_VARIATION_URI);
+        host.setHint("Enter host or IP address");
+        host.setText(preferences.getString("host", ""));
+        page.addView(host);
+        page.addView(label("Port", 14));
+        port = new EditText(this);
+        port.setSingleLine(true);
+        port.setInputType(InputType.TYPE_CLASS_NUMBER);
+        port.setText(preferences.getString("port", "50000"));
+        page.addView(port);
+        page.addView(label("JSON mode", 14));
+        mode = new Spinner(this);
+        ArrayAdapter<String> adapter = new ArrayAdapter<>(this, android.R.layout.simple_spinner_item,
+                new String[]{"Compact", "Verbose"});
+        adapter.setDropDownViewResource(android.R.layout.simple_spinner_dropdown_item);
+        mode.setAdapter(adapter);
+        mode.setSelection(preferences.getBoolean("compact", true) ? 0 : 1);
+        page.addView(mode);
+        autoConnect = new CheckBox(this);
+        autoConnect.setText("Auto connect on startup");
+        autoConnect.setChecked(preferences.getBoolean("auto_connect", false));
+        page.addView(autoConnect);
+        autoReconnect = new CheckBox(this);
+        autoReconnect.setText("Auto reconnect");
+        autoReconnect.setChecked(preferences.getBoolean("auto_reconnect", true));
+        page.addView(autoReconnect);
+        connect = new Button(this);
+        connect.setText("Connect");
+        connect.setOnClickListener(v -> {
+            Session s = retained.session;
+            if (s != null && s.snapshot().state != Session.State.DISCONNECTED) {
+                s.stop();
+                connect.setEnabled(false);
+            } else beginConnect();
+        });
+        page.addView(connect);
+        page.addView(label("Use only on a trusted network. JAC TCP/IP is not encrypted.", 13));
+        TextView credit = label("Navigation icons: GNOME Project / Adwaita (CC BY-SA 3.0 US)", 12);
+        credit.setPadding(0, dp(16), 0, 0);
+        page.addView(credit);
+    }
+
+    private void buildDiagnostics() {
+        LinearLayout page = page(2);
+        diagnosticStats = label("RX: 0   TX: 0   Errors: 0", 14);
+        page.addView(diagnosticStats);
+        diagnosticText = label("", 13);
+        diagnosticText.setTypeface(android.graphics.Typeface.MONOSPACE);
+        diagnosticText.setTextIsSelectable(true);
+        page.addView(diagnosticText);
+        diagnostics = pages[2];
+    }
+
+    private void showPage(int page) {
+        if (retained.page == 1 && page != 1 && pages[1].getVisibility() == View.VISIBLE) {
+            View focused = getCurrentFocus();
+            if (focused instanceof EditText) {
+                ((InputMethodManager)getSystemService(INPUT_METHOD_SERVICE))
+                        .hideSoftInputFromWindow(focused.getWindowToken(), 0);
+                focused.clearFocus();
+            }
+        }
+        retained.page = page;
+        for (int i = 0; i < pages.length; ++i) {
+            int visibility = i == page ? View.VISIBLE : View.INVISIBLE;
+            if (pages[i].getVisibility() != visibility) pages[i].setVisibility(visibility);
+        }
+        updateNav(page);
+        if (page == 2) updateDiagnostics(retained.session == null ? null : retained.session.snapshot());
+    }
+
+    private void updateDimensions() {
+        if (retained.session == null || pageHost.getWidth() == 0 || pageHost.getHeight() == 0) return;
+        float density = getResources().getDisplayMetrics().density;
+        retained.session.screen().dimensions(Math.round(pageHost.getWidth()/density),
+                Math.round(pageHost.getHeight()/density));
+    }
+
+    private static void setTextIfChanged(TextView view, String value) {
+        if (!value.contentEquals(view.getText())) view.setText(value);
+    }
+
+    private static void setEnabledIfChanged(View view, boolean enabled) {
+        if (view.isEnabled() != enabled) view.setEnabled(enabled);
+    }
+
+    private void updateDiagnostics(Session.Snapshot snapshot) {
+        setTextIfChanged(diagnosticStats, snapshot == null ? "RX: 0   TX: 0   Errors: 0" :
+                "RX: " + snapshot.rx + "   TX: " + snapshot.tx + "   Errors: " + snapshot.errors);
+        String log = snapshot == null ? "" : String.join("\n", snapshot.log);
+        if (!lastLog.equals(log)) {
+            lastLog = log;
+            diagnosticText.setText(log);
+            diagnostics.post(() -> {
+                if (retained.page == 2) diagnostics.fullScroll(View.FOCUS_DOWN);
+            });
+        }
+    }
+
+    private void savePreferences() {
+        preferences.edit().putString("host", host.getText().toString().trim())
+                .putString("port", port.getText().toString())
+                .putBoolean("compact", mode.getSelectedItemPosition() == 0)
+                .putBoolean("auto_connect", autoConnect.isChecked())
+                .putBoolean("auto_reconnect", autoReconnect.isChecked()).apply();
+    }
+
+    private void beginConnect() {
+        if (permissionPending) return;
+        String address = host.getText().toString().trim();
+        int number;
+        try { number = Integer.parseInt(port.getText().toString().trim()); }
+        catch (NumberFormatException e) { number = 0; }
+        if (address.isEmpty()) {
+            host.setError("Enter host or IP address"); host.requestFocus(); return;
+        }
+        if (number < 1 || number > 65535) {
+            port.setError("Enter port from 1 to 65535"); port.requestFocus(); return;
+        }
+        savePreferences();
+        if (Build.VERSION.SDK_INT >= 37 && checkSelfPermission(LAN_PERMISSION) != PackageManager.PERMISSION_GRANTED) {
+            permissionPending = true;
+            requestPermissions(new String[]{LAN_PERMISSION}, LAN_REQUEST);
+            return;
+        }
+        final int selectedPort = number;
+        Protocol.Mode selectedMode = mode.getSelectedItemPosition() == 0
+                ? Protocol.Mode.COMPACT : Protocol.Mode.VERBOSE;
+        retained.session = new Session(() -> new TcpTransport(address, selectedPort),
+                selectedMode, autoReconnect.isChecked());
+        lastLog = "";
+        diagnosticText.setText("");
+        retained.session.start();
+        update();
+    }
+
+    @Override public void onRequestPermissionsResult(int request, String[] permissions, int[] results) {
+        super.onRequestPermissionsResult(request, permissions, results);
+        if (request == LAN_REQUEST) {
+            permissionPending = false;
+            if (results.length > 0 && results[0] == PackageManager.PERMISSION_GRANTED) beginConnect();
+            else Toast.makeText(this, "Local network permission required for LAN connections", Toast.LENGTH_LONG).show();
+        }
+    }
+
+    private void update() {
+        Session s = retained.session;
+        Session.Snapshot snapshot = s == null ? null : s.snapshot();
+        Session.State state = snapshot == null ? Session.State.DISCONNECTED : snapshot.state;
+        boolean active = state != Session.State.DISCONNECTED;
+        String message;
+        switch (state) {
+            case CONNECTING: message = "Connecting"; break;
+            case WAITING: message = "Waiting for DATETIME"; break;
+            case READY: message = "Connected — synchronized"; break;
+            case RETRY_WAIT: message = "Connection lost — retrying"; break;
+            case STOPPING: message = "Disconnecting"; break;
+            default: message = "Disconnected";
+        }
+        setTextIfChanged(status, message);
+        setTextIfChanged(footerStatus, state == Session.State.READY ? "Connected" : message);
+        int errors = snapshot == null ? 0 : snapshot.errors;
+        setTextIfChanged(footerErrors, "Errors: " + errors);
+        int errorColor = errors == 0 ? 0xff137333 : 0xffc92e35;
+        if (footerErrors.getCurrentTextColor() != errorColor) footerErrors.setTextColor(errorColor);
+        int color = state == Session.State.READY ? 0xff137333 : Color.BLACK;
+        if (status.getCurrentTextColor() != color) status.setTextColor(color);
+        leds.update(state, snapshot != null && snapshot.txActive, snapshot != null && snapshot.rxActive);
+        setEnabledIfChanged(host, !active);
+        setEnabledIfChanged(port, !active);
+        setEnabledIfChanged(mode, !active);
+        setEnabledIfChanged(autoConnect, !active);
+        setEnabledIfChanged(autoReconnect, !active);
+        setTextIfChanged(connect, active ? "Disconnect" : "Connect");
+        setEnabledIfChanged(connect, state != Session.State.STOPPING && !permissionPending);
+        // Avoid remeasuring the diagnostic log on every poll behind the app.
+        if (retained.page == 2) updateDiagnostics(snapshot);
+        if (s!=renderedSession) {
+            renderedSession=s; renderedRevision=-1; renderer.clear();
+            updateDimensions();
+        }
+        if (s!=null) {
+            ScreenModel.Snapshot screen=s.screen().snapshotAfter(renderedRevision);
+            if (screen!=null) {
+                renderedRevision=screen.revision;
+                setTextIfChanged(title, screen.title);
+                renderer.render(screen);
+            }
+        }
+        if (lastState != state) {
+            if (state == Session.State.READY) showPage(0);
+            else if (lastState == Session.State.READY && retained.page == 0) showPage(2);
+            lastState = state;
+        }
+    }
+
+    @Override protected void onStart() {
+        super.onStart();
+        handler.post(refresh);
+    }
+    @Override protected void onStop() {
+        handler.removeCallbacks(refresh);
+        savePreferences();
+        super.onStop();
+    }
+    @Override public Object onRetainNonConfigurationInstance() { return retained; }
+    @Override protected void onDestroy() {
+        if (!isChangingConfigurations() && retained.session != null) retained.session.stop();
+        super.onDestroy();
+    }
+    private int dp(int value) {
+        return Math.round(value * getResources().getDisplayMetrics().density);
+    }
+}

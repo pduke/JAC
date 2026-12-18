@@ -1,0 +1,86 @@
+# JAC 1.0 — Phase 6 development checkpoint
+
+December 17, 2026. Development continues toward the initial production
+release of JAC 1.0; no official release has been created.
+
+## Baseline entering Phase 6
+
+- Native GTK4 Linux console, native AVR C, Arduino and Linux C libraries.
+- Compact (default) and Verbose JSON, serial, USB CDC, TCP/IP and Linux
+  Bluetooth Classic SPP with SDP service discovery.
+- Automatic connection/reconnection, diagnostics, persistent preferences,
+  and a common scientific calculator and Easy as π benchmark.
+- Demonstrations on AVR, Raspberry Pi Zero/2/3/4/5, Intel i7-3770K and
+  i5-12600K, Pico 2 W and ESP32. Processor-specific compiler optimization
+  substantially improves the observed benchmark times.
+- Linux development packaging and Arduino/AVR distributions. Clean-system
+  package verification and final release acceptance remain open.
+
+See the [project README](../README.md) for actual observed results,
+hardware photographs and links to the calculator and packaging documentation.
+
+## Android progress: updates 01–06
+
+| Update | Result |
+| --- | --- |
+| 01 | Command-line Java/Android build; debug APK installed on physical phone, native counter smoke test and state retention on rotation |
+| 02 | Flat JSON boundary, LF/CRLF byte framing, and generated Compact/Verbose dictionary |
+| 03 | Native TCP transport, CONNECT/DATETIME session worker, preferences, automatic reconnection and bounded diagnostic summary |
+| 04 | Initial native text/button/layout screen model, styles, titles, GET requests and ACTION replies; Linux calculator demonstration |
+| 05 | Compact toolbar, native navigation icons, actual TX/RX activity indicators and page-switching refinements |
+| 06 | Linux navigation order, 50% larger connection LED, right-hand chevron, bottom status/error line and persistent collapsed/expanded presentation |
+
+Physical target: OnePlus 11 CPH2451, Android 16/API 36, ARM64; the
+development machine is Debian 12, i5-12600K. The existing Linux Calculator
+on TCP port 50000 and the Android console communicated with Compact JSON.
+The calculator, Info and Easy as π screens were demonstrated. Operator
+testing accepted the appearance of update 06. All 603 independent Java
+regression checks passed in the host environment (433 protocol,
+51 screen model/allocation and 119 TCP/session). The tests are not a
+substitute for physical Android API, layout or transport acceptance.
+
+Current setup, build procedure and supported request list are maintained in
+the [Android console README](../consoles/Android/README.md) and
+[GUI notes](../consoles/Android/GUI.md). No Android-specific changes have
+been made in the Linux calculator, common client libraries or wire protocol.
+
+## Before JAC 1.0
+
+1. Complete Android protocol and widget/service compatibility, diagnostic
+   handling and local test screen; continue physical acceptance and minor
+   presentation refinements. Add native Bluetooth Classic SPP with the
+   standard SPP UUID and SDP discovery (no hardcoded RFCOMM channel), and
+   USB serial with device permission, attach/detach and reconnect handling.
+2. Add the ordered STM32F303K8 and STM32F446RE boards and native clients;
+   exercise the same calculator and integer benchmark for meaningful comparisons.
+3. Develop a simple low-voltage Pico 2 W PIC programmer when the chips
+   arrive. Keep USB CDC programming commands/HEX transfers independent
+   of Wi-Fi TCP/IP JAC monitoring. Preserve low-voltage programming
+   configuration; validate electrical requirements for each target before
+   building or connecting hardware.
+4. Implement native PIC clients and benchmark PIC16F18446, PIC18F27Q43
+   and PIC24FJ64GA002 (two of each ordered). No heap allocation in embedded
+   client libraries.
+5. Add practical demonstration applications, such as environmental
+   monitoring and wireless clock configuration.
+6. Enhance the existing AVR ISP programmer with JAC monitoring and
+   protected fuse editing; reject changes that disable normal programming
+   access.
+7. Review all documentation, regressions, transport tests, packages and
+   clean-machine acceptance; prepare and publish JAC 1.0 only when ready.
+
+The general-purpose high-voltage AVR/PIC programmer and high-voltage
+recovery are later projects, not prerequisites for the first PIC targets.
+Pico/ESP32 wireless demonstrations, MMBasic/PicoMite, additional themes
+and operating-system consoles also remain post-release candidates.
+A potential book, *JAC — Beyond the Serial Terminal*, is a future project.
+
+## Development practice
+
+Preserve working source and protocol compatibility, keep tests and
+documentation synchronized, use incremental repository-relative updates,
+and make and verify one change at a time. Keep hardware screenshots and
+photos authentic and benchmark results identified as individual observed
+runs, not statistically controlled averages. Stage the complete repository
+with `git add --all` from its root before committing; do not selectively
+stage files. Root update ZIPs and generated build directories remain ignored.

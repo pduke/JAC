@@ -145,11 +145,11 @@ compiler flags. This build reported 298821 bytes of program storage and
 The Arduino IDE demonstration at 921600 baud measured 1091 µs; its effective
 optimization flags were not recorded. Screen painting was visibly faster at
 921600 than at 115200. At 1000000 baud occasional errors were observed.
-At 921600 the operator reported successful normal operation and generally
-successful unplug/replug auto reconnect, although recovery was slower than
-on the other boards and one reconnect failed. The error counter in the
-IDE benchmark screenshot includes disconnected attempts, not a measured
-error rate. Repeat ESP32 reconnect testing before release.
+The operator subsequently confirmed successful normal operation at
+921600 baud and attributed the earlier communication difficulty to an
+overly high experimental baud rate. The error counter in the IDE benchmark
+screenshot includes experimental and disconnected attempts, not a measured
+error rate. Routine transport regression remains part of release testing.
 
 Arduino IDE 1.8.19 crashed inside arduino-builder during a build; the
 ESP32 Dev Module build was subsequently demonstrated. The WROOM-DA board

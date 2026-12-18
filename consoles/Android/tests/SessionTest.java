@@ -1,0 +1,224 @@
+/* JAC - JSON Automation Console | Paul Duke | MIT | 2026-12-17 */
+package org.jac.console.session;
+
+import org.jac.console.protocol.Protocol;
+import org.jac.console.application.ScreenModel;
+import java.io.*;
+import java.net.*;
+import java.nio.ByteBuffer;
+import java.nio.charset.StandardCharsets;
+import java.time.Clock;
+import java.time.Instant;
+import java.time.ZoneId;
+import java.util.Map;
+import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.function.BooleanSupplier;
+
+public final class SessionTest {
+    private static int checks;
+    private static final Clock CLOCK = Clock.fixed(Instant.parse("2026-12-17T19:00:00Z"), ZoneId.of("UTC"));
+    private static void check(boolean ok, String message) {
+        ++checks;
+        if (!ok) throw new AssertionError(message);
+    }
+    private static void eq(Object expected, Object actual) {
+        check(expected.equals(actual), "Expected " + expected + ", got " + actual);
+    }
+    private static void await(BooleanSupplier condition, int ms) throws Exception {
+        long end = System.nanoTime() + ms * 1000000L;
+        while (!condition.getAsBoolean() && System.nanoTime() < end) Thread.sleep(10);
+        check(condition.getAsBoolean(), "Timed out");
+    }
+    private static String wire(String verbose, Protocol.Mode mode) throws Exception {
+        return mode == Protocol.Mode.COMPACT ? Protocol.translate(verbose, true) : verbose;
+    }
+    private static Map<String, String> read(BufferedReader in, Protocol.Mode mode) throws Exception {
+        String line = in.readLine();
+        check(line != null, "Unexpected EOF");
+        return Protocol.parseFlat(mode == Protocol.Mode.COMPACT ? Protocol.translate(line, false) : line);
+    }
+    private static void send(Socket socket, String line, Protocol.Mode mode) throws Exception {
+        byte[] bytes = (wire(line, mode) + "\n").getBytes(StandardCharsets.UTF_8);
+        socket.getOutputStream().write(bytes);
+        socket.getOutputStream().flush();
+    }
+    private static void handshake(Socket socket, Session session, Protocol.Mode mode, boolean retry) throws Exception {
+        socket.setSoTimeout(4000);
+        BufferedReader in = new BufferedReader(new InputStreamReader(socket.getInputStream(), StandardCharsets.UTF_8));
+        eq("CONNECT", read(in, mode).get("REP"));
+        if (retry) {
+            send(socket, "{\"REQ\":\"ADDTEXT\",\"TEXT\":\"stale secret\"}", mode);
+            send(socket, "{\"REQ\":\"DATETIME\",\"TIMEZONE\":\"Not/AZone\"}", mode);
+            eq("CONNECT", read(in, mode).get("REP"));
+            eq(Session.State.WAITING, session.snapshot().state);
+        }
+        send(socket, "{\"REQ\":\"DATETIME\",\"TIMEZONE\":\"America/Chicago\"}", mode);
+        Map<String, String> result = read(in, mode);
+        eq("DATETIME", result.get("REP"));
+        eq("2026", result.get("YEAR"));
+        eq("12", result.get("MONTH"));
+        eq("17", result.get("DAY"));
+        eq("13", result.get("HOUR"));
+        eq("4", result.get("WEEKDAY"));
+        await(() -> session.snapshot().state == Session.State.READY, 1000);
+        send(socket, "{\"REQ\":\"ADDEDIT\",\"TEXT\":\"private password\"}", mode);
+        send(socket, "{\"REQ\":\"DATETIME\"}", mode);
+        eq("19", read(in, mode).get("HOUR"));
+        check(!String.join("\n", session.snapshot().log).contains("password"), "Private field leaked");
+        check(!String.join("\n", session.snapshot().log).contains("secret"), "Private field leaked");
+    }
+    private static void widgetTest(Socket socket,Session session,Protocol.Mode mode) throws Exception {
+        BufferedReader in=new BufferedReader(new InputStreamReader(socket.getInputStream(),StandardCharsets.UTF_8));
+        session.screen().dimensions(360,640);
+        send(socket,"{\"REQ\":\"BLANK\"}",mode);
+        send(socket,"{\"REQ\":\"ADDBUTTON\",\"ID\":\"101\",\"TEXT\":\"7\"}",mode);
+        send(socket,"{\"REQ\":\"GETBUTTON\",\"ID\":\"101\"}",mode);
+        Map<String,String> get=read(in,mode);
+        eq("ACTION",get.get("REP")); eq("7",get.get("TEXT"));
+        ScreenModel.Item button=session.screen().snapshotAfter(-1).rows.get(0).items.get(0);
+        check(session.press(button.id,button.token),"Active button rejected");
+        Map<String,String> action=read(in,mode);
+        eq("ACTION",action.get("REP")); eq("101",action.get("ID"));
+        check(!action.containsKey("TEXT"),"Press must not have TEXT");
+        send(socket,"{\"REQ\":\"BLANK\"}",mode);
+        send(socket,"{\"REQ\":\"ADDBUTTON\",\"ID\":\"101\",\"TEXT\":\"new\"}",mode);
+        send(socket,"{\"REQ\":\"GETCONSOLE\"}",mode);
+        Map<String,String> console=read(in,mode);
+        eq("ANDROID",console.get("PLATFORM")); eq("360",console.get("WIDTH"));
+        check(!session.press(button.id,button.token),"Stale button accepted");
+    }
+    private static void socketTest(Protocol.Mode mode, boolean reconnect) throws Exception {
+        try (ServerSocket server = new ServerSocket(0, 2, InetAddress.getLoopbackAddress())) {
+            server.setSoTimeout(8000);
+            Session session = new Session(() -> new TcpTransport("127.0.0.1", server.getLocalPort()), mode, reconnect, CLOCK);
+            session.start();
+            try {
+                try (Socket first = server.accept()) {
+                    handshake(first, session, mode, true);
+                    widgetTest(first,session,mode);
+                    check(session.snapshot().errors >= 1, "Invalid TIMEZONE not counted");
+                    if (!reconnect) {
+                        session.stop();
+                        BufferedReader in = new BufferedReader(new InputStreamReader(first.getInputStream(), StandardCharsets.UTF_8));
+                        eq("DISCONNECT", read(in, mode).get("REP"));
+                    }
+                }
+                if (reconnect) {
+                    await(() -> session.snapshot().state == Session.State.RETRY_WAIT, 2000);
+                    try (Socket second = server.accept()) {
+                        handshake(second, session, mode, false);
+                        session.stop();
+                        BufferedReader in = new BufferedReader(new InputStreamReader(second.getInputStream(), StandardCharsets.UTF_8));
+                        eq("DISCONNECT", read(in, mode).get("REP"));
+                    }
+                }
+                await(() -> session.snapshot().state == Session.State.DISCONNECTED, 2000);
+                check(session.snapshot().tx >= 3, "No send accounting");
+            } finally { session.stop(); }
+        }
+    }
+    // Deterministic write backpressure, without depending on OS socket buffer tuning.
+    private static void overflowTest() throws Exception {
+        byte[] request = "{\"REQ\":\"DATETIME\"}\n".getBytes(StandardCharsets.UTF_8);
+        StreamTransport blocked = new StreamTransport() {
+            int position;
+            public void open(BooleanSupplier cancelled) {}
+            public int read(ByteBuffer target) {
+                int n = target.remaining();
+                for (int i = 0; i < n; i++) {
+                    target.put(request[position]);
+                    position = (position + 1) % request.length;
+                }
+                return n;
+            }
+            public int write(ByteBuffer source) { return 0; }
+            public void close() {}
+        };
+        Session session = new Session(() -> blocked, Protocol.Mode.VERBOSE, false, CLOCK);
+        session.start();
+        try {
+            await(() -> session.snapshot().state == Session.State.DISCONNECTED, 15000);
+            Session.Snapshot snapshot = session.snapshot();
+            check(snapshot.errors > 0, "Backpressure overflow not detected");
+            check(snapshot.log.size() <= 200, "Log not bounded");
+            check(String.join("\n", snapshot.log).contains("Transmit queue exceeded"), "Missing overflow diagnostic");
+        } finally { session.stop(); }
+    }
+    private static void lamps(TrafficActivity activity, long time, boolean tx, boolean rx) {
+        TrafficActivity.Pulse pulse = activity.snapshot(time);
+        eq(tx, pulse.tx); eq(rx, pulse.rx);
+    }
+
+    private static void activityTest() {
+        TrafficActivity activity = new TrafficActivity();
+        long t = -1_000_000_000L;
+        long hold = TrafficActivity.HOLD_NANOS;
+        lamps(activity, t, false, false);
+        activity.transmitted(0, t);
+        activity.received(-1, t);
+        lamps(activity, t, false, false);
+        activity.transmitted(1, t);
+        lamps(activity, t, true, false);
+        activity.received(1, t + hold/2);
+        lamps(activity, t + hold/2, true, true);
+        lamps(activity, t + hold, false, true);
+        lamps(activity, t + hold + hold/2, false, false);
+        activity.transmitted(1, t + hold*2);
+        activity.transmitted(1, t + hold*2 + hold/2);
+        lamps(activity, t + hold*3, true, false);
+        activity.reset();
+        lamps(activity, t + hold*3, false, false);
+        long nearWrap = Long.MAX_VALUE - hold/2;
+        activity.received(1, nearWrap);
+        lamps(activity, nearWrap + hold - 1, false, true);
+        lamps(activity, nearWrap + hold, false, false);
+    }
+
+    private static void partialTrafficTest() throws Exception {
+        AtomicBoolean allowWrite = new AtomicBoolean(), allowRead = new AtomicBoolean();
+        StreamTransport link = new StreamTransport() {
+            public void open(BooleanSupplier cancelled) {}
+            public int read(ByteBuffer target) {
+                if (!allowRead.getAndSet(false)) return 0;
+                target.put((byte) '{');
+                return 1;
+            }
+            public int write(ByteBuffer source) {
+                if (!allowWrite.getAndSet(false)) return 0;
+                source.get();
+                return 1;
+            }
+            public void close() {}
+        };
+        Session session = new Session(() -> link, Protocol.Mode.VERBOSE, false, CLOCK);
+        session.start();
+        try {
+            await(() -> session.snapshot().tx > 0, 2000);
+            eq(false, session.snapshot().txActive);
+            eq(false, session.snapshot().rxActive);
+            // One byte of the queued CONNECT, not an entire message.
+            allowWrite.set(true);
+            await(() -> session.snapshot().txActive, 2000);
+            eq(false, session.snapshot().rxActive);
+            await(() -> !session.snapshot().txActive, 2000);
+            // A partial, unframed JSON request is still genuine RX traffic.
+            allowRead.set(true);
+            await(() -> session.snapshot().rxActive, 2000);
+            eq(0L, session.snapshot().rx);
+            eq(false, session.snapshot().txActive);
+            session.stop();
+            await(() -> session.snapshot().state == Session.State.DISCONNECTED, 2000);
+            eq(false, session.snapshot().txActive);
+            eq(false, session.snapshot().rxActive);
+        } finally { session.stop(); }
+    }
+
+    public static void main(String[] args) throws Exception {
+        activityTest();
+        partialTrafficTest();
+        socketTest(Protocol.Mode.COMPACT, true);
+        socketTest(Protocol.Mode.VERBOSE, false);
+        overflowTest();
+        System.out.println("Android TCP/session: " + checks + " checks passed.");
+    }
+}

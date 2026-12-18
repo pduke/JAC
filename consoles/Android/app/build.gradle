@@ -1,0 +1,22 @@
+// JAC - JSON Automation Console | Paul Duke | MIT
+plugins {
+    id 'com.android.application'
+}
+android {
+    namespace 'org.jac.console'
+    compileSdk = 37
+    buildToolsVersion = '37.0.0'
+
+    defaultConfig {
+        applicationId 'org.jac.console'
+        minSdk = 26
+        targetSdk = 37
+        versionCode = 1
+        versionName = '1.0'
+    }
+
+    compileOptions {
+        sourceCompatibility JavaVersion.VERSION_17
+        targetCompatibility JavaVersion.VERSION_17
+    }
+}

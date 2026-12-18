@@ -1,0 +1,162 @@
+# JAC Android — native console, Phase 6
+
+<img src="images/oneplus-calculator-update05.webp" alt="OnePlus 11 running the actual Android development console with the Linux calculator client, update 05" width="40%" align="right">
+
+JAC for Android is a native Java application using Android Views, not a
+WebView or a calculator port. It implements the same flat JSON wire protocol
+as the Linux console, with Compact as the default and Verbose available.
+The client constructs the application screen dynamically; the client owns
+the calculations and application state.
+
+On December 17, 2026, development updates 01–06 progressed from a native
+Android smoke test to a working scientific calculator over TCP/IP on a
+physical OnePlus 11 (CPH2451, ARM64, Android 16/API 36). The existing
+[Linux Calculator](../../libraries/Linux/examples/Calculator/README.md)
+ran on the Debian i5-12600K client host with no changes to its source or the
+wire protocol. The screenshot is from update 05; the operator subsequently
+approved the appearance of update 06, which refined the toolbar, LEDs,
+navigation order and bottom status line.
+
+This is a development checkpoint toward JAC 1.0, not a production release.
+Bluetooth Classic SPP and USB serial, full widget and console-service
+compatibility, diagnostic parity and broader acceptance tests remain open.
+
+<br clear="all">
+
+## Development environment
+
+The project builds entirely from the Linux command line. Android Studio
+and a virtual phone/emulator are not needed. The tested development host
+is Debian 12 (Bookworm), x86-64.
+
+| Component | Installed / pinned version |
+| --- | --- |
+| OpenJDK | 17.0.19 (full JDK, including javac) |
+| Android SDK platform | 37.0 |
+| Android SDK build-tools | 37.0.0 |
+| Android platform-tools / ADB | 37.0.3 |
+| Gradle wrapper | 9.6.1 |
+| Android Gradle Plugin | 9.5.3 |
+| Minimum Android API | 26 |
+| Compile / target SDK | 37 |
+
+These are the versions used or selected for this development checkpoint,
+not a recommendation to automatically upgrade to later releases.
+The minimum API is a build setting, not a claim of physical testing of
+all Android versions. Android 17 behavior has not been verified on hardware.
+A network connection is needed for initial Gradle dependency resolution.
+Use the official Android SDK under `$HOME/Android/Sdk` and the Debian JDK.
+
+If needed, install the full JDK and prerequisite command-line utilities:
+
+```bash
+cd ~/Documents/WebSites/gethub/JAC &&
+sudo apt install openjdk-17-jdk python3 unzip
+```
+
+Set the SDK/JDK environment in the shell used for builds:
+
+```bash
+cd ~/Documents/WebSites/gethub/JAC/consoles/Android &&
+export JAVA_HOME=/usr/lib/jvm/java-17-openjdk-amd64 &&
+export ANDROID_HOME="$HOME/Android/Sdk" &&
+export PATH="$JAVA_HOME/bin:$ANDROID_HOME/cmdline-tools/latest/bin:$ANDROID_HOME/platform-tools:$PATH" &&
+java -version &&
+javac -version &&
+adb version
+```
+
+The SDK, Gradle download and device-specific settings are not included in
+Git. The official generated Gradle wrapper scripts, JAR and pinned
+properties belong in Git. In a source checkout containing the wrapper,
+use it directly. If reconstructing the initial project without the wrapper,
+generate it once using the verified Gradle installation:
+
+```bash
+cd ~/Documents/WebSites/gethub/JAC/consoles/Android &&
+"$HOME/.local/opt/gradle-9.6.1/bin/gradle" wrapper \
+  --gradle-version 9.6.1 --distribution-type bin \
+  --gradle-distribution-sha256-sum 9c0f7faeeb306cb14e4279a3e084ca6b596894089a0638e68a07c945a32c9e14
+```
+
+## Regression tests and debug APK
+
+```bash
+cd ~/Documents/WebSites/gethub/JAC/consoles/Android &&
+sh tests/test-protocol.sh &&
+sh tests/test-screen.sh &&
+sh tests/test-session.sh &&
+./gradlew assembleDebug
+```
+
+The three independent host suites passed 603 checks on December 17:
+433 protocol, 51 screen model/layout allocation, and 119 TCP/session
+checks. They do not require an Android device and do not exercise actual
+Android View layout. The APK built and ran on the physical phone during
+operator testing; the full native widget and transport regression matrix
+remains open.
+
+Enable Developer Options and USB debugging on the phone and authorize the
+development computer. With one authorized device connected:
+
+```bash
+cd ~/Documents/WebSites/gethub/JAC/consoles/Android &&
+adb devices -l &&
+adb install -r app/build/outputs/apk/debug/app-debug.apk &&
+adb shell am start -n org.jac.console/.MainActivity
+```
+
+The APK is signed with the local development debug key, not a production
+signing key. The application ID is `org.jac.console`. Do not commit local
+build outputs, APK signing keys, credentials or local SDK configuration.
+
+## Connect to an existing Linux client
+
+On a Linux host with the current JAC development library installed:
+
+```bash
+cd ~/Documents/WebSites/gethub/JAC/libraries/Linux/examples/Calculator &&
+make &&
+./Calculator --tcp 50000
+```
+
+Use a trusted local network; JAC TCP/IP is not encrypted or authenticated.
+In the Android Connection / Device page enter the Linux host's reachable
+IP address, port 50000 and Compact JSON (or Verbose if the client was built
+in that mode). Tap Connect. The console synchronizes via CONNECT/DATETIME
+and opens the client-defined application screen. Test the calculator,
+Info and Easy as π, and use the diagnostics page to inspect the command-name
+log and counters. All timing displayed by the calculator is Linux client
+timing, not Android execution time.
+
+Automatic connection and reconnection preferences, host, port, and JSON
+mode are saved locally. A live session survives Activity recreation on
+rotation, but there is no foreground service; do not assume that Android
+will keep a background process or transport alive indefinitely.
+
+## Operator presentation
+
+The client title and the three connection/activity LEDs remain visible in
+both presentation modes. The larger connection LED is red when disconnected,
+green when synchronized, and amber in transitional states; TX is amber and
+RX blue when actual transport bytes move (gray when idle).
+
+The navigation order matches the Linux console: Application, Diagnostics,
+Connection / Device. Tap the rightmost chevron to collapse or expand the
+navigation icons and bottom connection/error status line together.
+The chosen mode is remembered. The console retains its selected page,
+client screen and connection across this local presentation change.
+
+## Implementation notes
+
+- [Protocol engine](PROTOCOL.md): Java parser, framing and generated dictionary.
+- [TCP/IP and session](TCP.md): transport interface, handshake, bounded output
+  queue and diagnostics.
+- [Native GUI and presentation](GUI.md): implemented request subset, layout,
+  events, controls and test plan.
+- [Phase 6 checkpoint](../../docs/Phase-6.md): next steps and release work.
+
+The Java application source uses the MIT license. The three GNOME Adwaita
+navigation icons are separately licensed under CC BY-SA 3.0 US; source
+artwork and attribution are included in `artwork/adwaita/` and
+`app/src/main/assets/licenses/`.

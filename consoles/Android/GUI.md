@@ -1,0 +1,123 @@
+# JAC Android — Phase 6D/E, native GUI and presentation
+
+Development milestone, not a release. The complete source checkout includes
+Android updates 01–06. The independent screen command model, native Android
+renderer, TCP session and protocol remain the foundation.
+
+Supported application requests in this milestone:
+
+- BLANK, NEWLINE, ADDSPACE, ADDLINE
+- ADDTEXT, SETTEXT
+- ADDBUTTON, SETBUTTON, GETBUTTON
+- SETSTYLE, SETTITLE, GETCONSOLE
+- DATETIME (existing session implementation)
+
+All creation/SET commands are silent except the specified GET responses.
+Momentary button presses produce ACTION containing ID alone; GETBUTTON
+produces ACTION with ID and TEXT. Shared ID registry; optional ID for text;
+positive decimal IDs; no unsolicited events on creation or SET. Styles
+are validated before mutation. BLANK invalidates old control instances;
+a bounded 256-entry queue marshals operator presses to the session worker,
+which checks the active instance token before sending. The session and model
+survive activity recreation on rotation and are discarded on disconnect.
+The renderer uses immutable snapshots, rebuilds when structure changes, and
+updates existing text and style properties in place for SET requests.
+
+Horizontal allocation follows the Linux minimum-constrained relative
+weight algorithm: natural-width unweighted controls, weighted controls and
+spacers, no wrapping, and horizontal scrolling per row when the minimum
+width exceeds the viewport. Vertical allocation uses native weighted rows
+inside a fill-viewport vertical ScrollView; precise sizing, native button
+minimums, font metrics, colors and cross-device layout still need physical
+verification. Native Android button ripple feedback is retained.
+GETCONSOLE dimensions reflect the shared page viewport in Android dp,
+not the physical screen resolution. Unknown or not-yet-implemented
+requests increment the error counter. Development diagnostics still log
+command names only, not complete protocol messages.
+Initial model safety limits: 1024 rows and 1024 items per screen, with
+a 256-entry operator action queue. These Android-specific limits are
+development safeguards, not new wire protocol limits.
+
+The communication settings now distinguish empty host and invalid port.
+The host hint is descriptive rather than a sample IP address.
+
+## Compact presentation (updates 05–06)
+
+The 48 dp expanded toolbar has the connection and activity LEDs at the
+left, the 16 sp client-supplied title in the middle, and navigation icons
+at the right in Linux order: Application, Diagnostics, Connection / Device.
+The rightmost chevron hides or restores both navigation icons and the
+bottom status line, like Ctrl+J in the Linux console. The 32 dp compact
+toolbar retains the LEDs, title and chevron. The choice is saved across
+launches; first launch defaults to expanded. Toggling does not rebuild
+the client screen, navigate away from the selected page or reconnect.
+The status line shows the connection state at the left and total errors
+at the right (green for zero, red for nonzero). The detailed connection
+status also remains on the Connection / Device page. Selection is
+highlighted and each icon has a tooltip and accessibility label. The
+navigation icons use the same GNOME Adwaita symbolic artwork names as Linux JAC. Source SVGs,
+attribution, and the CC BY-SA 3.0 US license are included separately from
+the MIT-licensed application code.
+
+The 12 dp connection lamp (C) is 50% larger in diameter than the 8 dp
+TX and RX lamps. It is green when the JAC handshake is complete,
+red when disconnected, and amber while connecting, waiting, retrying, or
+disconnecting. TX is amber and RX blue when the corresponding transport
+reports positive byte progress; otherwise they are gray. Each direction has
+an independent 150 ms retriggerable hold, including partial messages.
+Queuing a message alone does not trigger a lamp. Diagnostic message counters
+retain their existing meanings.
+
+All three pages share a retained, measured viewport; tab changes do not
+recreate the application screen or request a redraw from the client.
+Hidden diagnostic text is not reformatted on each refresh, unchanged labels
+are not reassigned, and the configuration keyboard is dismissed when
+leaving Connection / Device. Adjacent application buttons have a small 2 dp
+gap, inside their weighted cells. No changes to protocol syntax or clients.
+
+## Tests
+From the development machine:
+```bash
+cd ~/Documents/WebSites/gethub/JAC/consoles/Android &&
+sh tests/test-protocol.sh &&
+sh tests/test-screen.sh &&
+sh tests/test-session.sh &&
+./gradlew assembleDebug
+```
+The independent Java tests cover command validation, style atomicity,
+layout allocation, stale control invalidation, Android identification and
+real TCP loopback ACTION/GETBUTTON/GETCONSOLE replies in both modes.
+The session tests also check independent activity pulses, expiration,
+reset, timer wraparound, backpressure and actual partial byte transfers.
+The December 17, 2026 host run passed 433 protocol, 51 screen and
+119 session checks (603 total). The native APK build, deployment and
+calculator demonstration worked on the physical OnePlus 11. The operator
+approved the update 06 appearance; systematic layout, accessibility,
+LED timing, persistence, rotation and reconnect regression across Android
+versions and screen sizes remain open.
+
+## Physical calculator test
+
+<img src="images/oneplus-calculator-update05.webp" alt="Actual OnePlus 11 screenshot of Android development update 05 connected to the Linux calculator" width="40%" align="right">
+
+Use the existing Linux Calculator with Compact JSON and TCP port 50000.
+Install the new debug APK and connect. The existing client should paint
+its scientific calculator dynamically. Test arithmetic, scientific functions,
+Easy as Pi, Info, DEG/RAD, reconnect and portrait/landscape rotation.
+Check repeated Application/Diagnostics/Connection switching, the right
+chevron toggle and restored preference after relaunch, the bottom status
+and error counter, and the size and idle/active behavior of the three LEDs.
+Confirm that both toggle directions preserve calculator values and do not
+interrupt the session; test in portrait and landscape.
+The app is a console, not an Android-specific calculator implementation.
+No modifications to the Linux console, calculator or clients are required.
+The screenshot records the actual update 05 demonstration; the update 06
+toolbar subsequently moved the LEDs to the left, changed navigation order,
+and added the chevron and footer.
+
+<br clear="all">
+
+Remaining work: full widget inventory, event handling, all console services,
+protocol-compliant diagnostic logging/redaction, disconnected local test
+screen, further presentation/accessibility and layout parity testing,
+Bluetooth SPP and USB serial.

@@ -1,0 +1,11 @@
+Navigation icon artwork — GNOME Project
+https://www.gnome.org/
+Source: Adwaita icon theme, https://download.gnome.org/sources/adwaita-icon-theme/
+The three icons correspond to the Linux JAC GTK theme icon names:
+video-display-symbolic, preferences-system-symbolic, utilities-terminal-symbolic.
+Original SVGs are retained in consoles/Android/artwork/adwaita.
+The Android resources are rasterized to 96 × 96 PNG and tinted at runtime.
+Artwork and adaptations are distributed under Creative Commons Attribution-
+ShareAlike 3.0 United States, https://creativecommons.org/licenses/by-sa/3.0/us/
+See CC-BY-SA-3.0-US.txt for the legal text.
+The licensed artwork is separate from the MIT-licensed JAC application code.
