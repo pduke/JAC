@@ -21,9 +21,11 @@ This is a development checkpoint toward JAC 1.0, not a production release.
 Update 09 introduces native Bluetooth Classic SPP with Android-managed
 pairing and UUID/SDP lookup. On December 19 the operator verified SPP
 calculator operation with a Pi 4, Pi Zero W, Intel i5 and a 16 MHz
-ATmega328P with an HC-06 UART bridge. USB serial,
-full widget and console-service compatibility, and broader acceptance tests
-remain open.
+ATmega328P with an HC-06 UART bridge. Update 10 adds USB host serial;
+the operator reported successful initial USB serial calculator operation
+on December 19 with the same ATmega328P via a USB-to-UART adapter. Broader
+USB hardware and reconnect acceptance remain open. Full widget and console-
+service compatibility and broader acceptance tests remain open.
 
 <br clear="all">
 
@@ -96,7 +98,10 @@ sh tests/test-session.sh &&
 The independent host suites passed 603 checks on December 17. Update 07
 adds diagnostics and malformed-frame tests: 688 checks passed in the
 host environment (439 protocol, 51 screen and 198 session/diagnostics). Update 09 extends coverage to 830 host checks (439 protocol, 51 screen,
-316 TCP/stream/session and 24 blocking-stream checks). These tests do not
+316 TCP/stream/session and 24 blocking-stream checks). Update 10 passes
+1049 checks (439 protocol, 51 screen, 321 TCP/stream/session, 24 blocking
+stream and 214 USB settings/selection checks). The latter exercise pure
+Java configuration and session behavior, not Android USB hardware. These tests do not
 require an Android device and do not exercise actual
 Android View layout. The APK built and ran on the physical phone during
 operator testing; the full native widget and transport regression matrix
@@ -155,6 +160,15 @@ and HC-06 configuration.
 Diagnostics also has a Connect/Disconnect button, using the same session
 and connection settings without expanding the navigation toolbar.
 
+## USB serial
+
+Select USB serial under Connection / Device, attach a supported USB serial
+adapter using a USB-C host/OTG connection, select its port, set the serial
+parameters, and tap Connect. Android asks for device permission when needed.
+The pinned MIT-licensed usb-serial-for-android 3.12.0 dependency is fetched
+from JitPack on the first build. See [USB serial](USB.md) for setup, driver
+support, reconnect behavior and the physical test plan.
+
 ## Operator presentation
 
 The client title and the three connection/activity LEDs remain visible in
@@ -174,6 +188,7 @@ client screen and connection across this local presentation change.
 - [TCP/IP and session](TCP.md): transport interface, handshake, bounded output
   queue and diagnostics.
 - [Bluetooth Classic SPP](BLUETOOTH.md): paired devices, native RFCOMM, permissions and tests.
+- [USB serial](USB.md): USB host, chipset drivers, permission and acceptance tests.
 - [Native GUI and presentation](GUI.md): implemented request subset, layout,
   events, controls and test plan.
 - [Diagnostics](DIAGNOSTICS.md): complete message logging, filters, error

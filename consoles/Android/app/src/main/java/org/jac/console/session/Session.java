@@ -127,6 +127,7 @@ public final class Session {
                 } catch (IOException | RuntimeException e) {
                     if (!stop) report("ERROR", "Transport failure (" + e.getClass().getSimpleName() + ")"
                             + (e.getMessage() == null ? "" : ": " + e.getMessage()));
+                    if (e instanceof StreamTransport.ConfigurationException) break;
                 } finally {
                     traffic.reset();
                     transmit.clear(); pending = 0; overflow = false; presses.clear(); screen.reset(); logPolicy.clear();

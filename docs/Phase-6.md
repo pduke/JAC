@@ -61,6 +61,17 @@ or app switching; this is an observation, not a guaranteed OS behavior.
 See the [Bluetooth verification and test plan](../consoles/Android/BLUETOOTH.md)
 for the actual scope and remaining acceptance work.
 
+Update 10 adds native USB host serial using usb-serial-for-android 3.12.0
+(MIT). Port selection, independent serial parameters, USB permission,
+removal detection and the normal session reconnect policy are implemented.
+All 1049 independent Java host checks pass (439 protocol, 51 screen, 321
+TCP/stream/session, 24 blocking stream and 214 USB settings/selection).
+The operator reported successful initial USB calculator operation on the
+OnePlus 11 with the ATmega328P via a USB-to-UART adapter on December 19.
+All three Android transports have now passed initial physical operation;
+broader USB permission, reconnect and chipset tests remain open. See the
+[USB serial setup and test plan](../consoles/Android/USB.md).
+
 Current setup, build procedure and supported request list are maintained in
 the [Android console README](../consoles/Android/README.md) and
 [GUI notes](../consoles/Android/GUI.md). No Android-specific changes have
@@ -74,7 +85,8 @@ been made in the Linux calculator, common client libraries or wire protocol.
    Linux-only. Continue physical acceptance and minor
    presentation refinements. Complete broader regression of native Bluetooth Classic SPP with the
    standard SPP UUID and SDP discovery (no hardcoded RFCOMM channel), and
-   add USB serial with device permission, attach/detach and reconnect handling.
+   verify the new USB serial transport with device permission, attach/detach
+   and reconnect handling on physical adapters and native CDC devices.
 2. Add the ordered STM32F303K8 and STM32F446RE boards and native clients;
    exercise the same calculator and integer benchmark for meaningful comparisons.
 3. Develop a simple low-voltage Pico 2 W PIC programmer when the chips

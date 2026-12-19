@@ -432,8 +432,8 @@ model and allocation 51, TCP/session 119. Android build and deployment
 use the command line on Debian 12; Android Studio and an emulator are
 not required. The current source builds with the pinned SDK and Gradle
 toolchain documented in the [Android console README](consoles/Android/README.md).
-USB serial, the remaining widgets and services, and broader device
-acceptance are still in development.
+The remaining widgets and services and broader device acceptance are still
+in development.
 
 Update 07 adds Android operator diagnostics: full optional RX/TX JSON,
 persistent logging/ignore-error controls, an independent running error
@@ -456,7 +456,13 @@ at 115200 baud. The same calculator client source and Compact JSON
 protocol were used, with only a baud configuration change for the AVR.
 The OnePlus repeatedly returned from sleep or app switching with the
 Bluetooth application available. Broader disconnect/reconnect, device
-coverage and USB serial remain open.
+coverage remain open. Update 10 adds the third transport, native Android
+USB host serial, using a pinned MIT-licensed driver library. The independent
+host test suites pass 1049 checks. On December 19 the operator reported
+successful USB serial calculator operation on the OnePlus 11 with the
+ATmega328P through a USB-to-UART adapter. The initial physical demonstration
+completes all three Android transports; detailed detach/reconnect, permission
+and additional USB-chipset acceptance remain open. See [USB serial](consoles/Android/USB.md).
 This is not a production APK or a release.
 
 <br clear="all">

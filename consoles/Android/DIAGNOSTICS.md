@@ -120,5 +120,9 @@ CONNECTING to the last screen-construction command in one recovery,
 not a display-paint measurement. With auto-reconnect disabled, the
 connection remained lost on wake. The behavior was accepted as normal;
 no sleep-specific or navigation-policy changes were made.
-The update 09 connection shortcut and transport error details require
-physical-device acceptance.
+Update 09 adds the connection shortcut and transport exception details.
+Update 10 uses the same controls for USB serial. Missing devices and link
+loss are transport failures; denied permission, unsupported settings and
+ambiguous port identity stop automatic retries and require operator action.
+The initial physical USB calculator demonstration was successful; broader
+USB acceptance remains pending.

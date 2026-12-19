@@ -73,6 +73,8 @@ import java.util.List;
 import java.util.function.Supplier;
 import org.jac.console.session.TcpTransport;
 import org.jac.console.transport.BluetoothTransport;
+import org.jac.console.transport.UsbSerialSettings;
+import org.jac.console.transport.UsbSerialTransport;
 
 public final class MainActivity extends Activity {
     private static final String LAN_PERMISSION = "android.permission.ACCESS_LOCAL_NETWORK";
@@ -99,7 +101,13 @@ public final class MainActivity extends Activity {
     private ImageButton chromeToggle;
     private EditText host, port;
     private Spinner mode, transport;
-    private LinearLayout tcpFields, btFields;
+    private LinearLayout tcpFields, btFields, usbFields;
+    private TextView usbSelection;
+    private Button chooseUsb;
+    private EditText usbBaud;
+    private Spinner usbData, usbParity, usbStop, usbFlow;
+    private UsbSerialSettings.PortKey usbKey;
+    private String usbName;
     private TextView btSelection;
     private Button chooseBluetooth, bluetoothSettings;
     private String btAddress, btName;
@@ -130,6 +138,11 @@ public final class MainActivity extends Activity {
         preferences = getSharedPreferences("jac", MODE_PRIVATE);
         btAddress = preferences.getString("bt_address", "");
         btName = preferences.getString("bt_name", "");
+        usbName = preferences.getString("usb_name", "");
+        try {
+            usbKey = new UsbSerialSettings.PortKey(preferences.getInt("usb_vendor", -1),
+                    preferences.getInt("usb_product", -1), preferences.getInt("usb_port", -1));
+        } catch (IllegalArgumentException e) { usbKey = null; }
         if (!(old instanceof Retained))
             retained.compactToolbar = preferences.getBoolean("compact_toolbar", false);
 
@@ -176,7 +189,8 @@ public final class MainActivity extends Activity {
         showPage(retained.page);
         if (old != null && retained.session != null) lastState = retained.session.snapshot().state;
         if (old == null && saved == null && autoConnect.isChecked()
-                && (bluetoothSelected() ? !btAddress.isEmpty() : !host.getText().toString().trim().isEmpty())) beginConnect();
+                && (usbSelected() ? usbKey != null
+                    : bluetoothSelected() ? !btAddress.isEmpty() : !host.getText().toString().trim().isEmpty())) beginConnect();
     }
 
     private void buildToolbar() {
@@ -357,10 +371,11 @@ public final class MainActivity extends Activity {
         page.addView(label("Transport", 14));
         transport = new Spinner(this);
         ArrayAdapter<String> transports = new ArrayAdapter<>(this, android.R.layout.simple_spinner_item,
-                new String[]{"TCP/IP", "Bluetooth"});
+                new String[]{"TCP/IP", "Bluetooth", "USB serial"});
         transports.setDropDownViewResource(android.R.layout.simple_spinner_dropdown_item);
         transport.setAdapter(transports);
-        transport.setSelection(preferences.getString("transport", "tcp").equals("bluetooth") ? 1 : 0);
+        String selectedTransport = preferences.getString("transport", "tcp");
+        transport.setSelection("usb".equals(selectedTransport) ? 2 : "bluetooth".equals(selectedTransport) ? 1 : 0);
         page.addView(transport);
 
         tcpFields = new LinearLayout(this);
@@ -395,6 +410,7 @@ public final class MainActivity extends Activity {
         bluetoothSettings.setText("Bluetooth settings");
         bluetoothSettings.setOnClickListener(v -> startActivity(new Intent(Settings.ACTION_BLUETOOTH_SETTINGS)));
         btFields.addView(bluetoothSettings);
+        buildUsbFields(page);
         transport.setOnItemSelectedListener(new AdapterView.OnItemSelectedListener() {
             @Override public void onItemSelected(AdapterView<?> parent, View view, int position, long id) {
                 updateTransportFields();
@@ -422,6 +438,78 @@ public final class MainActivity extends Activity {
         connect.setText("Connect");
         connect.setOnClickListener(v -> toggleConnection());
         page.addView(connect);
+    }
+
+    private void buildUsbFields(LinearLayout page) {
+        usbFields = new LinearLayout(this);
+        usbFields.setOrientation(LinearLayout.VERTICAL);
+        page.addView(usbFields);
+        usbFields.addView(label("USB port", 14));
+        usbSelection = label("", 16);
+        updateUsbSelection();
+        usbFields.addView(usbSelection);
+        chooseUsb = new Button(this);
+        chooseUsb.setText("Select USB device");
+        chooseUsb.setOnClickListener(v -> selectUsb());
+        usbFields.addView(chooseUsb);
+        usbFields.addView(label("Baud rate", 14));
+        usbBaud = new EditText(this);
+        usbBaud.setSingleLine(true);
+        usbBaud.setInputType(InputType.TYPE_CLASS_NUMBER);
+        usbBaud.setText(preferences.getString("usb_baud", "115200"));
+        usbFields.addView(usbBaud);
+        LinearLayout first = new LinearLayout(this);
+        usbFields.addView(first);
+        usbData = serialSpinner(first, "Data bits", new String[]{"5","6","7","8"}, "usb_data", 3);
+        usbStop = serialSpinner(first, "Stop bits", new String[]{"1","1.5","2"}, "usb_stop", 0);
+        LinearLayout second = new LinearLayout(this);
+        usbFields.addView(second);
+        usbParity = serialSpinner(second, "Parity", new String[]{"None","Odd","Even","Mark","Space"}, "usb_parity", 0);
+        usbFlow = serialSpinner(second, "Flow control", new String[]{"None","RTS/CTS","DTR/DSR","XON/XOFF"}, "usb_flow", 0);
+    }
+
+    private Spinner serialSpinner(LinearLayout row, String title, String[] values, String key, int fallback) {
+        LinearLayout column = new LinearLayout(this);
+        column.setOrientation(LinearLayout.VERTICAL);
+        row.addView(column, new LinearLayout.LayoutParams(0, -2, 1));
+        column.addView(label(title, 14));
+        Spinner result = new Spinner(this);
+        ArrayAdapter<String> adapter = new ArrayAdapter<>(this, android.R.layout.simple_spinner_item, values);
+        adapter.setDropDownViewResource(android.R.layout.simple_spinner_dropdown_item);
+        result.setAdapter(adapter);
+        int selection = preferences.getInt(key, fallback);
+        result.setSelection(selection >= 0 && selection < values.length ? selection : fallback);
+        column.addView(result);
+        return result;
+    }
+
+    private void updateUsbSelection() {
+        usbSelection.setText(usbKey == null ? "No device selected"
+                : usbName.isEmpty() ? usbKey.label() : usbName);
+    }
+
+    private void selectUsb() {
+        try {
+            List<UsbSerialTransport.Choice> ports = UsbSerialTransport.list(this);
+            if (ports.isEmpty()) {
+                new AlertDialog.Builder(this).setMessage("No supported USB serial device attached. Check USB host/OTG.")
+                        .setPositiveButton("OK", null).show();
+                return;
+            }
+            String[] labels = new String[ports.size()];
+            for (int i = 0; i < ports.size(); ++i) labels[i] = ports.get(i).label;
+            new AlertDialog.Builder(this).setTitle("USB serial devices")
+                    .setItems(labels, (dialog, which) -> {
+                        UsbSerialTransport.Choice choice = ports.get(which);
+                        usbKey = choice.key;
+                        usbName = choice.label;
+                        updateUsbSelection();
+                        savePreferences();
+                    }).setNegativeButton("Cancel", null).show();
+        } catch (IOException | RuntimeException e) {
+            new AlertDialog.Builder(this).setMessage("USB enumeration failed: " + e.getMessage())
+                    .setPositiveButton("OK", null).show();
+        }
     }
 
     private void buildDiagnostics() {
@@ -640,7 +728,16 @@ public final class MainActivity extends Activity {
     }
 
     private void savePreferences() {
-        preferences.edit().putString("transport", bluetoothSelected() ? "bluetooth" : "tcp")
+        preferences.edit().putString("transport", usbSelected() ? "usb" : bluetoothSelected() ? "bluetooth" : "tcp")
+                .putInt("usb_vendor", usbKey == null ? -1 : usbKey.vendor())
+                .putInt("usb_product", usbKey == null ? -1 : usbKey.product())
+                .putInt("usb_port", usbKey == null ? -1 : usbKey.port())
+                .putString("usb_name", usbName)
+                .putString("usb_baud", usbBaud.getText().toString().trim())
+                .putInt("usb_data", usbData.getSelectedItemPosition())
+                .putInt("usb_stop", usbStop.getSelectedItemPosition())
+                .putInt("usb_parity", usbParity.getSelectedItemPosition())
+                .putInt("usb_flow", usbFlow.getSelectedItemPosition())
                 .putString("bt_address", btAddress).putString("bt_name", btName)
                 .putString("host", host.getText().toString().trim())
                 .putString("port", port.getText().toString())
@@ -650,10 +747,12 @@ public final class MainActivity extends Activity {
     }
 
     private boolean bluetoothSelected() { return transport.getSelectedItemPosition() == 1; }
+    private boolean usbSelected() { return transport.getSelectedItemPosition() == 2; }
 
     private void updateTransportFields() {
-        tcpFields.setVisibility(bluetoothSelected() ? View.GONE : View.VISIBLE);
+        tcpFields.setVisibility(!bluetoothSelected() && !usbSelected() ? View.VISIBLE : View.GONE);
         btFields.setVisibility(bluetoothSelected() ? View.VISIBLE : View.GONE);
+        usbFields.setVisibility(usbSelected() ? View.VISIBLE : View.GONE);
     }
 
     private void updateBluetoothSelection() {
@@ -734,6 +833,27 @@ public final class MainActivity extends Activity {
     private void beginConnect() {
         if (permissionPending || (retained.session != null &&
                 retained.session.snapshot().state != Session.State.DISCONNECTED)) return;
+        if (usbSelected()) {
+            if (usbKey == null) { showPage(1); selectUsb(); return; }
+            int baud;
+            try { baud = Integer.parseInt(usbBaud.getText().toString().trim()); }
+            catch (NumberFormatException e) { baud = 0; }
+            if (baud < 300 || baud > 4_000_000) {
+                showPage(1);
+                usbBaud.setError("Enter baud from 300 to 4000000");
+                usbBaud.requestFocus();
+                return;
+            }
+            UsbSerialSettings serial = new UsbSerialSettings(usbKey, baud, 5 + usbData.getSelectedItemPosition(),
+                    UsbSerialSettings.Parity.values()[usbParity.getSelectedItemPosition()],
+                    UsbSerialSettings.StopBits.values()[usbStop.getSelectedItemPosition()],
+                    UsbSerialSettings.Flow.values()[usbFlow.getSelectedItemPosition()]);
+            savePreferences();
+            Context context = getApplicationContext();
+            retained.log.info("USB serial " + serial.key.label() + " at " + serial.baud + " baud");
+            startSession(() -> new UsbSerialTransport(context, serial));
+            return;
+        }
         if (bluetoothSelected()) {
             if (btAddress.isEmpty()) { showPage(1); selectBluetooth(); return; }
             savePreferences();
@@ -778,8 +898,8 @@ public final class MainActivity extends Activity {
         super.onRequestPermissionsResult(request, permissions, results);
         if (request == LAN_REQUEST) {
             permissionPending = false;
-            if (results.length > 0 && results[0] == PackageManager.PERMISSION_GRANTED && !bluetoothSelected()) beginConnect();
-            else if (!bluetoothSelected()) Toast.makeText(this, "Local network permission required for LAN connections", Toast.LENGTH_LONG).show();
+            if (results.length > 0 && results[0] == PackageManager.PERMISSION_GRANTED && !bluetoothSelected() && !usbSelected()) beginConnect();
+            else if (!bluetoothSelected() && !usbSelected()) Toast.makeText(this, "Local network permission required for LAN connections", Toast.LENGTH_LONG).show();
         } else if (request == BT_SELECT_REQUEST || request == BT_CONNECT_REQUEST) {
             permissionPending = false;
             if (!bluetoothSelected()) return;
@@ -816,6 +936,12 @@ public final class MainActivity extends Activity {
         setEnabledIfChanged(transport, editable);
         setEnabledIfChanged(chooseBluetooth, editable);
         setEnabledIfChanged(bluetoothSettings, editable);
+        setEnabledIfChanged(chooseUsb, editable);
+        setEnabledIfChanged(usbBaud, editable);
+        setEnabledIfChanged(usbData, editable);
+        setEnabledIfChanged(usbStop, editable);
+        setEnabledIfChanged(usbParity, editable);
+        setEnabledIfChanged(usbFlow, editable);
         setEnabledIfChanged(host, editable);
         setEnabledIfChanged(port, editable);
         setEnabledIfChanged(mode, editable);

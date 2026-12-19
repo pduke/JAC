@@ -328,7 +328,32 @@ public final class SessionTest {
         check(log.snapshot().text().contains("Test checkpoint"), "New sessions cleared prior log");
     }
 
+    private static void configurationFailureTest() throws Exception {
+        java.util.concurrent.atomic.AtomicInteger attempts = new java.util.concurrent.atomic.AtomicInteger();
+        DiagnosticLog log = new DiagnosticLog(CLOCK);
+        Session session = new Session(() -> {
+            attempts.incrementAndGet();
+            return new StreamTransport() {
+                public void open(BooleanSupplier cancelled) throws IOException {
+                    throw new StreamTransport.ConfigurationException("USB permission denied");
+                }
+                public int read(ByteBuffer target) { return -1; }
+                public int write(ByteBuffer source) { return -1; }
+                public void close() {}
+            };
+        }, Protocol.Mode.COMPACT, true, CLOCK, log);
+        try {
+            session.start();
+            await(() -> attempts.get() > 0 && session.snapshot().state == Session.State.DISCONNECTED, 2000);
+            eq(1, attempts.get());
+            eq(1L, log.errors());
+            check(log.snapshot().text().contains("USB permission denied"), "Configuration error detail missing");
+            check(!log.snapshot().text().contains("RETRY_WAIT"), "Configuration failure retried");
+        } finally { session.stop(); }
+    }
+
     public static void main(String[] args) throws Exception {
+        configurationFailureTest();
         diagnosticTest();
         activityTest();
         partialTrafficTest();
