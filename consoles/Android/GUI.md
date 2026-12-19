@@ -1,7 +1,7 @@
 # JAC Android — Phase 6D/E, native GUI and presentation
 
 Development milestone, not a release. The complete source checkout includes
-Android updates 01–06. The independent screen command model, native Android
+Android updates 01–08. The independent screen command model, native Android
 renderer, TCP session and protocol remain the foundation.
 
 Supported application requests in this milestone:
@@ -32,8 +32,8 @@ minimums, font metrics, colors and cross-device layout still need physical
 verification. Native Android button ripple feedback is retained.
 GETCONSOLE dimensions reflect the shared page viewport in Android dp,
 not the physical screen resolution. Unknown or not-yet-implemented
-requests increment the error counter. Development diagnostics still log
-command names only, not complete protocol messages.
+requests increment the error counter. Update 07 provides full optional communications logging, error handling
+and export; see [Diagnostics](DIAGNOSTICS.md).
 Initial model safety limits: 1024 rows and 1024 items per screen, with
 a 256-entry operator action queue. These Android-specific limits are
 development safeguards, not new wire protocol limits.
@@ -73,7 +73,11 @@ recreate the application screen or request a redraw from the client.
 Hidden diagnostic text is not reformatted on each refresh, unchanged labels
 are not reassigned, and the configuration keyboard is dismissed when
 leaving Connection / Device. Adjacent application buttons have a small 2 dp
-gap, inside their weighted cells. No changes to protocol syntax or clients.
+gap, inside their weighted cells. Update 08 removes the duplicate
+Diagnostics counter row and the informational text under Connect;
+the bottom error counter remains the sole displayed count. The launcher
+uses the existing JAC artwork in an adaptive icon. No changes to
+protocol syntax or clients.
 
 ## Tests
 From the development machine:
@@ -118,6 +122,6 @@ and added the chevron and footer.
 <br clear="all">
 
 Remaining work: full widget inventory, event handling, all console services,
-protocol-compliant diagnostic logging/redaction, disconnected local test
-screen, further presentation/accessibility and layout parity testing,
+native edit-widget redaction integration, operational disconnected screen,
+further presentation/accessibility and layout parity testing,
 Bluetooth SPP and USB serial.

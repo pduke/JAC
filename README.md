@@ -433,8 +433,20 @@ use the command line on Debian 12; Android Studio and an emulator are
 not required. The current source builds with the pinned SDK and Gradle
 toolchain documented in the [Android console README](consoles/Android/README.md).
 Bluetooth Classic SPP with service discovery, USB serial, the remaining
-widgets and services, diagnostic parity and broader device acceptance
-are still in development. This is not a production APK or a release.
+widgets and services, and broader device acceptance are still in development.
+
+Update 07 adds Android operator diagnostics: full optional RX/TX JSON,
+persistent logging/ignore-error controls, an independent running error
+counter, Clear, Save and Share through the native Android chooser.
+Manual protocol staging, injection and development test suites remain
+Linux console tools. See the [Android diagnostic behavior](consoles/Android/DIAGNOSTICS.md)
+for retention, redaction and acceptance tests.
+Physical Save and Share tests passed on the OnePlus. The operator also
+verified normal disconnect and recovery after screen-off sleep, with the
+client restoring its previous application screen. Update 08 removes the
+duplicate Diagnostics counters and the two lines beneath Connect, and
+adds the original JAC launcher icon as an Android adaptive icon.
+This is not a production APK or a release.
 
 <br clear="all">
 

@@ -19,7 +19,7 @@ navigation order and bottom status line.
 
 This is a development checkpoint toward JAC 1.0, not a production release.
 Bluetooth Classic SPP and USB serial, full widget and console-service
-compatibility, diagnostic parity and broader acceptance tests remain open.
+compatibility, and broader acceptance tests remain open.
 
 <br clear="all">
 
@@ -89,9 +89,9 @@ sh tests/test-session.sh &&
 ./gradlew assembleDebug
 ```
 
-The three independent host suites passed 603 checks on December 17:
-433 protocol, 51 screen model/layout allocation, and 119 TCP/session
-checks. They do not require an Android device and do not exercise actual
+The independent host suites passed 603 checks on December 17. Update 07
+adds diagnostics and malformed-frame tests: 688 checks passed in the
+host environment (439 protocol, 51 screen and 198 session/diagnostics). They do not require an Android device and do not exercise actual
 Android View layout. The APK built and ran on the physical phone during
 operator testing; the full native widget and transport regression matrix
 remains open.
@@ -125,9 +125,13 @@ In the Android Connection / Device page enter the Linux host's reachable
 IP address, port 50000 and Compact JSON (or Verbose if the client was built
 in that mode). Tap Connect. The console synchronizes via CONNECT/DATETIME
 and opens the client-defined application screen. Test the calculator,
-Info and Easy as π, and use the diagnostics page to inspect the command-name
-log and counters. All timing displayed by the calculator is Linux client
-timing, not Android execution time.
+Info and Easy as π, and use Diagnostics to inspect the log and counters.
+Update 07 adds Log communications, Ignore errors, Clear, Save and Share;
+the operator verified Save and Share on the OnePlus 11. Update 08 removes
+the duplicate message/error-counter row and the two informational lines
+under Connect. See [Diagnostics](DIAGNOSTICS.md) for the operator behavior.
+All timing displayed by the calculator is Linux client timing, not Android
+execution time.
 
 Automatic connection and reconnection preferences, host, port, and JSON
 mode are saved locally. A live session survives Activity recreation on
@@ -154,7 +158,13 @@ client screen and connection across this local presentation change.
   queue and diagnostics.
 - [Native GUI and presentation](GUI.md): implemented request subset, layout,
   events, controls and test plan.
+- [Diagnostics](DIAGNOSTICS.md): complete message logging, filters, error
+  counter, retention, save and share.
 - [Phase 6 checkpoint](../../docs/Phase-6.md): next steps and release work.
+
+The Android launcher uses the original JAC icon with an adaptive navy
+background and centered artwork, derived from the existing PNG in
+`assets/icons/`. See the [branding notes](../../docs/branding/README.md).
 
 The Java application source uses the MIT license. The three GNOME Adwaita
 navigation icons are separately licensed under CC BY-SA 3.0 US; source

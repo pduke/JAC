@@ -1,6 +1,6 @@
 # JAC 1.0 — Phase 6 development checkpoint
 
-December 17, 2026. Development continues toward the initial production
+December 18, 2026. Development continues toward the initial production
 release of JAC 1.0; no official release has been created.
 
 ## Baseline entering Phase 6
@@ -19,7 +19,7 @@ release of JAC 1.0; no official release has been created.
 See the [project README](../README.md) for actual observed results,
 hardware photographs and links to the calculator and packaging documentation.
 
-## Android progress: updates 01–06
+## Android progress: updates 01–08
 
 | Update | Result |
 | --- | --- |
@@ -29,6 +29,8 @@ hardware photographs and links to the calculator and packaging documentation.
 | 04 | Initial native text/button/layout screen model, styles, titles, GET requests and ACTION replies; Linux calculator demonstration |
 | 05 | Compact toolbar, native navigation icons, actual TX/RX activity indicators and page-switching refinements |
 | 06 | Linux navigation order, 50% larger connection LED, right-hand chevron, bottom status/error line and persistent collapsed/expanded presentation |
+| 07 | Full optional JSON communications log, persistent logging/ignore-error settings, running error counter, Clear, Save and Android Share |
+| 08 | Remove duplicate diagnostic counters and informational text below Connect; use original JAC adaptive launcher icon |
 
 Physical target: OnePlus 11 CPH2451, Android 16/API 36, ARM64; the
 development machine is Debian 12, i5-12600K. The existing Linux Calculator
@@ -36,8 +38,15 @@ on TCP port 50000 and the Android console communicated with Compact JSON.
 The calculator, Info and Easy as π screens were demonstrated. Operator
 testing accepted the appearance of update 06. All 603 independent Java
 regression checks passed in the host environment (433 protocol,
-51 screen model/allocation and 119 TCP/session). The tests are not a
-substitute for physical Android API, layout or transport acceptance.
+51 screen model/allocation and 119 TCP/session). Update 07 increases coverage to 688 checks (439 protocol, 51 screen,
+198 TCP/session/diagnostics). The tests are not a substitute for physical
+Android API, layout or transport acceptance. Physical Save and Share
+passed. On this OnePlus phone, screen-off sleep disconnected TCP; automatic
+reconnection completed the handshake and restored the client's prior
+screen, with the application page automatically selected. With automatic
+reconnection disabled, the session stayed disconnected. The operator
+accepted the normal recovery flow; no special sleep handling is planned.
+Update 08 preserves that code and only changes presentation/resources.
 
 Current setup, build procedure and supported request list are maintained in
 the [Android console README](../consoles/Android/README.md) and
@@ -46,8 +55,10 @@ been made in the Linux calculator, common client libraries or wire protocol.
 
 ## Before JAC 1.0
 
-1. Complete Android protocol and widget/service compatibility, diagnostic
-   handling and local test screen; continue physical acceptance and minor
+1. Complete Android protocol and widget/service compatibility; integrate
+   edit-field redaction and verify the operator diagnostics/export functions.
+   Manual command staging, injection and development test suites remain
+   Linux-only. Continue physical acceptance and minor
    presentation refinements. Add native Bluetooth Classic SPP with the
    standard SPP UUID and SDP discovery (no hardcoded RFCOMM channel), and
    USB serial with device permission, attach/detach and reconnect handling.

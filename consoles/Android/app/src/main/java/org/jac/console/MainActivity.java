@@ -8,6 +8,10 @@
 package org.jac.console;
 
 import android.app.Activity;
+import android.content.ClipData;
+import android.content.Context;
+import android.content.Intent;
+import android.net.Uri;
 import android.content.SharedPreferences;
 import android.content.pm.PackageManager;
 import android.content.res.ColorStateList;
@@ -21,13 +25,18 @@ import android.os.Build;
 import android.os.Bundle;
 import android.os.Handler;
 import android.os.Looper;
+import android.os.SystemClock;
 import android.text.InputType;
 import android.view.Gravity;
 import android.view.View;
+import android.view.ViewGroup;
+import android.view.ViewConfiguration;
 import android.view.inputmethod.InputMethodManager;
 import android.view.WindowInsets;
 import android.view.WindowInsetsController;
 import android.widget.ArrayAdapter;
+import android.widget.BaseAdapter;
+import android.widget.ListView;
 import android.widget.Button;
 import android.widget.CheckBox;
 import android.widget.EditText;
@@ -43,14 +52,23 @@ import org.jac.console.protocol.Protocol;
 import org.jac.console.application.ScreenModel;
 import org.jac.console.application.ScreenRenderer;
 import org.jac.console.session.Session;
+import org.jac.console.session.DiagnosticLog;
+import java.io.IOException;
+import java.io.OutputStream;
+import java.io.OutputStreamWriter;
+import java.nio.charset.StandardCharsets;
+import java.util.Collections;
+import java.util.List;
 import org.jac.console.session.TcpTransport;
 
 public final class MainActivity extends Activity {
     private static final String LAN_PERMISSION = "android.permission.ACCESS_LOCAL_NETWORK";
-    private static final int LAN_REQUEST = 1;
+    private static final int LAN_REQUEST = 1, SAVE_LOG_REQUEST = 2;
     private final Handler handler = new Handler(Looper.getMainLooper());
     private static final class Retained {
         Session session;
+        final DiagnosticLog log = new DiagnosticLog();
+        DiagnosticLog.Snapshot pendingSave;
         int page = 1;
         boolean compactToolbar;
     }
@@ -59,21 +77,22 @@ public final class MainActivity extends Activity {
     private LinearLayout shell, toolbar, statusRow;
     private FrameLayout pageHost;
     private StatusLeds leds;
-    private final ScrollView[] pages = new ScrollView[3];
+    private final View[] pages = new View[3];
     private final ImageButton[] nav = new ImageButton[3];
     private ImageButton chromeToggle;
     private EditText host, port;
     private Spinner mode;
-    private CheckBox autoConnect, autoReconnect;
+    private CheckBox autoConnect, autoReconnect, logCommunications, ignoreErrors;
     private Button connect;
-    private TextView title, status, footerStatus, footerErrors, diagnosticStats, diagnosticText;
+    private TextView title, status, footerStatus, footerErrors;
     private ScreenRenderer renderer;
     private Session renderedSession;
     private long renderedRevision=-1;
     private LinearLayout applicationPage;
-    private ScrollView diagnostics;
-    private boolean permissionPending;
-    private String lastLog = "";
+    private ListView diagnostics;
+    private LogAdapter logAdapter;
+    private long logRevision = -1, lastDiagRefresh;
+    private boolean permissionPending, shareInProgress;
     private Session.State lastState = Session.State.DISCONNECTED;
 
     private final Runnable refresh = new Runnable() {
@@ -90,6 +109,9 @@ public final class MainActivity extends Activity {
         preferences = getSharedPreferences("jac", MODE_PRIVATE);
         if (!(old instanceof Retained))
             retained.compactToolbar = preferences.getBoolean("compact_toolbar", false);
+
+        retained.log.configure(preferences.getBoolean("log_communications", false),
+                preferences.getBoolean("ignore_errors", false));
 
         shell = new LinearLayout(this);
         shell.setOrientation(LinearLayout.VERTICAL);
@@ -110,7 +132,7 @@ public final class MainActivity extends Activity {
         // All pages share the same measured viewport. Hiding a page neither
         // discards native controls nor changes their geometry.
         pageHost = new FrameLayout(this);
-        for (ScrollView page : pages) {
+        for (View page : pages) {
             page.setVisibility(View.INVISIBLE);
             pageHost.addView(page, new FrameLayout.LayoutParams(-1, -1));
         }
@@ -203,6 +225,7 @@ public final class MainActivity extends Activity {
         footerErrors = label("Errors: 0", 14);
         footerErrors.setTypeface(android.graphics.Typeface.DEFAULT, android.graphics.Typeface.BOLD);
         footerErrors.setTextColor(0xff137333);
+        installErrorReset(footerErrors);
         statusRow.addView(footerErrors, new LinearLayout.LayoutParams(-2, -2));
         shell.addView(statusRow, new LinearLayout.LayoutParams(-1, -2));
     }
@@ -348,21 +371,172 @@ public final class MainActivity extends Activity {
             } else beginConnect();
         });
         page.addView(connect);
-        page.addView(label("Use only on a trusted network. JAC TCP/IP is not encrypted.", 13));
-        TextView credit = label("Navigation icons: GNOME Project / Adwaita (CC BY-SA 3.0 US)", 12);
-        credit.setPadding(0, dp(16), 0, 0);
-        page.addView(credit);
     }
 
     private void buildDiagnostics() {
-        LinearLayout page = page(2);
-        diagnosticStats = label("RX: 0   TX: 0   Errors: 0", 14);
-        page.addView(diagnosticStats);
-        diagnosticText = label("", 13);
-        diagnosticText.setTypeface(android.graphics.Typeface.MONOSPACE);
-        diagnosticText.setTextIsSelectable(true);
-        page.addView(diagnosticText);
-        diagnostics = pages[2];
+        // The controls remain visible while the native list scrolls independently.
+        LinearLayout page = new LinearLayout(this);
+        page.setOrientation(LinearLayout.VERTICAL);
+        page.setPadding(dp(6), dp(4), dp(6), dp(4));
+        pages[2] = page;
+
+        LinearLayout options = new LinearLayout(this);
+        options.setOrientation(LinearLayout.HORIZONTAL);
+        logCommunications = new CheckBox(this);
+        logCommunications.setText("Log communications");
+        logCommunications.setTextSize(14);
+        logCommunications.setChecked(preferences.getBoolean("log_communications", false));
+        options.addView(logCommunications, new LinearLayout.LayoutParams(0, -2, 1.25f));
+        ignoreErrors = new CheckBox(this);
+        ignoreErrors.setText("Ignore errors");
+        ignoreErrors.setTextSize(14);
+        ignoreErrors.setChecked(preferences.getBoolean("ignore_errors", false));
+        options.addView(ignoreErrors, new LinearLayout.LayoutParams(0, -2, 1));
+        logCommunications.setOnCheckedChangeListener((view, checked) -> updateLogPreferences());
+        ignoreErrors.setOnCheckedChangeListener((view, checked) -> updateLogPreferences());
+        page.addView(options);
+
+        LinearLayout actions = new LinearLayout(this);
+        actions.setOrientation(LinearLayout.HORIZONTAL);
+        diagnosticButton(actions, "Clear", () -> {
+            retained.log.clear();
+            updateDiagnostics();
+        });
+        diagnosticButton(actions, "Save", this::saveLog);
+        diagnosticButton(actions, "Share", this::shareLog);
+        page.addView(actions);
+
+        diagnostics = new ListView(this);
+        diagnostics.setDivider(null);
+        diagnostics.setDividerHeight(0);
+        diagnostics.setTranscriptMode(ListView.TRANSCRIPT_MODE_NORMAL);
+        logAdapter = new LogAdapter();
+        diagnostics.setAdapter(logAdapter);
+        page.addView(diagnostics, new LinearLayout.LayoutParams(-1, 0, 1));
+    }
+
+    private void diagnosticButton(LinearLayout row, String text, Runnable action) {
+        Button button = new Button(this);
+        button.setText(text);
+        button.setAllCaps(false);
+        button.setTextSize(14);
+        button.setOnClickListener(v -> action.run());
+        row.addView(button, new LinearLayout.LayoutParams(0, dp(44), 1));
+    }
+
+    private void updateLogPreferences() {
+        boolean logging = logCommunications.isChecked(), ignore = ignoreErrors.isChecked();
+        retained.log.configure(logging, ignore);
+        preferences.edit().putBoolean("log_communications", logging)
+                .putBoolean("ignore_errors", ignore).apply();
+    }
+
+    private void installErrorReset(TextView view) {
+        view.setTooltipText("Double-tap to reset error count");
+        final long[] previous = {0};
+        view.setOnClickListener(v -> {
+            long now = SystemClock.uptimeMillis();
+            if (previous[0] != 0 && now - previous[0] <= ViewConfiguration.getDoubleTapTimeout()) {
+                previous[0] = 0;
+                retained.log.resetErrors();
+                update();
+            } else previous[0] = now;
+        });
+    }
+
+    private void showErrorCount(TextView view, long errors) {
+        setTextIfChanged(view, "Errors: " + errors);
+        int color = errors == 0 ? 0xff137333 : 0xffc92e35;
+        if (view.getCurrentTextColor() != color) view.setTextColor(color);
+    }
+
+    private final class LogAdapter extends BaseAdapter {
+        private List<DiagnosticLog.Entry> entries = Collections.emptyList();
+        void replace(List<DiagnosticLog.Entry> next) {
+            entries = next;
+            notifyDataSetChanged();
+        }
+        @Override public int getCount() { return entries.size(); }
+        @Override public Object getItem(int index) { return entries.get(index); }
+        @Override public long getItemId(int index) { return index; }
+        @Override public boolean areAllItemsEnabled() { return false; }
+        @Override public boolean isEnabled(int index) { return false; }
+        @Override public View getView(int index, View recycled, ViewGroup parent) {
+            TextView text = recycled instanceof TextView ? (TextView)recycled : label("", 12);
+            text.setTypeface(android.graphics.Typeface.MONOSPACE);
+            text.setPadding(dp(2), dp(2), dp(2), dp(2));
+            DiagnosticLog.Entry entry = entries.get(index);
+            text.setTextColor(entry.kind == DiagnosticLog.Kind.ERROR ? 0xffc92e35 : Color.BLACK);
+            text.setText(entry.text);
+            return text;
+        }
+    }
+
+    private void saveLog() {
+        if (retained.pendingSave != null) return;
+        retained.pendingSave = retained.log.snapshot();
+        Intent intent = new Intent(Intent.ACTION_CREATE_DOCUMENT);
+        intent.addCategory(Intent.CATEGORY_OPENABLE);
+        intent.setType("text/plain");
+        intent.putExtra(Intent.EXTRA_TITLE, LogShareProvider.suggestedName());
+        try { startActivityForResult(intent, SAVE_LOG_REQUEST); }
+        catch (RuntimeException e) {
+            retained.pendingSave = null;
+            Toast.makeText(this, "Unable to open save location", Toast.LENGTH_SHORT).show();
+        }
+    }
+
+    @Override protected void onActivityResult(int request, int result, Intent data) {
+        super.onActivityResult(request, result, data);
+        if (request != SAVE_LOG_REQUEST) return;
+        DiagnosticLog.Snapshot snapshot = retained.pendingSave;
+        retained.pendingSave = null;
+        if (result != RESULT_OK || data == null || data.getData() == null) return;
+        Context context = getApplicationContext();
+        Uri uri = data.getData();
+        new Thread(() -> {
+            String message = "Log saved";
+            try {
+                if (snapshot == null) throw new IOException("Save snapshot unavailable");
+                OutputStream stream = context.getContentResolver().openOutputStream(uri, "wt");
+                if (stream == null) throw new IOException("Cannot open save location");
+                try (OutputStreamWriter out = new OutputStreamWriter(stream, StandardCharsets.UTF_8)) {
+                    LogShareProvider.write(out, snapshot);
+                }
+            } catch (IOException | RuntimeException e) { message = "Unable to save log"; }
+            String notice = message;
+            new Handler(Looper.getMainLooper()).post(() -> Toast.makeText(context, notice, Toast.LENGTH_SHORT).show());
+        }, "JAC-save-log").start();
+    }
+
+    private void shareLog() {
+        if (shareInProgress) return;
+        shareInProgress = true;
+        DiagnosticLog.Snapshot snapshot = retained.log.snapshot();
+        Context context = getApplicationContext();
+        new Thread(() -> {
+            try {
+                Uri uri = LogShareProvider.create(context, snapshot);
+                runOnUiThread(() -> {
+                    shareInProgress = false;
+                    if (isDestroyed() || isFinishing()) return;
+                    Intent intent = new Intent(Intent.ACTION_SEND);
+                    intent.setType("text/plain");
+                    intent.putExtra(Intent.EXTRA_STREAM, uri);
+                    intent.setClipData(ClipData.newRawUri("JAC log", uri));
+                    intent.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
+                    try { startActivity(Intent.createChooser(intent, "Share JAC log")); }
+                    catch (RuntimeException e) {
+                        Toast.makeText(this, "Unable to share log", Toast.LENGTH_SHORT).show();
+                    }
+                });
+            } catch (IOException | RuntimeException e) {
+                runOnUiThread(() -> {
+                    shareInProgress = false;
+                    if (!isDestroyed()) Toast.makeText(this, "Unable to export log", Toast.LENGTH_SHORT).show();
+                });
+            }
+        }, "JAC-share-log").start();
     }
 
     private void showPage(int page) {
@@ -380,7 +554,7 @@ public final class MainActivity extends Activity {
             if (pages[i].getVisibility() != visibility) pages[i].setVisibility(visibility);
         }
         updateNav(page);
-        if (page == 2) updateDiagnostics(retained.session == null ? null : retained.session.snapshot());
+        if (page == 2) updateDiagnostics();
     }
 
     private void updateDimensions() {
@@ -398,16 +572,15 @@ public final class MainActivity extends Activity {
         if (view.isEnabled() != enabled) view.setEnabled(enabled);
     }
 
-    private void updateDiagnostics(Session.Snapshot snapshot) {
-        setTextIfChanged(diagnosticStats, snapshot == null ? "RX: 0   TX: 0   Errors: 0" :
-                "RX: " + snapshot.rx + "   TX: " + snapshot.tx + "   Errors: " + snapshot.errors);
-        String log = snapshot == null ? "" : String.join("\n", snapshot.log);
-        if (!lastLog.equals(log)) {
-            lastLog = log;
-            diagnosticText.setText(log);
-            diagnostics.post(() -> {
-                if (retained.page == 2) diagnostics.fullScroll(View.FOCUS_DOWN);
-            });
+    private void updateDiagnostics() {
+        lastDiagRefresh = SystemClock.uptimeMillis();
+        DiagnosticLog.Snapshot log = retained.log.snapshotAfter(logRevision);
+        if (log != null) {
+            boolean follow = logAdapter.getCount() == 0 ||
+                    diagnostics.getLastVisiblePosition() == logAdapter.getCount() - 1;
+            logRevision = log.revision;
+            logAdapter.replace(log.entries);
+            if (follow && logAdapter.getCount() > 0) diagnostics.setSelection(logAdapter.getCount() - 1);
         }
     }
 
@@ -441,9 +614,7 @@ public final class MainActivity extends Activity {
         Protocol.Mode selectedMode = mode.getSelectedItemPosition() == 0
                 ? Protocol.Mode.COMPACT : Protocol.Mode.VERBOSE;
         retained.session = new Session(() -> new TcpTransport(address, selectedPort),
-                selectedMode, autoReconnect.isChecked());
-        lastLog = "";
-        diagnosticText.setText("");
+                selectedMode, autoReconnect.isChecked(), retained.log);
         retained.session.start();
         update();
     }
@@ -473,10 +644,7 @@ public final class MainActivity extends Activity {
         }
         setTextIfChanged(status, message);
         setTextIfChanged(footerStatus, state == Session.State.READY ? "Connected" : message);
-        int errors = snapshot == null ? 0 : snapshot.errors;
-        setTextIfChanged(footerErrors, "Errors: " + errors);
-        int errorColor = errors == 0 ? 0xff137333 : 0xffc92e35;
-        if (footerErrors.getCurrentTextColor() != errorColor) footerErrors.setTextColor(errorColor);
+        showErrorCount(footerErrors, retained.log.errors());
         int color = state == Session.State.READY ? 0xff137333 : Color.BLACK;
         if (status.getCurrentTextColor() != color) status.setTextColor(color);
         leds.update(state, snapshot != null && snapshot.txActive, snapshot != null && snapshot.rxActive);
@@ -488,7 +656,8 @@ public final class MainActivity extends Activity {
         setTextIfChanged(connect, active ? "Disconnect" : "Connect");
         setEnabledIfChanged(connect, state != Session.State.STOPPING && !permissionPending);
         // Avoid remeasuring the diagnostic log on every poll behind the app.
-        if (retained.page == 2) updateDiagnostics(snapshot);
+        if (retained.page == 2 && SystemClock.uptimeMillis() - lastDiagRefresh >= 200)
+            updateDiagnostics();
         if (s!=renderedSession) {
             renderedSession=s; renderedRevision=-1; renderer.clear();
             updateDimensions();

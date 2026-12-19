@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- JAC - JSON Automation Console | Paul Duke | MIT -->
+<resources>
+    <color name="jac_launcher_background">#0E1B2A</color>
+</resources>

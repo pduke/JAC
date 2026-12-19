@@ -42,7 +42,7 @@ public final class SessionTest {
         socket.getOutputStream().write(bytes);
         socket.getOutputStream().flush();
     }
-    private static void handshake(Socket socket, Session session, Protocol.Mode mode, boolean retry) throws Exception {
+    private static void handshake(Socket socket, Session session, DiagnosticLog log, Protocol.Mode mode, boolean retry) throws Exception {
         socket.setSoTimeout(4000);
         BufferedReader in = new BufferedReader(new InputStreamReader(socket.getInputStream(), StandardCharsets.UTF_8));
         eq("CONNECT", read(in, mode).get("REP"));
@@ -61,11 +61,31 @@ public final class SessionTest {
         eq("13", result.get("HOUR"));
         eq("4", result.get("WEEKDAY"));
         await(() -> session.snapshot().state == Session.State.READY, 1000);
-        send(socket, "{\"REQ\":\"ADDEDIT\",\"TEXT\":\"private password\"}", mode);
+        String rejected = "{\"REQ\":\"ADDEDIT\",\"TEXT\":\"private password\"}";
+        send(socket, rejected, mode);
         send(socket, "{\"REQ\":\"DATETIME\"}", mode);
         eq("19", read(in, mode).get("HOUR"));
-        check(!String.join("\n", session.snapshot().log).contains("password"), "Private field leaked");
-        check(!String.join("\n", session.snapshot().log).contains("secret"), "Private field leaked");
+        String text = log.snapshot().text();
+        check(text.contains(" | Request: " + wire(rejected, mode)), "Rejected request missing");
+        check(!text.contains("stale secret"), "Ignored stale input leaked");
+        check(text.contains("RX: {\"REQ\":\"DATETIME\""), "No verbose RX JSON");
+        check(text.contains("TX: {\"REP\":\"DATETIME\",\"YEAR\":\"2026\""), "No verbose TX JSON");
+        log.configure(false, true);
+        long before = log.errors();
+        send(socket, rejected.replace("private password", "hidden value"), mode);
+        send(socket, "{\"REQ\":\"DATETIME\"}", mode);
+        eq("19", read(in, mode).get("HOUR"));
+        check(log.errors() == before + 1, "Suppressed error not counted");
+        check(!log.snapshot().text().contains("hidden value"), "Ignored error logged");
+        log.configure(false, false);
+        String malformed = "not a valid JSON request trailing";
+        socket.getOutputStream().write((malformed+"\n").getBytes(StandardCharsets.UTF_8));
+        socket.getOutputStream().flush();
+        send(socket, "{\"REQ\":\"DATETIME\"}", mode);
+        eq("19", read(in, mode).get("HOUR"));
+        check(log.snapshot().text().contains(" | Request: " + malformed), "Error suppressed with RX/TX off");
+        eq(before + 2, log.errors());
+        log.configure(true, false);
     }
     private static void widgetTest(Socket socket,Session session,Protocol.Mode mode) throws Exception {
         BufferedReader in=new BufferedReader(new InputStreamReader(socket.getInputStream(),StandardCharsets.UTF_8));
@@ -90,11 +110,13 @@ public final class SessionTest {
     private static void socketTest(Protocol.Mode mode, boolean reconnect) throws Exception {
         try (ServerSocket server = new ServerSocket(0, 2, InetAddress.getLoopbackAddress())) {
             server.setSoTimeout(8000);
-            Session session = new Session(() -> new TcpTransport("127.0.0.1", server.getLocalPort()), mode, reconnect, CLOCK);
+            DiagnosticLog log = new DiagnosticLog(CLOCK);
+            log.configure(true, false);
+            Session session = new Session(() -> new TcpTransport("127.0.0.1", server.getLocalPort()), mode, reconnect, CLOCK, log);
             session.start();
             try {
                 try (Socket first = server.accept()) {
-                    handshake(first, session, mode, true);
+                    handshake(first, session, log, mode, true);
                     widgetTest(first,session,mode);
                     check(session.snapshot().errors >= 1, "Invalid TIMEZONE not counted");
                     if (!reconnect) {
@@ -106,7 +128,7 @@ public final class SessionTest {
                 if (reconnect) {
                     await(() -> session.snapshot().state == Session.State.RETRY_WAIT, 2000);
                     try (Socket second = server.accept()) {
-                        handshake(second, session, mode, false);
+                        handshake(second, session, log, mode, false);
                         session.stop();
                         BufferedReader in = new BufferedReader(new InputStreamReader(second.getInputStream(), StandardCharsets.UTF_8));
                         eq("DISCONNECT", read(in, mode).get("REP"));
@@ -114,6 +136,8 @@ public final class SessionTest {
                 }
                 await(() -> session.snapshot().state == Session.State.DISCONNECTED, 2000);
                 check(session.snapshot().tx >= 3, "No send accounting");
+                check(log.snapshot().text().contains("INFO: DISCONNECTED"), "Disconnect event missing");
+                check(log.snapshot().text().contains("TX: {\"REP\":\"DISCONNECT\"}"), "Disconnect reply missing");
             } finally { session.stop(); }
         }
     }
@@ -134,14 +158,15 @@ public final class SessionTest {
             public int write(ByteBuffer source) { return 0; }
             public void close() {}
         };
-        Session session = new Session(() -> blocked, Protocol.Mode.VERBOSE, false, CLOCK);
+        DiagnosticLog log = new DiagnosticLog(CLOCK);
+        Session session = new Session(() -> blocked, Protocol.Mode.VERBOSE, false, CLOCK, log);
         session.start();
         try {
             await(() -> session.snapshot().state == Session.State.DISCONNECTED, 15000);
             Session.Snapshot snapshot = session.snapshot();
             check(snapshot.errors > 0, "Backpressure overflow not detected");
-            check(snapshot.log.size() <= 200, "Log not bounded");
-            check(String.join("\n", snapshot.log).contains("Transmit queue exceeded"), "Missing overflow diagnostic");
+            check(log.snapshot().entries.size() <= DiagnosticLog.MAX_ENTRIES, "Log not bounded");
+            check(log.snapshot().text().contains("Transmit queue exceeded"), "Missing overflow diagnostic");
         } finally { session.stop(); }
     }
     private static void lamps(TrafficActivity activity, long time, boolean tx, boolean rx) {
@@ -213,7 +238,84 @@ public final class SessionTest {
         } finally { session.stop(); }
     }
 
+    private static void diagnosticTest() throws Exception {
+        DiagnosticLog log = new DiagnosticLog(CLOCK);
+        DiagnosticLog.ScreenPolicy policy = new DiagnosticLog.ScreenPolicy();
+        Map<String,String> ordinary = Map.of("REQ","ADDTEXT","TEXT","Hello π","ID","10");
+        log.traffic(DiagnosticLog.Kind.RX, ordinary);
+        eq(0, log.snapshot().entries.size());
+        log.info("Connected");
+        eq("19:00:00.000 INFO: Connected", log.snapshot().text());
+        log.error("Invalid request", "{invalid}");
+        eq(1L, log.errors());
+        check(log.snapshot().text().endsWith("ERROR: Invalid request | Request: {invalid}"), "Raw error missing");
+        log.configure(false, true);
+        log.error("Ignored", "hidden");
+        eq(2L, log.errors());
+        check(!log.snapshot().text().contains("hidden"), "Ignored error logged");
+        log.info("Disconnected");
+        check(log.snapshot().text().contains("INFO: Disconnected"), "Info suppressed");
+
+        Map<String,String> add = Map.of("REQ","ADDEDIT","ID","7","TYPE","PASSWORD","TEXT","secret");
+        policy.accepted(add); // LOG defaults to NO for password, even while logging is disabled.
+        log.configure(true, false);
+        log.traffic(DiagnosticLog.Kind.RX, policy.safe(add));
+        eq("secret", add.get("TEXT"));
+        log.traffic(DiagnosticLog.Kind.RX, policy.safe(Map.of("REQ","SETEDIT","ID","7","TEXT","new secret")));
+        log.traffic(DiagnosticLog.Kind.TX, policy.safe(Map.of("REP","ACTION","ID","7","TEXT","reply secret")));
+        log.traffic(DiagnosticLog.Kind.RX, policy.safe(ordinary));
+        String value = log.snapshot().text();
+        check(value.contains("[REDACTED]"), "Redaction missing");
+        check(!value.contains("secret"), "Routine protected field leaked");
+        check(value.contains("Hello π"), "Routine values missing");
+        policy.accepted(Map.of("REQ","ADDEDIT","ID","8","TYPE","TEXT_NORMAL","LOG","NO","TEXT","private"));
+        check(policy.safe(Map.of("REQ","SETEDIT","ID","8","TEXT","private")).get("TEXT").equals("[REDACTED]"), "LOG:NO ignored");
+        policy.accepted(Map.of("REQ","BLANK"));
+        eq("public", policy.safe(Map.of("REP","ACTION","ID","8","TEXT","public")).get("TEXT"));
+        DiagnosticLog.Snapshot exported = log.snapshot();
+        long rev = exported.revision;
+        eq(2L, log.errors());
+        log.clear();
+        eq(2L, log.errors());
+        eq(0, log.snapshot().entries.size());
+        check(log.snapshotAfter(rev) != null, "Clear revision missing");
+        check(exported.text().contains("Hello π"), "Export changed after clear");
+        log.info("Preserved by counter reset");
+        log.resetErrors();
+        eq(0L, log.errors());
+        check(log.snapshot().text().contains("Preserved by counter reset"), "Counter reset cleared log");
+        log.clear();
+        long current = log.snapshot().revision;
+        check(log.snapshotAfter(current) == null, "Unchanged snapshot copied");
+        for (int i=0; i<DiagnosticLog.MAX_ENTRIES+5; ++i) log.info("Entry " + i);
+        eq(DiagnosticLog.MAX_ENTRIES, log.snapshot().entries.size());
+        check(log.snapshot().entries.get(0).text.endsWith("Entry 5"), "Oldest entry not evicted");
+        log.clear();
+        String large = "a".repeat(65536);
+        for (int i=0; i<20; ++i) log.error("Large", large);
+        DiagnosticLog.Snapshot bounded = log.snapshot();
+        check(bounded.text().length() <= DiagnosticLog.MAX_CHARS + DiagnosticLog.MAX_ENTRIES, "Character budget exceeded");
+        check(bounded.entries.size() < 20, "Large entries not evicted");
+        for (DiagnosticLog.Entry entry : bounded.entries) check(entry.text.endsWith(large), "Complete entry truncated");
+        eq(20L, log.errors());
+        log.info("Test checkpoint");
+        StreamTransport closed = new StreamTransport() {
+            public void open(BooleanSupplier cancelled) throws IOException { throw new IOException("test"); }
+            public int read(ByteBuffer target) { return -1; }
+            public int write(ByteBuffer source) { return -1; }
+            public void close() {}
+        };
+        for (int i=0; i<2; ++i) {
+            Session session = new Session(() -> closed, Protocol.Mode.COMPACT, false, CLOCK, log);
+            session.start();
+            await(() -> session.snapshot().state == Session.State.DISCONNECTED, 2000);
+        }
+        eq(22L, log.errors());
+        check(log.snapshot().text().contains("Test checkpoint"), "New sessions cleared prior log");
+    }
+
     public static void main(String[] args) throws Exception {
+        diagnosticTest();
         activityTest();
         partialTrafficTest();
         socketTest(Protocol.Mode.COMPACT, true);

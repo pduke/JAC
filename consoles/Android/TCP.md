@@ -2,9 +2,9 @@
 
 Initial native TCP/IP transport and session management; not a release.
 This describes the TCP/session subsystem introduced in update 03 and
-retained by updates 04–06.
+retained by subsequent updates.
 The common C client libraries, wire protocol and Linux console are unchanged.
-The complete Android source checkout includes updates 01–06. See the
+The complete Android source checkout includes updates 01–08. See the
 [Android README](README.md) for the current build and acceptance status.
 
 The session engine uses a transport interface and an independent worker.
@@ -29,10 +29,10 @@ guaranteed DISCONNECT. Android 17 local-network permission is requested
 on connect; Android 16 and earlier use normal INTERNET permission.
 Only connect to trusted endpoints; TCP is plaintext and unauthenticated.
 
-The diagnostic view is intentionally a bounded (200 entries) command-name
-summary with RX/TX message and error counts. No arbitrary user text or
-passwords are displayed; full protocol-compliant logging, error-entry
-handling, preferences and redaction remain open. From update 04 onward,
+Update 07 replaces the initial command-name summary with optional full
+RX/TX JSON, INFO and ERROR entries, including original offending requests.
+Both diagnostic preferences persist, and the operator can clear, save or
+share the bounded log. See [Diagnostics](DIAGNOSTICS.md). From update 04 onward,
 the Application page renders the supported text, button and layout
 requests and handles button ACTION events, GETCONSOLE and SETTITLE.
 See [GUI.md](GUI.md) for the implemented subset and presentation controls. DATETIME accepts Java

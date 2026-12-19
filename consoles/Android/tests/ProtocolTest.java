@@ -115,9 +115,10 @@ public final class ProtocolTest {
         rejects(() -> Protocol.translate(compactLimit, false));
 
         List<String> events = new ArrayList<>();
+        List<String> offending = new ArrayList<>();
         LineFramer framer = new LineFramer(new LineFramer.Listener() {
             public void onLine(String line) { events.add("L:" + line); }
-            public void onError(String error) { events.add("E:" + error); }
+            public void onError(String error, String request) { events.add("E:" + error); offending.add(request); }
         });
         byte[] split = "π😀\r\n\nABC\n".getBytes(StandardCharsets.UTF_8);
         for (byte b : split) framer.feed(new byte[]{b});
@@ -125,20 +126,40 @@ public final class ProtocolTest {
         events.clear();
         framer.feed(new byte[]{'x', 0, 'y', '\n', 'z', '\n'});
         eq(List.of("E:INVALIDJSON: embedded NUL byte", "L:z"), events);
+        eq(List.of("x\\x00y"), offending);
         events.clear();
+        offending.clear();
         framer.feed(new byte[]{(byte)0xc0, (byte)0xaf, '\n', 'z', '\n'});
         eq(List.of("E:INVALIDJSON: invalid UTF-8", "L:z"), events);
+        eq(List.of("\\xC0\\xAF"), offending);
         events.clear();
+        offending.clear();
+        byte[] unicode = "π😀".getBytes(StandardCharsets.UTF_8);
+        byte[] invalid = new byte[unicode.length+4];
+        System.arraycopy(unicode, 0, invalid, 0, unicode.length);
+        invalid[unicode.length] = (byte)0xff;
+        invalid[unicode.length+1] = 0;
+        invalid[unicode.length+2] = 'x';
+        invalid[unicode.length+3] = '\n';
+        framer.feed(invalid);
+        eq(List.of("E:INVALIDJSON: embedded NUL byte"), events);
+        eq(List.of("π😀\\xFF\\x00x"), offending);
+        events.clear();
+        offending.clear();
         byte[] exact = ("x".repeat(65536) + "\r\n").getBytes(StandardCharsets.UTF_8);
         framer.feed(exact);
         eq(List.of("L:" + "x".repeat(65536)), events);
         events.clear();
         framer.feed(("x".repeat(65537) + "\nz\n").getBytes(StandardCharsets.UTF_8));
         eq(List.of("E:INVALIDJSON: message exceeds 64 KiB", "L:z"), events);
+        eq(List.of("x".repeat(65537)), offending);
         events.clear();
+        offending.clear();
         framer.feed(("x".repeat(65540) + "\nz\n").getBytes(StandardCharsets.UTF_8));
         eq(List.of("E:INVALIDJSON: message exceeds 64 KiB", "L:z"), events);
+        eq(List.of("x".repeat(65537) + " [over-limit remainder discarded]"), offending);
         events.clear();
+        offending.clear();
         framer.feed("incomplete".getBytes(StandardCharsets.UTF_8));
         framer.reset();
         framer.feed("new\n".getBytes(StandardCharsets.UTF_8));

@@ -17,7 +17,9 @@ The package org.jac.console.protocol contains:
   all assigned and retired codes.
 - LineFramer: bounded, byte-oriented LF/CRLF framing with strict UTF-8,
   empty-line suppression, one error per discarded NUL/oversize frame,
-  and reset of partial input on disconnection. Call from one ordered
+  and reset of partial input on disconnection. Update 07 captures malformed
+  framed requests for the diagnostic log, including byte escapes and
+  bounded over-limit prefixes. Call from one ordered
   receiver, without reentrant listener callbacks.
 
 The maximum incoming and translated message length is 65,536 UTF-8 bytes
@@ -60,5 +62,5 @@ Android build's normal verification tasks.
 This protocol package does not implement device APIs, transport lifecycle,
 widget rendering or diagnostic policy. Subsequent Android updates added
 the [TCP session](TCP.md) and [initial widget renderer](GUI.md).
-Full diagnostic handling and the remaining widgets and services are
-still in development. The boundary parser reports safe error strings.
+Update 07 adds the [operator diagnostics log](DIAGNOSTICS.md). The remaining
+widgets and services and native edit-widget integration are still in development.

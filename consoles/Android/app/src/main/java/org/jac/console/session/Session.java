@@ -18,11 +18,8 @@ import java.time.ZoneId;
 import java.time.ZonedDateTime;
 import java.time.DateTimeException;
 import java.util.ArrayDeque;
-import java.util.ArrayList;
-import java.util.Arrays;
 import java.util.Collections;
 import java.util.LinkedHashMap;
-import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.Objects;
@@ -31,13 +28,13 @@ import java.util.function.Supplier;
 public final class Session {
     public enum State { DISCONNECTED, CONNECTING, WAITING, READY, RETRY_WAIT, STOPPING }
     public static final int TX_LIMIT = 1024 * 1024;
-    private static final int LOG_LIMIT = 200;
     private final Supplier<StreamTransport> factory;
     private final Protocol.Mode mode;
     private final boolean reconnect;
     private final Clock clock;
     private final Object lock = new Object();
-    private final ArrayDeque<String> log = new ArrayDeque<>();
+    private final DiagnosticLog diagnostics;
+    private final DiagnosticLog.ScreenPolicy logPolicy = new DiagnosticLog.ScreenPolicy();
     private final ArrayDeque<ByteBuffer> transmit = new ArrayDeque<>();
     private final ScreenModel screen = new ScreenModel();
     private final TrafficActivity traffic = new TrafficActivity();
@@ -57,19 +54,17 @@ public final class Session {
     private volatile State state = State.DISCONNECTED;
     private Thread worker;
     private int pending;
-    private int errors;
     private long rx, tx;
     private boolean overflow;
 
     public static final class Snapshot {
         public final State state;
-        public final int errors;
+        public final long errors;
         public final long rx, tx;
         public final boolean txActive, rxActive;
-        public final List<String> log;
-        Snapshot(State state, int errors, long rx, long tx, List<String> log,
+        Snapshot(State state, long errors, long rx, long tx,
                  boolean txActive, boolean rxActive) {
-            this.state = state; this.errors = errors; this.rx = rx; this.tx = tx; this.log = log;
+            this.state = state; this.errors = errors; this.rx = rx; this.tx = tx;
             this.txActive = txActive; this.rxActive = rxActive;
         }
     }
@@ -78,10 +73,18 @@ public final class Session {
         this(factory, mode, reconnect, Clock.systemDefaultZone());
     }
     public Session(Supplier<StreamTransport> factory, Protocol.Mode mode, boolean reconnect, Clock clock) {
+        this(factory, mode, reconnect, clock, new DiagnosticLog(clock));
+    }
+    public Session(Supplier<StreamTransport> factory, Protocol.Mode mode, boolean reconnect, DiagnosticLog diagnostics) {
+        this(factory, mode, reconnect, Clock.systemDefaultZone(), diagnostics);
+    }
+    public Session(Supplier<StreamTransport> factory, Protocol.Mode mode, boolean reconnect,
+                   Clock clock, DiagnosticLog diagnostics) {
         this.factory = Objects.requireNonNull(factory);
         this.mode = Objects.requireNonNull(mode);
         this.reconnect = reconnect;
         this.clock = Objects.requireNonNull(clock);
+        this.diagnostics = Objects.requireNonNull(diagnostics);
     }
     public synchronized void start() {
         if (worker != null) throw new IllegalStateException("Session already started");
@@ -96,20 +99,16 @@ public final class Session {
     public Snapshot snapshot() {
         synchronized (lock) {
             TrafficActivity.Pulse pulse = traffic.snapshot(System.nanoTime());
-            return new Snapshot(state, errors, rx, tx, new ArrayList<>(log), pulse.tx, pulse.rx);
+            return new Snapshot(state, diagnostics.errors(), rx, tx, pulse.tx, pulse.rx);
         }
     }
     private void report(String kind, String message) {
-        // Development diagnostics log command names only, never arbitrary JSON field contents.
-        synchronized (lock) {
-            if (kind.equals("ERROR")) ++errors;
-            if (log.size() == LOG_LIMIT) log.removeFirst();
-            log.addLast(kind + " " + message);
-        }
+        if ("ERROR".equals(kind)) diagnostics.error(message, null);
+        else diagnostics.info(message);
     }
     private void transition(State next) {
-        state = next;
         report("INFO", next.name());
+        state = next;
     }
     private static long time() { return System.nanoTime() / 1_000_000L; }
 
@@ -128,7 +127,7 @@ public final class Session {
                     if (!stop) report("ERROR", "Transport failure (" + e.getClass().getSimpleName() + ")");
                 } finally {
                     traffic.reset();
-                    transmit.clear(); pending = 0; overflow = false; presses.clear(); screen.reset();
+                    transmit.clear(); pending = 0; overflow = false; presses.clear(); screen.reset(); logPolicy.clear();
                 }
                 if (stop || !reconnect) break;
                 transition(State.RETRY_WAIT);
@@ -141,10 +140,10 @@ public final class Session {
     private void connected(StreamTransport link) throws IOException {
         LineFramer framer = new LineFramer(new LineFramer.Listener() {
             @Override public void onLine(String line) { incoming(line); }
-            @Override public void onError(String error) { report("ERROR", error); }
+            @Override public void onError(String error, String request) { diagnostics.error(error, request); }
         });
         ByteBuffer input = ByteBuffer.allocate(4096);
-        screen.reset(); presses.clear(); traffic.reset();
+        screen.reset(); logPolicy.clear(); presses.clear(); traffic.reset();
         transition(State.WAITING);
         enqueue(Collections.singletonMap("REP", "CONNECT"));
         long retry = time() + 1000;
@@ -208,7 +207,7 @@ public final class Session {
             transmit.addLast(ByteBuffer.wrap(bytes));
             pending += bytes.length;
             synchronized (lock) { ++tx; }
-            report("TX", reply.get("REP"));
+            diagnostics.traffic(DiagnosticLog.Kind.TX, logPolicy.safe(reply));
             return true;
         } catch (Protocol.ProtocolException e) {
             report("ERROR", e.getMessage());
@@ -220,36 +219,28 @@ public final class Session {
         try {
             Map<String, String> request = Protocol.decodeRequest(line, mode);
             String command = request.get("REQ");
-            // Record known keyword names only; no arbitrary incoming strings.
-            String summary = command.matches("[A-Z]{1,32}") && KNOWN.contains(command)
-                    ? command : "unknown command";
             synchronized (lock) { ++rx; }
-            report("RX", summary);
             if ("DATETIME".equals(command)) {
-                if (!enqueue(datetime(request, clock))) return;
+                Map<String, String> reply = datetime(request, clock);
+                diagnostics.traffic(DiagnosticLog.Kind.RX, logPolicy.safe(request));
+                if (!enqueue(reply)) return;
                 if (state == State.WAITING) {
                     transition(State.READY);
                     report("INFO", "DATETIME handshake complete");
                 }
             } else if (state == State.WAITING) {
-                // An already-running client may have old application messages queued.
+                // Stale input is not an accepted application request.
                 report("INFO", "Ignored request before DATETIME");
             } else {
-                Map<String,String> reply=screen.apply(request);
-                if (reply!=null) enqueue(reply);
+                Map<String,String> reply = screen.apply(request);
+                logPolicy.accepted(request);
+                diagnostics.traffic(DiagnosticLog.Kind.RX, logPolicy.safe(request));
+                if (reply != null) enqueue(reply);
             }
         } catch (Protocol.ProtocolException e) {
-            report("ERROR", e.getMessage());
+            diagnostics.error(e.getMessage(), line);
         }
     }
-
-    private static final List<String> KNOWN = Arrays.asList("DATETIME", "BLANK", "NEWLINE", "ADDTEXT",
-            "ADDLINE", "ADDSPACE", "ADDBUTTON", "ADDCHECK", "ADDSWITCH", "ADDEDIT", "ADDCOLOR",
-            "ADDCOLORDISPLAY", "ADDSEEK", "ADDLIST", "ADDLISTITEM", "ADDRADIOBUTTON", "RADIOGROUP",
-            "GETBUTTON", "GETCHECK", "GETSWITCH", "GETEDIT", "GETCOLOR", "GETSEEK", "GETLIST",
-            "GETLISTTEXT", "GETRADIOGROUP", "GETCONSOLE", "LISTTIMEZONES", "SETTEXT", "SETTITLE",
-            "SETSTYLE", "SETBUTTON", "SETCHECK", "SETSWITCH", "SETEDIT", "SETCOLOR",
-            "SETCOLORDISPLAY", "SETSEEK", "SETLIST", "SETRADIOGROUP", "TOAST");
 
     static Map<String, String> datetime(Map<String, String> request, Clock clock)
             throws Protocol.ProtocolException {

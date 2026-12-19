@@ -5,8 +5,14 @@
     <uses-permission android:name="android.permission.ACCESS_LOCAL_NETWORK" />
     <application
         android:label="JAC"
+        android:icon="@mipmap/ic_launcher"
+        android:roundIcon="@mipmap/ic_launcher"
         android:allowBackup="false"
         android:theme="@android:style/Theme.Material.Light.NoActionBar">
+        <provider android:name=".LogShareProvider"
+            android:authorities="org.jac.console.logshare"
+            android:exported="false"
+            android:grantUriPermissions="true" />
         <activity android:name=".MainActivity" android:exported="true">
             <intent-filter>
                 <action android:name="android.intent.action.MAIN" />
