@@ -9,5 +9,6 @@ javac --release 17 -encoding UTF-8 -d "$classes" \
     app/src/main/java/org/jac/console/protocol/*.java \
     app/src/main/java/org/jac/console/session/*.java \
     app/src/main/java/org/jac/console/application/ScreenModel.java \
-    app/src/main/java/org/jac/console/application/Allocation.java tests/SessionTest.java
+    app/src/main/java/org/jac/console/application/Allocation.java tests/SessionTest.java tests/BlockingStreamTest.java
 java -cp "$classes" org.jac.console.session.SessionTest
+java -cp "$classes" org.jac.console.session.BlockingStreamTest

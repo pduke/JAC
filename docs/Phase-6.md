@@ -1,6 +1,6 @@
 # JAC 1.0 — Phase 6 development checkpoint
 
-December 18, 2026. Development continues toward the initial production
+December 19, 2026. Development continues toward the initial production
 release of JAC 1.0; no official release has been created.
 
 ## Baseline entering Phase 6
@@ -19,7 +19,7 @@ release of JAC 1.0; no official release has been created.
 See the [project README](../README.md) for actual observed results,
 hardware photographs and links to the calculator and packaging documentation.
 
-## Android progress: updates 01–08
+## Android progress: updates 01–09
 
 | Update | Result |
 | --- | --- |
@@ -31,6 +31,7 @@ hardware photographs and links to the calculator and packaging documentation.
 | 06 | Linux navigation order, 50% larger connection LED, right-hand chevron, bottom status/error line and persistent collapsed/expanded presentation |
 | 07 | Full optional JSON communications log, persistent logging/ignore-error settings, running error counter, Clear, Save and Android Share |
 | 08 | Remove duplicate diagnostic counters and informational text below Connect; use original JAC adaptive launcher icon |
+| 09 | Initial Android Bluetooth Classic SPP with Android-managed pairing and native UUID/SDP, shared Diagnostics connection shortcut and detailed transport errors; SPP calculator operation passed on four physical peers |
 
 Physical target: OnePlus 11 CPH2451, Android 16/API 36, ARM64; the
 development machine is Debian 12, i5-12600K. The existing Linux Calculator
@@ -47,6 +48,18 @@ screen, with the application page automatically selected. With automatic
 reconnection disabled, the session stayed disconnected. The operator
 accepted the normal recovery flow; no special sleep handling is planned.
 Update 08 preserves that code and only changes presentation/resources.
+Update 09 introduces the blocking-stream adapter and native Android SPP
+transport. All 830 host checks passed (439 protocol, 51 screen, 316
+TCP/stream/session and 24 blocking stream). The operator installed the
+Android build and verified SPP calculator operation with the Pi 4,
+Pi Zero W, i5-12600K and the ATmega328P with an HC-06 (Linvor V1.5,
+16 MHz AVR, 115200 baud, Compact JSON). The Pi 4 Bluetooth controller
+required a service restart/power-on; the i5 adapter required an off/on
+cycle. No client source changes were required. The OnePlus repeatedly
+returned to the available Bluetooth application session after sleep
+or app switching; this is an observation, not a guaranteed OS behavior.
+See the [Bluetooth verification and test plan](../consoles/Android/BLUETOOTH.md)
+for the actual scope and remaining acceptance work.
 
 Current setup, build procedure and supported request list are maintained in
 the [Android console README](../consoles/Android/README.md) and
@@ -59,9 +72,9 @@ been made in the Linux calculator, common client libraries or wire protocol.
    edit-field redaction and verify the operator diagnostics/export functions.
    Manual command staging, injection and development test suites remain
    Linux-only. Continue physical acceptance and minor
-   presentation refinements. Add native Bluetooth Classic SPP with the
+   presentation refinements. Complete broader regression of native Bluetooth Classic SPP with the
    standard SPP UUID and SDP discovery (no hardcoded RFCOMM channel), and
-   USB serial with device permission, attach/detach and reconnect handling.
+   add USB serial with device permission, attach/detach and reconnect handling.
 2. Add the ordered STM32F303K8 and STM32F446RE boards and native clients;
    exercise the same calculator and integer benchmark for meaningful comparisons.
 3. Develop a simple low-voltage Pico 2 W PIC programmer when the chips

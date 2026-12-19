@@ -18,8 +18,12 @@ approved the appearance of update 06, which refined the toolbar, LEDs,
 navigation order and bottom status line.
 
 This is a development checkpoint toward JAC 1.0, not a production release.
-Bluetooth Classic SPP and USB serial, full widget and console-service
-compatibility, and broader acceptance tests remain open.
+Update 09 introduces native Bluetooth Classic SPP with Android-managed
+pairing and UUID/SDP lookup. On December 19 the operator verified SPP
+calculator operation with a Pi 4, Pi Zero W, Intel i5 and a 16 MHz
+ATmega328P with an HC-06 UART bridge. USB serial,
+full widget and console-service compatibility, and broader acceptance tests
+remain open.
 
 <br clear="all">
 
@@ -91,7 +95,9 @@ sh tests/test-session.sh &&
 
 The independent host suites passed 603 checks on December 17. Update 07
 adds diagnostics and malformed-frame tests: 688 checks passed in the
-host environment (439 protocol, 51 screen and 198 session/diagnostics). They do not require an Android device and do not exercise actual
+host environment (439 protocol, 51 screen and 198 session/diagnostics). Update 09 extends coverage to 830 host checks (439 protocol, 51 screen,
+316 TCP/stream/session and 24 blocking-stream checks). These tests do not
+require an Android device and do not exercise actual
 Android View layout. The APK built and ran on the physical phone during
 operator testing; the full native widget and transport regression matrix
 remains open.
@@ -138,6 +144,17 @@ mode are saved locally. A live session survives Activity recreation on
 rotation, but there is no foreground service; do not assume that Android
 will keep a background process or transport alive indefinitely.
 
+## Bluetooth Classic SPP
+
+Select Bluetooth in Connection / Device, pair with the running SPP client
+in Android Bluetooth settings, then Select paired device and Connect.
+Device selection and the last transport are saved independently of TCP
+host/port. See [Bluetooth setup and physical acceptance](BLUETOOTH.md)
+for the four physical demonstrations, controller recovery observations,
+and HC-06 configuration.
+Diagnostics also has a Connect/Disconnect button, using the same session
+and connection settings without expanding the navigation toolbar.
+
 ## Operator presentation
 
 The client title and the three connection/activity LEDs remain visible in
@@ -156,6 +173,7 @@ client screen and connection across this local presentation change.
 - [Protocol engine](PROTOCOL.md): Java parser, framing and generated dictionary.
 - [TCP/IP and session](TCP.md): transport interface, handshake, bounded output
   queue and diagnostics.
+- [Bluetooth Classic SPP](BLUETOOTH.md): paired devices, native RFCOMM, permissions and tests.
 - [Native GUI and presentation](GUI.md): implemented request subset, layout,
   events, controls and test plan.
 - [Diagnostics](DIAGNOSTICS.md): complete message logging, filters, error

@@ -107,12 +107,13 @@ public final class SessionTest {
         eq("ANDROID",console.get("PLATFORM")); eq("360",console.get("WIDTH"));
         check(!session.press(button.id,button.token),"Stale button accepted");
     }
-    private static void socketTest(Protocol.Mode mode, boolean reconnect) throws Exception {
+    private static void socketTest(Protocol.Mode mode, boolean reconnect, boolean blocking) throws Exception {
         try (ServerSocket server = new ServerSocket(0, 2, InetAddress.getLoopbackAddress())) {
             server.setSoTimeout(8000);
             DiagnosticLog log = new DiagnosticLog(CLOCK);
             log.configure(true, false);
-            Session session = new Session(() -> new TcpTransport("127.0.0.1", server.getLocalPort()), mode, reconnect, CLOCK, log);
+            Session session = new Session(() -> blocking ? blockingSocket(server.getLocalPort())
+                    : new TcpTransport("127.0.0.1", server.getLocalPort()), mode, reconnect, CLOCK, log);
             session.start();
             try {
                 try (Socket first = server.accept()) {
@@ -140,6 +141,18 @@ public final class SessionTest {
                 check(log.snapshot().text().contains("TX: {\"REP\":\"DISCONNECT\"}"), "Disconnect reply missing");
             } finally { session.stop(); }
         }
+    }
+    // The stream adapter uses real blocking loopback sockets here, not Android APIs.
+    private static StreamTransport blockingSocket(int port) {
+        Socket socket = new Socket();
+        return new BlockingStreamTransport(new BlockingStreamTransport.Endpoint() {
+            @Override public void connect() throws IOException {
+                socket.connect(new InetSocketAddress("127.0.0.1", port));
+            }
+            @Override public InputStream input() throws IOException { return socket.getInputStream(); }
+            @Override public OutputStream output() throws IOException { return socket.getOutputStream(); }
+            @Override public void close() throws IOException { socket.close(); }
+        }, 1000);
     }
     // Deterministic write backpressure, without depending on OS socket buffer tuning.
     private static void overflowTest() throws Exception {
@@ -311,6 +324,7 @@ public final class SessionTest {
             await(() -> session.snapshot().state == Session.State.DISCONNECTED, 2000);
         }
         eq(22L, log.errors());
+        check(log.snapshot().text().contains("Transport failure (IOException): test"), "Exception detail missing");
         check(log.snapshot().text().contains("Test checkpoint"), "New sessions cleared prior log");
     }
 
@@ -318,9 +332,11 @@ public final class SessionTest {
         diagnosticTest();
         activityTest();
         partialTrafficTest();
-        socketTest(Protocol.Mode.COMPACT, true);
-        socketTest(Protocol.Mode.VERBOSE, false);
+        socketTest(Protocol.Mode.COMPACT, true, false);
+        socketTest(Protocol.Mode.VERBOSE, false, false);
+        socketTest(Protocol.Mode.COMPACT, true, true);
+        socketTest(Protocol.Mode.VERBOSE, false, true);
         overflowTest();
-        System.out.println("Android TCP/session: " + checks + " checks passed.");
+        System.out.println("Android TCP/stream/session: " + checks + " checks passed.");
     }
 }

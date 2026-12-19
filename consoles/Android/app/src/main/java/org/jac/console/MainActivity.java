@@ -7,7 +7,13 @@
  */
 package org.jac.console;
 
+import android.Manifest;
+import android.annotation.SuppressLint;
 import android.app.Activity;
+import android.app.AlertDialog;
+import android.bluetooth.BluetoothAdapter;
+import android.bluetooth.BluetoothDevice;
+import android.bluetooth.BluetoothManager;
 import android.content.ClipData;
 import android.content.Context;
 import android.content.Intent;
@@ -26,6 +32,7 @@ import android.os.Bundle;
 import android.os.Handler;
 import android.os.Looper;
 import android.os.SystemClock;
+import android.provider.Settings;
 import android.text.InputType;
 import android.view.Gravity;
 import android.view.View;
@@ -34,6 +41,7 @@ import android.view.ViewConfiguration;
 import android.view.inputmethod.InputMethodManager;
 import android.view.WindowInsets;
 import android.view.WindowInsetsController;
+import android.widget.AdapterView;
 import android.widget.ArrayAdapter;
 import android.widget.BaseAdapter;
 import android.widget.ListView;
@@ -52,18 +60,27 @@ import org.jac.console.protocol.Protocol;
 import org.jac.console.application.ScreenModel;
 import org.jac.console.application.ScreenRenderer;
 import org.jac.console.session.Session;
+import org.jac.console.session.StreamTransport;
 import org.jac.console.session.DiagnosticLog;
 import java.io.IOException;
 import java.io.OutputStream;
 import java.io.OutputStreamWriter;
 import java.nio.charset.StandardCharsets;
+import java.util.ArrayList;
 import java.util.Collections;
+import java.util.Comparator;
 import java.util.List;
+import java.util.function.Supplier;
 import org.jac.console.session.TcpTransport;
+import org.jac.console.transport.BluetoothTransport;
 
 public final class MainActivity extends Activity {
     private static final String LAN_PERMISSION = "android.permission.ACCESS_LOCAL_NETWORK";
     private static final int LAN_REQUEST = 1, SAVE_LOG_REQUEST = 2;
+    private static final int BT_SELECT_REQUEST = 3, BT_CONNECT_REQUEST = 4;
+    private static final String[] BT_PERMISSIONS = {
+            Manifest.permission.BLUETOOTH_CONNECT, Manifest.permission.BLUETOOTH_SCAN
+    };
     private final Handler handler = new Handler(Looper.getMainLooper());
     private static final class Retained {
         Session session;
@@ -81,9 +98,13 @@ public final class MainActivity extends Activity {
     private final ImageButton[] nav = new ImageButton[3];
     private ImageButton chromeToggle;
     private EditText host, port;
-    private Spinner mode;
+    private Spinner mode, transport;
+    private LinearLayout tcpFields, btFields;
+    private TextView btSelection;
+    private Button chooseBluetooth, bluetoothSettings;
+    private String btAddress, btName;
     private CheckBox autoConnect, autoReconnect, logCommunications, ignoreErrors;
-    private Button connect;
+    private Button connect, diagnosticConnect;
     private TextView title, status, footerStatus, footerErrors;
     private ScreenRenderer renderer;
     private Session renderedSession;
@@ -107,6 +128,8 @@ public final class MainActivity extends Activity {
         Object old = getLastNonConfigurationInstance();
         retained = old instanceof Retained ? (Retained) old : new Retained();
         preferences = getSharedPreferences("jac", MODE_PRIVATE);
+        btAddress = preferences.getString("bt_address", "");
+        btName = preferences.getString("bt_name", "");
         if (!(old instanceof Retained))
             retained.compactToolbar = preferences.getBoolean("compact_toolbar", false);
 
@@ -153,7 +176,7 @@ public final class MainActivity extends Activity {
         showPage(retained.page);
         if (old != null && retained.session != null) lastState = retained.session.snapshot().state;
         if (old == null && saved == null && autoConnect.isChecked()
-                && !host.getText().toString().trim().isEmpty()) beginConnect();
+                && (bluetoothSelected() ? !btAddress.isEmpty() : !host.getText().toString().trim().isEmpty())) beginConnect();
     }
 
     private void buildToolbar() {
@@ -331,20 +354,54 @@ public final class MainActivity extends Activity {
         LinearLayout page = page(1);
         status = label("Disconnected", 14);
         page.addView(status);
-        page.addView(label("TCP/IP", 22));
-        page.addView(label("Host or IP address", 14));
+        page.addView(label("Transport", 14));
+        transport = new Spinner(this);
+        ArrayAdapter<String> transports = new ArrayAdapter<>(this, android.R.layout.simple_spinner_item,
+                new String[]{"TCP/IP", "Bluetooth"});
+        transports.setDropDownViewResource(android.R.layout.simple_spinner_dropdown_item);
+        transport.setAdapter(transports);
+        transport.setSelection(preferences.getString("transport", "tcp").equals("bluetooth") ? 1 : 0);
+        page.addView(transport);
+
+        tcpFields = new LinearLayout(this);
+        tcpFields.setOrientation(LinearLayout.VERTICAL);
+        page.addView(tcpFields);
+        tcpFields.addView(label("Host or IP address", 14));
         host = new EditText(this);
         host.setSingleLine(true);
         host.setInputType(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_VARIATION_URI);
         host.setHint("Enter host or IP address");
         host.setText(preferences.getString("host", ""));
-        page.addView(host);
-        page.addView(label("Port", 14));
+        tcpFields.addView(host);
+        tcpFields.addView(label("Port", 14));
         port = new EditText(this);
         port.setSingleLine(true);
         port.setInputType(InputType.TYPE_CLASS_NUMBER);
         port.setText(preferences.getString("port", "50000"));
-        page.addView(port);
+        tcpFields.addView(port);
+
+        btFields = new LinearLayout(this);
+        btFields.setOrientation(LinearLayout.VERTICAL);
+        page.addView(btFields);
+        btFields.addView(label("Bluetooth Classic SPP", 14));
+        btSelection = label("", 16);
+        updateBluetoothSelection();
+        btFields.addView(btSelection);
+        chooseBluetooth = new Button(this);
+        chooseBluetooth.setText("Select paired device");
+        chooseBluetooth.setOnClickListener(v -> selectBluetooth());
+        btFields.addView(chooseBluetooth);
+        bluetoothSettings = new Button(this);
+        bluetoothSettings.setText("Bluetooth settings");
+        bluetoothSettings.setOnClickListener(v -> startActivity(new Intent(Settings.ACTION_BLUETOOTH_SETTINGS)));
+        btFields.addView(bluetoothSettings);
+        transport.setOnItemSelectedListener(new AdapterView.OnItemSelectedListener() {
+            @Override public void onItemSelected(AdapterView<?> parent, View view, int position, long id) {
+                updateTransportFields();
+            }
+            @Override public void onNothingSelected(AdapterView<?> parent) { updateTransportFields(); }
+        });
+        updateTransportFields();
         page.addView(label("JSON mode", 14));
         mode = new Spinner(this);
         ArrayAdapter<String> adapter = new ArrayAdapter<>(this, android.R.layout.simple_spinner_item,
@@ -363,13 +420,7 @@ public final class MainActivity extends Activity {
         page.addView(autoReconnect);
         connect = new Button(this);
         connect.setText("Connect");
-        connect.setOnClickListener(v -> {
-            Session s = retained.session;
-            if (s != null && s.snapshot().state != Session.State.DISCONNECTED) {
-                s.stop();
-                connect.setEnabled(false);
-            } else beginConnect();
-        });
+        connect.setOnClickListener(v -> toggleConnection());
         page.addView(connect);
     }
 
@@ -404,6 +455,9 @@ public final class MainActivity extends Activity {
         });
         diagnosticButton(actions, "Save", this::saveLog);
         diagnosticButton(actions, "Share", this::shareLog);
+        diagnosticConnect = diagnosticButton(actions, "Connect", this::toggleConnection);
+        // Reserve room for the longer Disconnect label at phone widths.
+        diagnosticConnect.setLayoutParams(new LinearLayout.LayoutParams(0, dp(44), 1.6f));
         page.addView(actions);
 
         diagnostics = new ListView(this);
@@ -415,13 +469,14 @@ public final class MainActivity extends Activity {
         page.addView(diagnostics, new LinearLayout.LayoutParams(-1, 0, 1));
     }
 
-    private void diagnosticButton(LinearLayout row, String text, Runnable action) {
+    private Button diagnosticButton(LinearLayout row, String text, Runnable action) {
         Button button = new Button(this);
         button.setText(text);
         button.setAllCaps(false);
         button.setTextSize(14);
         button.setOnClickListener(v -> action.run());
         row.addView(button, new LinearLayout.LayoutParams(0, dp(44), 1));
+        return button;
     }
 
     private void updateLogPreferences() {
@@ -585,36 +640,136 @@ public final class MainActivity extends Activity {
     }
 
     private void savePreferences() {
-        preferences.edit().putString("host", host.getText().toString().trim())
+        preferences.edit().putString("transport", bluetoothSelected() ? "bluetooth" : "tcp")
+                .putString("bt_address", btAddress).putString("bt_name", btName)
+                .putString("host", host.getText().toString().trim())
                 .putString("port", port.getText().toString())
                 .putBoolean("compact", mode.getSelectedItemPosition() == 0)
                 .putBoolean("auto_connect", autoConnect.isChecked())
                 .putBoolean("auto_reconnect", autoReconnect.isChecked()).apply();
     }
 
-    private void beginConnect() {
+    private boolean bluetoothSelected() { return transport.getSelectedItemPosition() == 1; }
+
+    private void updateTransportFields() {
+        tcpFields.setVisibility(bluetoothSelected() ? View.GONE : View.VISIBLE);
+        btFields.setVisibility(bluetoothSelected() ? View.VISIBLE : View.GONE);
+    }
+
+    private void updateBluetoothSelection() {
+        btSelection.setText(btAddress.isEmpty() ? "No device selected"
+                : btName.isEmpty() ? btAddress : btName + "\n" + btAddress);
+    }
+
+    private BluetoothAdapter bluetoothAdapter() {
+        BluetoothManager manager = getSystemService(BluetoothManager.class);
+        return manager == null ? null : manager.getAdapter();
+    }
+
+    private boolean hasBluetoothPermissions() {
+        if (Build.VERSION.SDK_INT < 31) return true;
+        for (String permission : BT_PERMISSIONS)
+            if (checkSelfPermission(permission) != PackageManager.PERMISSION_GRANTED) return false;
+        return true;
+    }
+
+    private void bluetoothPermission(int code) {
+        permissionPending = true;
+        requestPermissions(BT_PERMISSIONS, code);
+        update();
+    }
+
+    private void selectBluetooth() {
         if (permissionPending) return;
+        if (!hasBluetoothPermissions()) { bluetoothPermission(BT_SELECT_REQUEST); return; }
+        showPairedDevices();
+    }
+
+    @SuppressLint("MissingPermission")
+    private void showPairedDevices() {
+        BluetoothAdapter adapter = bluetoothAdapter();
+        try {
+            if (adapter == null || !adapter.isEnabled()) {
+                new AlertDialog.Builder(this).setMessage(adapter == null ? "Bluetooth unavailable"
+                        : "Turn on Bluetooth in Android settings.")
+                        .setPositiveButton("OK", null).show();
+                return;
+            }
+            List<BluetoothDevice> devices = new ArrayList<>(adapter.getBondedDevices());
+            devices.removeIf(device -> device.getType() == BluetoothDevice.DEVICE_TYPE_LE);
+            devices.sort(Comparator.comparing(BluetoothDevice::getAddress));
+            if (devices.isEmpty()) {
+                new AlertDialog.Builder(this).setMessage("No paired Classic Bluetooth devices. Pair in Android Bluetooth settings.")
+                        .setPositiveButton("OK", null).show();
+                return;
+            }
+            String[] labels = new String[devices.size()];
+            String[] names = new String[devices.size()];
+            for (int i = 0; i < devices.size(); ++i) {
+                BluetoothDevice device = devices.get(i);
+                String name = device.getName();
+                names[i] = name == null ? "" : name;
+                labels[i] = names[i].isEmpty() ? device.getAddress() : names[i] + "  (" + device.getAddress() + ")";
+            }
+            new AlertDialog.Builder(this).setTitle("Paired Bluetooth devices")
+                    .setItems(labels, (dialog, which) -> {
+                        btAddress = devices.get(which).getAddress();
+                        btName = names[which];
+                        updateBluetoothSelection();
+                        preferences.edit().putString("bt_address", btAddress).putString("bt_name", btName).apply();
+                    }).setNegativeButton("Cancel", null).show();
+        } catch (SecurityException e) {
+            Toast.makeText(this, "Bluetooth permission required", Toast.LENGTH_SHORT).show();
+        }
+    }
+
+    private void toggleConnection() {
+        Session s = retained.session;
+        if (s != null && s.snapshot().state != Session.State.DISCONNECTED) {
+            s.stop();
+            update();
+        } else beginConnect();
+    }
+
+    private void beginConnect() {
+        if (permissionPending || (retained.session != null &&
+                retained.session.snapshot().state != Session.State.DISCONNECTED)) return;
+        if (bluetoothSelected()) {
+            if (btAddress.isEmpty()) { showPage(1); selectBluetooth(); return; }
+            savePreferences();
+            if (!hasBluetoothPermissions()) { bluetoothPermission(BT_CONNECT_REQUEST); return; }
+            final BluetoothAdapter adapter = bluetoothAdapter();
+            final String address = btAddress;
+            retained.log.info("Bluetooth SPP " + address);
+            startSession(() -> new BluetoothTransport(adapter, address));
+            return;
+        }
         String address = host.getText().toString().trim();
         int number;
         try { number = Integer.parseInt(port.getText().toString().trim()); }
         catch (NumberFormatException e) { number = 0; }
         if (address.isEmpty()) {
-            host.setError("Enter host or IP address"); host.requestFocus(); return;
+            showPage(1); host.setError("Enter host or IP address"); host.requestFocus(); return;
         }
         if (number < 1 || number > 65535) {
-            port.setError("Enter port from 1 to 65535"); port.requestFocus(); return;
+            showPage(1); port.setError("Enter port from 1 to 65535"); port.requestFocus(); return;
         }
         savePreferences();
         if (Build.VERSION.SDK_INT >= 37 && checkSelfPermission(LAN_PERMISSION) != PackageManager.PERMISSION_GRANTED) {
             permissionPending = true;
             requestPermissions(new String[]{LAN_PERMISSION}, LAN_REQUEST);
+            update();
             return;
         }
         final int selectedPort = number;
+        retained.log.info("TCP/IP " + address + ":" + selectedPort);
+        startSession(() -> new TcpTransport(address, selectedPort));
+    }
+
+    private void startSession(Supplier<StreamTransport> factory) {
         Protocol.Mode selectedMode = mode.getSelectedItemPosition() == 0
                 ? Protocol.Mode.COMPACT : Protocol.Mode.VERBOSE;
-        retained.session = new Session(() -> new TcpTransport(address, selectedPort),
-                selectedMode, autoReconnect.isChecked(), retained.log);
+        retained.session = new Session(factory, selectedMode, autoReconnect.isChecked(), retained.log);
         retained.session.start();
         update();
     }
@@ -623,8 +778,15 @@ public final class MainActivity extends Activity {
         super.onRequestPermissionsResult(request, permissions, results);
         if (request == LAN_REQUEST) {
             permissionPending = false;
-            if (results.length > 0 && results[0] == PackageManager.PERMISSION_GRANTED) beginConnect();
-            else Toast.makeText(this, "Local network permission required for LAN connections", Toast.LENGTH_LONG).show();
+            if (results.length > 0 && results[0] == PackageManager.PERMISSION_GRANTED && !bluetoothSelected()) beginConnect();
+            else if (!bluetoothSelected()) Toast.makeText(this, "Local network permission required for LAN connections", Toast.LENGTH_LONG).show();
+        } else if (request == BT_SELECT_REQUEST || request == BT_CONNECT_REQUEST) {
+            permissionPending = false;
+            if (!bluetoothSelected()) return;
+            if (hasBluetoothPermissions()) {
+                if (request == BT_SELECT_REQUEST) showPairedDevices();
+                else beginConnect();
+            } else Toast.makeText(this, "Nearby devices permission required for Bluetooth", Toast.LENGTH_LONG).show();
         }
     }
 
@@ -633,6 +795,7 @@ public final class MainActivity extends Activity {
         Session.Snapshot snapshot = s == null ? null : s.snapshot();
         Session.State state = snapshot == null ? Session.State.DISCONNECTED : snapshot.state;
         boolean active = state != Session.State.DISCONNECTED;
+        boolean stopping = s != null && s.stopping();
         String message;
         switch (state) {
             case CONNECTING: message = "Connecting"; break;
@@ -642,19 +805,28 @@ public final class MainActivity extends Activity {
             case STOPPING: message = "Disconnecting"; break;
             default: message = "Disconnected";
         }
+        if (stopping) message = "Disconnecting";
         setTextIfChanged(status, message);
-        setTextIfChanged(footerStatus, state == Session.State.READY ? "Connected" : message);
+        setTextIfChanged(footerStatus, state == Session.State.READY && !stopping ? "Connected" : message);
         showErrorCount(footerErrors, retained.log.errors());
         int color = state == Session.State.READY ? 0xff137333 : Color.BLACK;
         if (status.getCurrentTextColor() != color) status.setTextColor(color);
         leds.update(state, snapshot != null && snapshot.txActive, snapshot != null && snapshot.rxActive);
-        setEnabledIfChanged(host, !active);
-        setEnabledIfChanged(port, !active);
-        setEnabledIfChanged(mode, !active);
-        setEnabledIfChanged(autoConnect, !active);
-        setEnabledIfChanged(autoReconnect, !active);
-        setTextIfChanged(connect, active ? "Disconnect" : "Connect");
-        setEnabledIfChanged(connect, state != Session.State.STOPPING && !permissionPending);
+        boolean editable = !active && !permissionPending;
+        setEnabledIfChanged(transport, editable);
+        setEnabledIfChanged(chooseBluetooth, editable);
+        setEnabledIfChanged(bluetoothSettings, editable);
+        setEnabledIfChanged(host, editable);
+        setEnabledIfChanged(port, editable);
+        setEnabledIfChanged(mode, editable);
+        setEnabledIfChanged(autoConnect, editable);
+        setEnabledIfChanged(autoReconnect, editable);
+        String action = active ? "Disconnect" : "Connect";
+        boolean enabled = !stopping && state != Session.State.STOPPING && !permissionPending;
+        setTextIfChanged(connect, action);
+        setEnabledIfChanged(connect, enabled);
+        setTextIfChanged(diagnosticConnect, action);
+        setEnabledIfChanged(diagnosticConnect, enabled);
         // Avoid remeasuring the diagnostic log on every poll behind the app.
         if (retained.page == 2 && SystemClock.uptimeMillis() - lastDiagRefresh >= 200)
             updateDiagnostics();

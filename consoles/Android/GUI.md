@@ -77,7 +77,9 @@ gap, inside their weighted cells. Update 08 removes the duplicate
 Diagnostics counter row and the informational text under Connect;
 the bottom error counter remains the sole displayed count. The launcher
 uses the existing JAC artwork in an adaptive icon. No changes to
-protocol syntax or clients.
+protocol syntax or clients. Update 09 adds the shared Connect/Disconnect
+button in Diagnostics and transport selection in Connection / Device;
+Bluetooth pairing uses Android settings. See [Bluetooth](BLUETOOTH.md).
 
 ## Tests
 From the development machine:
@@ -124,4 +126,6 @@ and added the chevron and footer.
 Remaining work: full widget inventory, event handling, all console services,
 native edit-widget redaction integration, operational disconnected screen,
 further presentation/accessibility and layout parity testing,
-Bluetooth SPP and USB serial.
+broader Bluetooth SPP physical regression and USB serial. The initial
+SPP calculator demonstrations on four physical peers passed on December 19;
+see [Bluetooth](BLUETOOTH.md).

@@ -22,10 +22,16 @@ injection, simulated errors or test-suite painting.
 - **Share**: open Android's native share chooser with a UTF-8 text file
   attachment. Use an available email, messaging or file-sharing application.
   No broad storage permission or additional library is required.
+- **Connect / Disconnect**: same selected transport, endpoint and session as
+  Connection / Device. Reconnect directly without expanding navigation;
+  successful synchronization opens the application page. Connecting and
+  retrying can also be cancelled.
 - **Error counter**: green at zero, red otherwise; double-tap the counter
   on the bottom status line to reset independently of the log.
   Expand the title-bar controls if the status line is hidden.
 
+Update 09 records the selected endpoint at connection start and includes
+the actual transport exception message when supplied by the system.
 Both checkboxes are saved immediately in local preferences and restored
 before automatic connection. Diagnostics remain available disconnected;
 a new session or automatic reconnection does not clear the log or running
@@ -114,5 +120,5 @@ CONNECTING to the last screen-construction command in one recovery,
 not a display-paint measurement. With auto-reconnect disabled, the
 connection remained lost on wake. The behavior was accepted as normal;
 no sleep-specific or navigation-policy changes were made.
-The update 08 removal of the duplicate counters and any future export
-or layout changes still require physical-device acceptance.
+The update 09 connection shortcut and transport error details require
+physical-device acceptance.

@@ -432,8 +432,8 @@ model and allocation 51, TCP/session 119. Android build and deployment
 use the command line on Debian 12; Android Studio and an emulator are
 not required. The current source builds with the pinned SDK and Gradle
 toolchain documented in the [Android console README](consoles/Android/README.md).
-Bluetooth Classic SPP with service discovery, USB serial, the remaining
-widgets and services, and broader device acceptance are still in development.
+USB serial, the remaining widgets and services, and broader device
+acceptance are still in development.
 
 Update 07 adds Android operator diagnostics: full optional RX/TX JSON,
 persistent logging/ignore-error controls, an independent running error
@@ -446,6 +446,17 @@ verified normal disconnect and recovery after screen-off sleep, with the
 client restoring its previous application screen. Update 08 removes the
 duplicate Diagnostics counters and the two lines beneath Connect, and
 adds the original JAC launcher icon as an Android adaptive icon.
+Update 09 introduces native Bluetooth Classic SPP using Android pairing
+and UUID-based SDP resolution, a Diagnostics Connect/Disconnect shortcut,
+and more descriptive transport errors. See [Bluetooth setup and test plan](consoles/Android/BLUETOOTH.md).
+On December 19, native Android SPP calculator operation passed on four
+physical peers: Raspberry Pi 4, Raspberry Pi Zero W, Intel i5-12600K and
+the 16 MHz bare-metal ATmega328P using an HC-06 (Linvor V1.5) UART bridge
+at 115200 baud. The same calculator client source and Compact JSON
+protocol were used, with only a baud configuration change for the AVR.
+The OnePlus repeatedly returned from sleep or app switching with the
+Bluetooth application available. Broader disconnect/reconnect, device
+coverage and USB serial remain open.
 This is not a production APK or a release.
 
 <br clear="all">

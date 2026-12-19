@@ -4,7 +4,7 @@ Initial native TCP/IP transport and session management; not a release.
 This describes the TCP/session subsystem introduced in update 03 and
 retained by subsequent updates.
 The common C client libraries, wire protocol and Linux console are unchanged.
-The complete Android source checkout includes updates 01–08. See the
+The complete Android source checkout includes updates 01–09. See the
 [Android README](README.md) for the current build and acceptance status.
 
 The session engine uses a transport interface and an independent worker.
@@ -19,7 +19,7 @@ disconnect cancels retries and attempts a 250 ms best-effort drain of the
 final DISCONNECT message. As on Linux, a successful enqueue is not proof
 of peer receipt.
 
-The UI has Application, Diagnostics and Connection / Device pages. Host, port, mode,
+The UI has Application, Diagnostics and Connection / Device pages. Host, port, selected transport, Bluetooth device, mode,
 automatic connection and reconnection choices are stored in Android
 SharedPreferences. Compact is the default, auto-connect initially off,
 auto-reconnect initially on. Settings cannot be edited during an active
@@ -27,6 +27,8 @@ session. Rotation retains the session in memory; no background service is
 installed, so Android process death or force-stop ends it without a
 guaranteed DISCONNECT. Android 17 local-network permission is requested
 on connect; Android 16 and earlier use normal INTERNET permission.
+Both Device and Diagnostics Connect buttons use the same session.
+See [Bluetooth](BLUETOOTH.md) for the second transport.
 Only connect to trusted endpoints; TCP is plaintext and unauthenticated.
 
 Update 07 replaces the initial command-name summary with optional full

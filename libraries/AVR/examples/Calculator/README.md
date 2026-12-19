@@ -175,6 +175,60 @@ use the correct target and programmer port. The HEX is under
 Select 2000000 baud, 8N1, no flow control and Compact JSON in JAC.
 The programming interface baud rate is independent of the application rate.
 
+## BM328 with Bluetooth SPP (December 19, 2026)
+
+The operator connected the native Android JAC console on a OnePlus 11
+(Android 16) to the existing 16 MHz bare-metal ATmega328P calculator
+through a JY-MCU HC-06 Bluetooth Classic UART bridge. The module
+reported Linvor V1.5 firmware and was configured at 115200 baud with
+device name JAC-BM328. Calculator operation passed over SPP using
+Compact JSON. No embedded source changes were required; this is an
+additional configuration of the same calculator and protocol, not a new
+Bluetooth-specific client library. The previous 2 Mbaud wired HEX
+remains available.
+
+Build from the AVR example's library root:
+
+```sh
+make EXAMPLE=Calculator MCU=atmega328p F_CPU=16000000UL BAUD=115200 JAC_UART_RX_SIZE=128 COMPACT=1 LTO=1
+```
+
+With the existing ISP programmer and correct target clock/fuses, program
+the resulting HEX (verify the programmer port; no fuse changes):
+
+```sh
+avrdude -p m328p -c arduino -P /dev/ttyACM0 -b 115200 \
+  -U flash:w:.build/atmega328p-16000000UL-115200-128-64-lto-stack-compact/Calculator.hex:i
+```
+
+HC-06 configuration: use a 3.3 V logic USB-to-TTL adapter and suitable
+breakout supply; common ground, crossed TX/RX. In this test CuteCom
+at 9600 baud, 8N1, no flow control, **no line ending** and zero character
+delay was used. Send `AT+VERSION` to identify firmware (the module
+returned `OKlinvorV1.5`), then `AT+NAMEJAC-BM328` and `AT+BAUD8`.
+Reopen at 115200 and verify `AT` before connecting to the AVR.
+These commands apply to the tested Linvor firmware; other variants differ.
+
+The rated JY-MCU breakout uses a 3.6–6 V supply and 3.3 V UART logic.
+For a 5 V AVR use suitable level translation; a 1 kΩ resistor from
+AVR TXD to HC-06 RXD and a 2 kΩ resistor from that junction to ground
+reduce 5 V to approximately 3.33 V. The bridge's 3.3 V TXD can normally
+drive AVR RXD directly. Share ground, disconnect the USB-UART adapter,
+and do not drive the module RXD with 5 V logic. Do not use a true RS-232
+adapter. KEY/STATE are not needed.
+
+Pair through Android Bluetooth settings (typical original Linvor factory
+PIN 1234), select Bluetooth and the paired JAC-BM328 device in JAC, and
+connect in Compact mode. The Android console resolves the native SPP service
+using its standard UUID; no manually assigned RFCOMM channel or Android
+baud parameter is necessary. For additional configuration, architecture
+and physical results, see the project's Android Bluetooth documentation
+in `consoles/Android/BLUETOOTH.md` in the [JAC repository](https://github.com/pduke/JAC).
+
+Basic operation passed; extended reliability, power-cycle recovery,
+transport throughput and additional HC-05/HC-06 firmware variations
+remain open.
+
 ## Development history (historical notes)
 
 The following entries describe each increment at the time it was prepared;

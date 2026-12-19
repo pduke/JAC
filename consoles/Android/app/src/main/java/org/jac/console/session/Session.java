@@ -96,6 +96,7 @@ public final class Session {
     }
     // Nonblocking cancellation; worker performs the bounded orderly drain.
     public void stop() { stop = true; }
+    public boolean stopping() { return stop && state != State.DISCONNECTED; }
     public Snapshot snapshot() {
         synchronized (lock) {
             TrafficActivity.Pulse pulse = traffic.snapshot(System.nanoTime());
@@ -124,7 +125,8 @@ public final class Session {
                     overflow = false;
                     connected(link);
                 } catch (IOException | RuntimeException e) {
-                    if (!stop) report("ERROR", "Transport failure (" + e.getClass().getSimpleName() + ")");
+                    if (!stop) report("ERROR", "Transport failure (" + e.getClass().getSimpleName() + ")"
+                            + (e.getMessage() == null ? "" : ": " + e.getMessage()));
                 } finally {
                     traffic.reset();
                     transmit.clear(); pending = 0; overflow = false; presses.clear(); screen.reset(); logPolicy.clear();
