@@ -1,9 +1,9 @@
 # JAC Android — Diagnostics (updates 07–08)
 
-The Android console is an operator console, not a copy of the Linux
-development workstation. It supports full application protocol requests
-as they are implemented, but does not reproduce manual JSON staging,
-injection, simulated errors or test-suite painting.
+Both native consoles now share an operator presentation. Android supports
+application protocol requests as they are implemented, but does not reproduce
+manual JSON staging, injection, simulated errors or test-suite painting.
+Those controls are retained only in the optional Linux developer build.
 
 ## Operator controls
 

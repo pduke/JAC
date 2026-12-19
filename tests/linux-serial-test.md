@@ -1,6 +1,6 @@
 # Linux serial test — JAC 1.0
 
-First test the console without connecting a microcontroller: manual test suites, window geometry and settings must still work. Then upload the updated Arduino `libraries/Arduino/examples/LibrarySmokeTest/LibrarySmokeTest.ino` using the Arduino IDE. Close the IDE serial monitor before connecting JAC. Select the board's actual serial device and 115200 baud, 8 data bits, no parity, one stop bit, no flow control. Select Connect. The console connection indicator blinks while waiting for DATETIME and turns steady green after the console processes the request and queues its reply. The client then paints the test screen. Observe the counter; use Reset counter and Board LED. Diagnostics should contain RX/TX and connection entries, with manual test controls disabled throughout the handshake and live session. Disconnect: the test screen is restored, the LED blinks red, and manual tests become available. Reconnect without resetting the board; the client should request DATETIME again and redraw its current values. Check auto-connect and reconnect separately. On permission errors check the user's serial device group (typically dialout on Debian) and log out/in after any membership change.
+First test window geometry and settings without a microcontroller. For manual test suites use the separate developer executable (make dev; ./.build/dev/jac from consoles/Linux). Then upload the updated Arduino `libraries/Arduino/examples/LibrarySmokeTest/LibrarySmokeTest.ino` using the Arduino IDE. Close the IDE serial monitor before connecting JAC. Select the board's actual serial device and 115200 baud, 8 data bits, no parity, one stop bit, no flow control. Select Connect. The console connection indicator is amber while waiting for DATETIME and turns steady green after the console processes the request and queues its reply. The client then paints the test screen. Observe the counter; use Reset counter and Board LED. Diagnostics should contain RX/TX and connection entries, with any developer test controls disabled throughout the handshake and live session. Disconnect: the application screen is cleared, the LED turns red, and the optional developer executable restores its local test screen. Reconnect without resetting the board; the client should request DATETIME again and redraw its current values. Check auto-connect and reconnect separately. On permission errors check the user's serial device group (typically dialout on Debian) and log out/in after any membership change.
 
 Standalone transport test (no GTK needed), from repository root:
 
@@ -57,7 +57,7 @@ GTK regression checklist:
 - Restart JAC and verify the custom selection and path are restored.
 - Test CONNECT/DISCONNECT and DATETIME over the PTY pair.
 - With auto-reconnect enabled, stop and restart socat and verify reconnection
-  to the same saved alias. Verify Cancel stops retrying.
+  to the same saved alias. Verify Disconnect stops retrying.
 - Switch back to a discovered physical device and verify its saved selection.
 
 The standalone transport regression also exercises opening and reopening a
@@ -76,8 +76,7 @@ was not effective remains unconfirmed.
 The console now precedes serial CONNECT with an empty line to terminate a
 partial incoming reply at the client. All transports retry CONNECT every
 one second until a valid DATETIME request is processed and the reply queued.
-Other valid requests are discarded while waiting; the indicator continues
-blinking, manual testing remains locked, and Cancel closes the transport.
+Other valid requests are discarded while waiting; the indicator remains amber, developer manual testing remains locked, and Disconnect closes the transport.
 The application page is selected only after the DATETIME exchange. No retry
 limit or UNKNOWNID trigger is used. No retries accumulate behind a blocked
 console output queue. The Linux demo already honors CONNECT; the AVR and

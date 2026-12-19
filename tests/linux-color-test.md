@@ -1,5 +1,11 @@
 # Linux color controls test
 
+**Phase 6:** For the local manual commands and test suites in this procedure,
+build and run the separate developer console (`make dev` and
+`./.build/dev/jac` from `consoles/Linux`). The normal operator executable
+does not contain these controls. Do not run both consoles against the same
+client. See [Linux presentation](linux-presentation-test.md).
+
 Select **Color controls** in Communications, click **Paint screen**, and switch to Application. The screen contains two pickers (51, 52), a circular indicator (53), a box (54), and a small static indicator.
 
 1. Check that painting produces no TX ACTION messages or errors.

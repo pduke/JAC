@@ -36,7 +36,7 @@ testing; individual GUI edge cases have not all been separately confirmed.
    Kill the demo and verify the console detects the loss. With auto-reconnect
    enabled, restart the demo and verify the console reconnects.
 5. Try a closed port and an invalid hostname; the GUI should remain
-   responsive. Cancel a pending connection attempt; it must not subsequently
+   responsive. Click Disconnect during a pending connection attempt; it must not subsequently
    attach. Close the console during a connection attempt; check for crashes.
 6. Restart the console and check that TCP host, port and transport settings
    persist. Switch back to USB Serial and verify previous serial settings,

@@ -532,7 +532,9 @@ For first-time pairing, use the same startup command above. No separate
 pairing mode or terminal input is required. The helper makes the powered
 adapter discoverable and pairable and automatically accepts incoming pairing
 requests for the application's lifetime. Scan, select, Pair if necessary,
-confirm on the console if prompted, and Connect. Pairing does not close
+confirm on the console if prompted, and Connect. For an older serial
+module rather than a Pi, see the [legacy PIN pairing guide](../../tests/linux-bluetooth-discovery-test.md#legacy-pin-pairing--phase-6-linux-update-02).
+Pairing does not close
 discovery or require an application restart. Previously paired consoles can
 reconnect directly.
 
@@ -542,7 +544,9 @@ permission to register a default BlueZ agent and change adapter properties;
 exactly one powered adapter is currently supported. Close leftover terminal
 Bluetooth agents before testing. The helper attempts to restore the previous
 adapter settings on exit. Only one paired SPP peer may connect at a time;
-legacy PIN and keyboard passkey methods are not supported. A stopped helper
+the headless **client helper** does not support legacy PIN and keyboard
+passkey methods. This is independent of the newer Linux console pairing
+dialog. A stopped helper
 or BlueZ daemon requires an application restart to restore advertisement;
 application processing continues after helper loss. This is not application
 authentication.

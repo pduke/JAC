@@ -1,5 +1,11 @@
 # Linux console services test
 
+**Phase 6:** For the local manual commands and test suites in this procedure,
+build and run the separate developer console (`make dev` and
+`./.build/dev/jac` from `consoles/Linux`). The normal operator executable
+does not contain these controls. Do not run both consoles against the same
+client. See [Linux presentation](linux-presentation-test.md).
+
 Select **Console services**, click **Paint screen**, and inspect the Application tab. The time zone list (ID 81) should contain sorted zone names, including UTC. Population must not generate TX.
 
 On Communications, choose each request from the dropdown and send it:

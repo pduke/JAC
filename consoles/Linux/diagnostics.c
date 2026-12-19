@@ -14,24 +14,29 @@
 
 #include "diagnostics.h"
 #include <string.h>
+#include "diagnostic-retention.h"
+#ifdef JAC_DEVELOPER_TOOLS
 #include "test-cases.h"
-#define MAX_LINES 1000
-#define MAX_CHARS 2048
+#endif
 struct JacDiagnostics {
     GtkWindow *window;
-    GtkWidget *page, *view, *counter, *enabled, *ignore_errors, *notice;
+    GtkWidget *page, *view, *scroll, *counter, *enabled, *ignore_errors, *connect;
+    JacLogRetention retention;
     GtkTextBuffer *buffer;
     GtkTextMark *log_end; /* Owned by the text buffer; follows appended text. */
     guint64 errors;
     GtkFileChooserNative *chooser;
-    GtkWidget *entry, *combo, *suite;
+    char *pending_save;
+#ifdef JAC_DEVELOPER_TOOLS
+    GtkWidget *entry, *combo, *suite, *notice;
     guint predefined_count;
     gboolean painting, connected;
-    GtkWidget *test_row, *entry_row, *simulate_row, *connect;
+    GtkWidget *test_row, *entry_row, *simulate_row;
     GHashTable *history;
     GQueue manual_history;
     JacReceive receive;
     gpointer receive_data;
+#endif
 };
 static void update_counter(JacDiagnostics *d)
 {
@@ -69,33 +74,43 @@ void jac_diagnostics_log_safe(JacDiagnostics *d, JacLogKind kind, const char *te
         }
     } else {
         char *valid = g_utf8_make_valid(text, -1);
-        char *short_text = g_utf8_substring(valid, 0, MIN((glong)MAX_CHARS, g_utf8_strlen(valid, -1)));
-        for (char *p = short_text; *p; ++p) if (*p == '\n' || *p == '\r') *p = ' ';
-        g_string_append(escaped, short_text);
-        if (g_utf8_strlen(valid, -1) > MAX_CHARS) g_string_append(escaped, " [truncated]");
-        g_free(short_text); g_free(valid);
+        for (char *p = valid; *p; ++p) if (*p == '\n' || *p == '\r') *p = ' ';
+        g_string_append(escaped, valid);
+        g_free(valid);
     }
     GDateTime *now = g_date_time_new_now_local();
-    char *stamp = g_date_time_format(now, "%H:%M:%S");
+    char *clock = g_date_time_format(now, "%H:%M:%S");
+    char *stamp = g_strdup_printf("%s.%03d", clock, g_date_time_get_microsecond(now)/1000);
+    g_free(clock);
     char *line = g_strdup_printf("%s %s: %s", stamp, prefix[kind], escaped->str);
+    size_t length = (size_t)g_utf8_strlen(line, -1);
+    if (length > JAC_LOG_MAX_CHARS) {
+        /* Defensive only: even a fully escaped maximum frame fits. */
+        g_free(line);
+        line = g_strdup_printf("%s %s: [entry exceeds log capacity]", stamp, prefix[kind]);
+        length = (size_t)g_utf8_strlen(line, -1);
+    }
+    GtkAdjustment *adjustment = gtk_scrolled_window_get_vadjustment(GTK_SCROLLED_WINDOW(d->scroll));
+    gboolean follow = !gtk_widget_get_mapped(d->view) ||
+        gtk_adjustment_get_value(adjustment) + gtk_adjustment_get_page_size(adjustment)
+                         >= gtk_adjustment_get_upper(adjustment) - 2.0;
+    size_t cut = jac_log_reserve(&d->retention, length);
+    if (cut) {
+        GtkTextIter start, stop;
+        gtk_text_buffer_get_start_iter(d->buffer, &start);
+        gtk_text_buffer_get_iter_at_offset(d->buffer, &stop, (int)cut);
+        gtk_text_buffer_delete(d->buffer, &start, &stop);
+    }
     GtkTextIter end;
     gtk_text_buffer_get_end_iter(d->buffer, &end);
-    /* Separate entries without leaving a trailing empty display line. */
     if (gtk_text_buffer_get_char_count(d->buffer) > 0)
         gtk_text_buffer_insert(d->buffer, &end, "\n", 1);
     if (kind == JAC_ERROR)
         gtk_text_buffer_insert_with_tags_by_name(d->buffer, &end, line, -1, "error", NULL);
     else gtk_text_buffer_insert(d->buffer, &end, line, -1);
-    int excess = gtk_text_buffer_get_line_count(d->buffer) - MAX_LINES;
-    if (excess > 0) {
-        GtkTextIter start, cut;
-        gtk_text_buffer_get_start_iter(d->buffer, &start);
-        gtk_text_buffer_get_iter_at_line(d->buffer, &cut, excess);
-        gtk_text_buffer_delete(d->buffer, &start, &cut);
-    }
-    /* Scroll after GTK validates the new (possibly wrapped) lines. */
-    gtk_text_view_scroll_to_mark(GTK_TEXT_VIEW(d->view), d->log_end,
-                                 0.0, TRUE, 0.0, 1.0);
+    /* Follow the live tail unless the operator has scrolled up to read. */
+    if (follow) gtk_text_view_scroll_to_mark(GTK_TEXT_VIEW(d->view), d->log_end,
+                                            0.0, TRUE, 0.0, 1.0);
     g_free(line); g_free(stamp); g_date_time_unref(now); g_string_free(escaped, TRUE);
 }
 static void reset_counter(GtkGestureClick *gesture, int n, double x, double y, gpointer data)
@@ -108,7 +123,7 @@ static void clear_log(GtkButton *button, gpointer data)
 {
     (void)button; JacDiagnostics *d = data;
     gtk_text_buffer_set_text(d->buffer, "", -1);
-    gtk_label_set_text(GTK_LABEL(d->notice), "Log cleared.");
+    d->retention = (JacLogRetention){0};
 }
 static void save_response(GtkNativeDialog *dialog, int response, gpointer data)
 {
@@ -116,30 +131,41 @@ static void save_response(GtkNativeDialog *dialog, int response, gpointer data)
     if (response == GTK_RESPONSE_ACCEPT) {
         GFile *file = gtk_file_chooser_get_file(GTK_FILE_CHOOSER(dialog));
         if (file) {
-            GtkTextIter start, end;
-            gtk_text_buffer_get_bounds(d->buffer, &start, &end);
-            char *contents = gtk_text_buffer_get_text(d->buffer, &start, &end, FALSE);
             GError *error = NULL;
-            gboolean ok = g_file_replace_contents(file, contents, strlen(contents), NULL, FALSE,
+            gboolean ok = g_file_replace_contents(file, d->pending_save, strlen(d->pending_save), NULL, FALSE,
                 G_FILE_CREATE_PRIVATE, NULL, NULL, &error);
-            gtk_label_set_text(GTK_LABEL(d->notice), ok ? "Log saved." : "Unable to save log.");
-            if (!ok) jac_diagnostics_log_safe(d, JAC_ERROR, "Unable to save log.");
-            g_clear_error(&error); g_free(contents); g_object_unref(file);
+            if (ok) jac_diagnostics_log_safe(d, JAC_INFO, "Log saved.");
+            else {
+                char *message = g_strdup_printf("Unable to save log: %s", error ? error->message : "Unknown error");
+                jac_diagnostics_log_safe(d, JAC_ERROR, message);
+                GtkWidget *alert = gtk_message_dialog_new(d->window,
+                    GTK_DIALOG_MODAL | GTK_DIALOG_DESTROY_WITH_PARENT,
+                    GTK_MESSAGE_ERROR, GTK_BUTTONS_CLOSE, "%s", message);
+                g_signal_connect_swapped(alert, "response", G_CALLBACK(gtk_window_destroy), alert);
+                gtk_window_present(GTK_WINDOW(alert));
+                g_free(message);
+            }
+            g_clear_error(&error); g_object_unref(file);
         }
     }
     d->chooser = NULL;
+    g_clear_pointer(&d->pending_save, g_free);
     g_object_unref(dialog);
 }
 static void save_log(GtkButton *button, gpointer data)
 {
     (void)button; JacDiagnostics *d = data;
     if (d->chooser) return;
+    GtkTextIter start, end;
+    gtk_text_buffer_get_bounds(d->buffer, &start, &end);
+    d->pending_save = gtk_text_buffer_get_text(d->buffer, &start, &end, FALSE);
     d->chooser = gtk_file_chooser_native_new("Save communications log", d->window,
         GTK_FILE_CHOOSER_ACTION_SAVE, "Save", "Cancel");
     gtk_file_chooser_set_current_name(GTK_FILE_CHOOSER(d->chooser), "jac-log.txt");
     g_signal_connect(d->chooser, "response", G_CALLBACK(save_response), d);
     gtk_native_dialog_show(GTK_NATIVE_DIALOG(d->chooser));
 }
+#ifdef JAC_DEVELOPER_TOOLS
 static void submit_line(GtkWidget *widget, gpointer data)
 {
     (void)widget;
@@ -220,6 +246,13 @@ static void test_error(GtkButton *button, gpointer data)
     (void)button;
     jac_diagnostics_log_safe(data, JAC_ERROR, "TEST: UNKNOWNID (simulated protocol error) | Request: {\"REQ\":\"GETSWITCH\",\"ID\":\"999\"}");
 }
+#else
+/* The operator binary exposes no manual request controls. These hooks
+ * remain harmless for the shared application/session implementation. */
+void jac_diagnostics_remember(JacDiagnostics *d, const char *line) { (void)d; (void)line; }
+void jac_diagnostics_set_receiver(JacDiagnostics *d, JacReceive receive, gpointer data)
+{ (void)d; (void)receive; (void)data; }
+#endif
 static GtkWidget *add_button(GtkWidget *row, const char *name, GCallback callback, JacDiagnostics *d)
 {
     GtkWidget *b = gtk_button_new_with_label(name);
@@ -243,9 +276,17 @@ JacDiagnostics *jac_diagnostics_new(GtkWindow *window)
     d->ignore_errors = gtk_check_button_new_with_label("Ignore errors");
     gtk_widget_set_tooltip_text(d->ignore_errors, "Hide error entries, which may contain sensitive values (saved between sessions); the error counter still increments.");
     gtk_box_append(GTK_BOX(row), d->ignore_errors);
+    row = gtk_box_new(GTK_ORIENTATION_HORIZONTAL, 8);
+    gtk_box_set_homogeneous(GTK_BOX(row), TRUE);
+    gtk_box_append(GTK_BOX(d->page), row);
     add_button(row, "Clear", G_CALLBACK(clear_log), d);
-    add_button(row, "Save…", G_CALLBACK(save_log), d);
-    GtkWidget *scroll = gtk_scrolled_window_new();
+    add_button(row, "Save", G_CALLBACK(save_log), d);
+    d->connect = gtk_button_new_with_label("Connect");
+    gtk_widget_set_sensitive(d->connect, FALSE);
+    gtk_box_append(GTK_BOX(row), d->connect);
+    GtkWidget *scroll = d->scroll = gtk_scrolled_window_new();
+    gtk_scrolled_window_set_policy(GTK_SCROLLED_WINDOW(scroll), GTK_POLICY_NEVER, GTK_POLICY_AUTOMATIC);
+    gtk_scrolled_window_set_propagate_natural_height(GTK_SCROLLED_WINDOW(scroll), FALSE);
     gtk_widget_set_vexpand(scroll, TRUE);
     gtk_box_append(GTK_BOX(d->page), scroll);
     d->view = gtk_text_view_new();
@@ -259,7 +300,8 @@ JacDiagnostics *jac_diagnostics_new(GtkWindow *window)
     gtk_text_buffer_get_end_iter(d->buffer, &log_end);
     /* Right gravity keeps the mark at the end when text is appended. */
     d->log_end = gtk_text_buffer_create_mark(d->buffer, NULL, &log_end, FALSE);
-    gtk_text_buffer_create_tag(d->buffer, "error", "foreground", "#c01c28", "weight", PANGO_WEIGHT_BOLD, NULL);
+    gtk_text_buffer_create_tag(d->buffer, "error", "foreground", "#c92e35", NULL);
+#ifdef JAC_DEVELOPER_TOOLS
     row = gtk_box_new(GTK_ORIENTATION_HORIZONTAL, 8);
     gtk_box_append(GTK_BOX(d->page), row);
     d->test_row = row;
@@ -292,18 +334,13 @@ JacDiagnostics *jac_diagnostics_new(GtkWindow *window)
     gtk_box_append(GTK_BOX(row), d->simulate_row);
     add_button(d->simulate_row, "Test error", G_CALLBACK(test_error), d);
     add_button(d->simulate_row, "Test info", G_CALLBACK(test_info), d);
-    GtkWidget *spacer = gtk_box_new(GTK_ORIENTATION_HORIZONTAL, 0);
-    gtk_widget_set_hexpand(spacer, TRUE);
-    gtk_box_append(GTK_BOX(row), spacer);
-    d->connect = gtk_button_new_with_label("Connect");
-    gtk_widget_set_sensitive(d->connect, FALSE);
-    gtk_box_append(GTK_BOX(row), d->connect);
     d->notice = gtk_label_new("Manual test mode — commands are processed locally; no AVR connection.");
     gtk_label_set_wrap(GTK_LABEL(d->notice), TRUE);
     gtk_label_set_xalign(GTK_LABEL(d->notice), 0);
     gtk_box_append(GTK_BOX(d->page), d->notice);
     g_signal_connect(d->suite, "changed", G_CALLBACK(select_suite), d);
     gtk_combo_box_set_active(GTK_COMBO_BOX(d->suite), JAC_DEFAULT_SUITE);
+#endif
     d->counter = gtk_label_new(NULL);
     gtk_widget_set_tooltip_text(d->counter, "Double-click to reset error count");
     GtkGesture *click = gtk_gesture_click_new();
@@ -329,15 +366,22 @@ void jac_diagnostics_free(JacDiagnostics *d)
         gtk_native_dialog_hide(GTK_NATIVE_DIALOG(d->chooser));
         g_object_unref(d->chooser);
     }
+#ifdef JAC_DEVELOPER_TOOLS
     g_hash_table_destroy(d->history);
     g_queue_clear_full(&d->manual_history, g_free);
+#endif
+    g_free(d->pending_save);
     g_free(d);
 }
 
 void jac_diagnostics_set_connected(JacDiagnostics *d, gboolean connected) {
+#ifdef JAC_DEVELOPER_TOOLS
     d->connected=connected;
     gtk_widget_set_sensitive(d->test_row,!connected);
     gtk_widget_set_sensitive(d->entry_row,!connected);
     gtk_widget_set_sensitive(d->simulate_row,!connected);
     gtk_label_set_text(GTK_LABEL(d->notice),connected?"Live communications — manual testing disabled.":"Manual test mode — commands are processed locally; no AVR connection.");
+#else
+    (void)d; (void)connected;
+#endif
 }

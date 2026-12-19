@@ -1,5 +1,11 @@
 # Linux console edit-field tests
 
+**Phase 6:** For the local manual commands and test suites in this procedure,
+build and run the separate developer console (`make dev` and
+`./.build/dev/jac` from `consoles/Linux`). The normal operator executable
+does not contain these controls. Do not run both consoles against the same
+client. See [Linux presentation](linux-presentation-test.md).
+
 Use only dummy values in manual test mode: the manual REQ entry itself is visible on screen. Enable Log communications. Send each JSON object separately.
 
 ## Create fields

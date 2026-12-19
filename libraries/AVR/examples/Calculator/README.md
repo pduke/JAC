@@ -319,8 +319,9 @@ approximate minimum untouched SRAM since reset, not instantaneous free SRAM.
 LTO remains optional; use LTO=1 for the BM168 build and verify flash fit.
 
 Draft 0.21: the calculator sends SETTITLE after the handshake using
-`jac_settitle_P(PSTR(CALC_NAME))`. Ctrl+J toggles navigation locally and
-the operator's choice survives reconnects. A draft 0.21 console is required.
+`jac_settitle_P(PSTR(CALC_NAME))`. The title bar chevron toggles navigation
+locally and the operator's choice survives reconnects and restarts on the
+Phase 6 consoles. A draft 0.21 console is required.
 Calculator arithmetic, timing, benchmark and SRAM watermark are unchanged.
 Previous hardware size measurements refer to draft 0.20; rebuild and measure
 both chips, but no ATmega168 hardware swap is required for this increment.

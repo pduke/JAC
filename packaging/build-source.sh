@@ -14,7 +14,7 @@ case ${1:-} in
             protocol/JAC-Protocol.md docs/Client-Applications-and-Security.md
             assets/icons/jac-icon* "$component"/*.c "$component"/*.h
             "$component"/Makefile "$component"/assets/* "$component"/packaging/*
-            libraries/Linux/jac-rfcomm-socket.h libraries/common/jac-client-keywords.h tests/linux-*.md tests/linux-*-transport-test.c tests/linux-compact-test.c)
+            libraries/Linux/jac-rfcomm-socket.h libraries/common/jac-client-keywords.h tests/linux-*.md tests/linux-*-transport-test.c tests/linux-compact-test.c tests/linux-log-retention-test.c tests/linux-bluetooth-pairing-test.c)
         ;;
     client)
         component=libraries/Linux

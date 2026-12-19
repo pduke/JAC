@@ -1,5 +1,11 @@
 # JAC 1.0 — Manual test suites
 
+**Phase 6:** For the local manual commands and test suites in this procedure,
+build and run the separate developer console (`make dev` and
+`./.build/dev/jac` from `consoles/Linux`). The normal operator executable
+does not contain these controls. Do not run both consoles against the same
+client. See [Linux presentation](linux-presentation-test.md).
+
 Author: Paul Duke · Created: 2026-11-30 · License: MIT
 
 1. Start JAC with auto-connect disabled. Verify Configuration (connection
@@ -62,7 +68,7 @@ the navigation changes.
 7. Exercise SETTITLE with a custom title on the live screen. Lose the
    connection; prior test title is restored and visibility remains unchanged.
    Reconnect; verify the new title and unchanged navigation visibility.
-   Repeat with controls hidden and visible. Ctrl+J alone toggles visibility.
+   Repeat with controls hidden and visible. The title bar chevron alone toggles visibility.
 8. Close the console while connected (with a parked test screen), and while
    disconnected. Check for GTK warnings or crashes.
 
@@ -76,7 +82,7 @@ edge cases above have not all been separately confirmed.
 ## CONNECT/DATETIME handshake (all transports)
 
 With a transport open but no responding client, verify that the connection
-indicator blinks, status says Waiting for DATETIME, and manual testing is
+indicator is steady amber, status says Waiting for DATETIME, and manual testing is
 locked. Observe repeated CONNECT notifications about one second apart,
 including after ten seconds without a response. Send a valid SETTEXT before
 DATETIME and verify no controls or UNKNOWNID errors result. Send an invalid
@@ -84,7 +90,7 @@ DATETIME request (e.g. an unexpected field) and verify it does not finish the
 handshake. Send a valid DATETIME request and verify the reply is queued,
 retries stop, the indicator becomes green and Application is selected.
 Send BLANK and draw a screen, then request DATETIME again during normal
-operation and verify it does not clear the screen. Cancel while waiting and
+operation and verify it does not clear the screen. Disconnect while waiting and
 verify retry stops and manual testing returns. Repeat over serial, TCP/IP and
 Bluetooth, including automatic reconnect and automatic application page selection. Physical UART adapter recovery with the new handshake passed on December 12 using the GTK console. The full checklist and post-change physical checks of the other transports remain open; earlier transport tests passed before the handshake change.
 

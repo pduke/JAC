@@ -560,7 +560,7 @@ static const char *const suite_11_paint[] = {
     "{\"REQ\":\"BLANK\"}",
     "{\"REQ\":\"ADDTEXT\",\"TEXT\":\"Console Presentation Test\",\"SIZE\":\"LARGE\"}",
     "{\"REQ\":\"NEWLINE\"}",
-    "{\"REQ\":\"ADDTEXT\",\"TEXT\":\"Ctrl+J toggles navigation.\"}",
+    "{\"REQ\":\"ADDTEXT\",\"TEXT\":\"The title bar chevron toggles navigation.\"}",
     NULL
 };
 static const char *const suite_11_requests[] = {

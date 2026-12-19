@@ -77,12 +77,72 @@ the [Android console README](../consoles/Android/README.md) and
 [GUI notes](../consoles/Android/GUI.md). No Android-specific changes have
 been made in the Linux calculator, common client libraries or wire protocol.
 
+## Shared operator presentation — Linux update 01
+
+After the Android transport milestone, the Linux GTK4 console adopts the
+Android operator interface. The normal build has a permanent titlebar
+chevron, a remembered compact-toolbar setting, connection/TX/RX LEDs with
+the same colors and relative sizes, and a long, wrapped scrolling log.
+The logging and Ignore errors preferences, independent error count, Save,
+Clear and connection shortcut are retained. Full entries use millisecond
+timestamps and a bounded 1000-entry/1 Mi-character retention budget;
+old entries are removed whole. GTK native file saving substitutes for
+Android sharing. Normal window-manager buttons remain available.
+
+The original manual REQ history, screen painting and simulated events
+remain in an optional `make dev` executable under `.build/dev/jac`, with
+a separate application ID and preferences. Normal packages build only
+the operator executable. The session engine and client protocol are
+unchanged. Pure C log retention and existing serial, TCP and Bluetooth
+socket regression tests passed; the actual GTK build, interaction tests
+and refreshed distribution builds remain pending on the i5.
+
+## Linux legacy Bluetooth pairing — update 02
+
+On December 19, the i5 could communicate with the Pi Zero and the Android
+phone could communicate with the AVR + HC-06, but Linux graphical pairing
+with the AVR did not complete. BlueZ reported LegacyPairing: yes and
+Paired: no for JAC-BM328. With the terminal KeyboardOnly agent and PIN 1234,
+pairing succeeded and the operator reported normal calculator operation
+from Linux JAC. The console transport did not require changes.
+
+Update 02 adds a masked manual PIN field for RequestPinCode, preserving
+modern confirmation and explicit authorization. The actual BlueZ method
+determines the prompt, including numeric passkey entry if requested. The
+existing agent capability is retained for modern devices; legacy
+discovery results select KeyboardOnly. No PIN is stored or attempted
+automatically. Documentation recommends trying 1234 first and 0000
+second for factory-default serial modules. The 31 pure C pairing checks,
+Agent1 signature check, log retention and existing serial/TCP/RFCOMM
+socket tests passed. The operator subsequently verified native graphical
+PIN pairing of JAC-BM328 on the i5 and reported very fast reconnection.
+
+See [Linux legacy PIN pairing](../tests/linux-bluetooth-discovery-test.md#legacy-pin-pairing--phase-6-linux-update-02).
+
+## Linux paired-device connection guard — update 03
+
+The operator requested visible PIN/passkey entry and preventing connection
+attempts before pairing. Both Connection/Device and Diagnostics Connect
+buttons now use the selected address's actual BlueZ Paired property, on
+the same first powered adapter used by Scan. An asynchronous ObjectManager
+client follows BlueZ changes; no new runtime dependencies or changes to
+SPP, the JAC protocol, client libraries, TCP or serial. Previously paired
+saved devices remain eligible at startup without a scan. An unpaired
+device cancels a pending automatic attempt; an active connection can
+still be disconnected. The PIN/passkey is visible while typing, then
+cleared as before and never saved or logged. Factory PIN guidance remains
+1234 first, 0000 second.
+
+The 41 pure C pairing checks and existing log and socket tests passed.
+GTK compilation and physical verification of the update 03 behavior
+are pending on the i5.
+
 ## Before JAC 1.0
 
 1. Complete Android protocol and widget/service compatibility; integrate
    edit-field redaction and verify the operator diagnostics/export functions.
    Manual command staging, injection and development test suites remain
-   Linux-only. Continue physical acceptance and minor
+   in the optional Linux developer executable, separate from the operator UI. Continue physical acceptance and minor
    presentation refinements. Complete broader regression of native Bluetooth Classic SPP with the
    standard SPP UUID and SDP discovery (no hardcoded RFCOMM channel), and
    verify the new USB serial transport with device permission, attach/detach

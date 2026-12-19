@@ -54,3 +54,21 @@ dist-source:
 test-compact: | $(BUILD)
 	$(CC) -std=c99 -Wall -Wextra -Werror $(shell $(PKG_CONFIG) --cflags libcjson) ../../tests/linux-compact-test.c protocol.c $(shell $(PKG_CONFIG) --libs libcjson) -o $(BUILD)/compact-test
 	$(BUILD)/compact-test
+
+
+# Optional local development console; never used to build the shipped binary.
+# A separate build directory, application ID and preferences isolate it.
+.PHONY: dev test-log-retention
+dev:
+	$(MAKE) BUILD=.build/dev TARGET=.build/dev/jac CPPFLAGS="$(CPPFLAGS) -DJAC_DEVELOPER_TOOLS" all
+
+# Pure C log retention test: no graphical display or GTK headers required.
+test-log-retention: | $(BUILD)
+	$(CC) -std=c99 -Wall -Wextra -Werror ../../tests/linux-log-retention-test.c -o $(BUILD)/log-retention-test
+	$(BUILD)/log-retention-test
+
+# No Bluetooth controller or GTK development libraries needed.
+.PHONY: test-bluetooth-pairing
+test-bluetooth-pairing: | $(BUILD)
+	$(CC) -std=c99 -Wall -Wextra -Werror ../../tests/linux-bluetooth-pairing-test.c -o $(BUILD)/bluetooth-pairing-test
+	$(BUILD)/bluetooth-pairing-test

@@ -196,7 +196,8 @@ previous 2 Mbaud configuration remains available for wired experiments.
 See the [AVR calculator build and test notes](../../libraries/AVR/examples/Calculator/README.md).
 
 After programming and connecting the bridge, pair JAC-BM328 through
-Android Bluetooth settings (the original Linvor firmware normally uses
-a default PIN of 1234). Select the paired device inside JAC and Connect,
+Android Bluetooth settings. For a factory-default legacy module try PIN
+1234 first, then 0000 if rejected; use the configured PIN if changed. The
+original Linvor module in our bench setup accepted 1234. Select the paired device inside JAC and Connect,
 using Compact JSON. Keep the default PIN only for a controlled bench test;
 choose an appropriate pairing configuration for actual installations.

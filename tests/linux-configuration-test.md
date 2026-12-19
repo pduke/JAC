@@ -1,6 +1,8 @@
 # Linux configuration — initial UI test
 
-This increment does not open a serial port. Connect is intentionally disabled.
+Historical initial UI increment: it did not open a serial port and Connect
+was intentionally disabled. For current operator behavior see
+[Linux presentation](linux-presentation-test.md).
 
 1. Open Configuration; check defaults 115200, 8 data bits, no parity,
    one stop bit, no flow control, both automatic connection options off.

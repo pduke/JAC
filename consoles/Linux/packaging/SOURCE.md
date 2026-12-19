@@ -21,5 +21,14 @@ For a per-user desktop launcher (requires Python 3), run
 Debian package install `dpkg-dev` and run `make -C consoles/Linux deb` instead.
 See `consoles/Linux/packaging/README.md` for packaging and cross-build details.
 
+The default build is the operator console. For disconnected manual protocol
+requests, test suite painting and simulated errors only, run
+`make -C consoles/Linux dev` followed by `./consoles/Linux/.build/dev/jac`.
+This local developer executable has separate preferences and is not part of
+the Debian binary packages. Run `make -C consoles/Linux test-log-retention`
+for the host-only retention regression. Run
+`make -C consoles/Linux test-bluetooth-pairing` for host-only PIN and
+passkey validation checks.
+
 The client library is available in a separate source archive. The complete
 project, other platforms and development history are at https://github.com/pduke/JAC.

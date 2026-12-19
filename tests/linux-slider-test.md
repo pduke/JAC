@@ -1,5 +1,11 @@
 # JAC 1.0 — Slider and diagnostics tests
 
+**Phase 6:** For the local manual commands and test suites in this procedure,
+build and run the separate developer console (`make dev` and
+`./.build/dev/jac` from `consoles/Linux`). The normal operator executable
+does not contain these controls. Do not run both consoles against the same
+client. See [Linux presentation](linux-presentation-test.md).
+
 Author: Paul Duke · Created: 2026-11-30 · License: MIT
 
 The Communications entry is now editable with a drop-down of predefined

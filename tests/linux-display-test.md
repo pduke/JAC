@@ -1,5 +1,11 @@
 # Linux display command smoke test
 
+**Phase 6:** For the local manual commands and test suites in this procedure,
+build and run the separate developer console (`make dev` and
+`./.build/dev/jac` from `consoles/Linux`). The normal operator executable
+does not contain these controls. Do not run both consoles against the same
+client. See [Linux presentation](linux-presentation-test.md).
+
 Enter each line separately into Communications / Send REQ. Switch to Application to inspect the result.
 
 ```json

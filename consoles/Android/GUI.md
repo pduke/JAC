@@ -47,7 +47,7 @@ The 48 dp expanded toolbar has the connection and activity LEDs at the
 left, the 16 sp client-supplied title in the middle, and navigation icons
 at the right in Linux order: Application, Diagnostics, Connection / Device.
 The rightmost chevron hides or restores both navigation icons and the
-bottom status line, like Ctrl+J in the Linux console. The 32 dp compact
+bottom status line, matching the updated Linux console. The 32 dp compact
 toolbar retains the LEDs, title and chevron. The choice is saved across
 launches; first launch defaults to expanded. Toggling does not rebuild
 the client screen, navigate away from the selected page or reconnect.

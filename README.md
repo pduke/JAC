@@ -159,6 +159,16 @@ for prerequisites, limitations and hardware verification. Device discovery
 and selection, pairing with terminal authentication agents, and subsequent
 native communication were verified on December 11. JAC now provides its own
 temporary graphical confirmation agent, physically verified on December 11.
+Phase 6 Linux update 02 adds legacy PIN entry for serial modules; for a
+factory-default HC-05/HC-06, try 1234 first, then 0000 if rejected. These
+are examples only, not JAC defaults or automatic attempts. See the
+[legacy PIN pairing guide](tests/linux-bluetooth-discovery-test.md#legacy-pin-pairing--phase-6-linux-update-02).
+Terminal and in-JAC graphical PIN pairing with subsequent BM328 calculator
+operation passed on December 19; reconnecting to the bonded module was
+reported very fast. Linux update 03 makes PIN/passkey entry visible and
+enables both Connect buttons only for a Bluetooth address currently paired
+in BlueZ. Saved pairings work without rescanning. See the
+[update 03 verification checklist](tests/linux-bluetooth-discovery-test.md#paired-device-connection-guard--phase-6-linux-update-03).
 Standard SPP service registration, automatic channel lookup with retry,
 headless automatic pairing acceptance in temporary pairing mode, and
 reconnection after application restart were verified on December 11. The
@@ -291,9 +301,11 @@ sessions. Ignore errors also remembers its setting, defaults to unchecked
 when absent and is restored before automatic connection. Connection events
 and error counting remain unchanged. The operator verified persistence on
 paul-i5 on December 16, 2026.
-Navigation and bottom status controls start hidden and Ctrl+J toggles them
-without changing the current page. Only the operator controls visibility,
-independently of connection and reconnect events. The three LEDs stay visible.
+In Phase 6, both consoles use the title bar chevron to show or hide
+navigation and the bottom status line. The operator preference is saved,
+defaulting to expanded when absent. Toggling does not change the selected
+page or transport session. The three LEDs stay visible. The old Ctrl+J
+shortcut is retired in the Linux operator and developer consoles.
 Clients now use SETTITLE, not SETMODE, in either JSON representation. Rebuild
 the console and libraries together; the old command is deliberately rejected.
 The historical flash/SRAM and calculation timing measurements above must
@@ -400,6 +412,22 @@ tests, distribution integration, repeatable target-specific build rules,
 clean-machine acceptance and release review remain pending. No official
 release is being published.
 
+## Phase 6 — common operator presentation
+
+**One JAC. Two native consoles. Three transports.**
+
+The first Linux Phase 6 update adopts the Android operator presentation:
+client title, connection/TX/RX indicators, three navigation icons, a
+persistent collapse/expand chevron, and full-height scrolling diagnostics.
+Native GTK window controls and the desktop file-save workflow remain.
+Manual staging, command injection, screen-paint suites and simulated
+errors are excluded from the ordinary Linux executable; developers can
+still build the separate test console with `make dev` in `consoles/Linux`.
+The installed binary, embedded libraries and wire protocol do not require
+developer mode. See [Linux presentation and acceptance](tests/linux-presentation-test.md)
+for build and test steps. The new GTK interface remains pending physical
+build and acceptance on the operator's development machine.
+
 ## Phase 6 Android console milestone — December 17, 2026
 
 <img src="consoles/Android/images/oneplus-calculator-update05.webp" alt="JAC Android development update 05 rendering the native Linux scientific calculator on a OnePlus phone" width="40%" align="right">
@@ -424,7 +452,7 @@ line in update 06.
 The title bar retains connection, TX and RX indicators. The three
 navigation icons are ordered Application, Diagnostics, Connection / Device.
 A right-hand chevron toggles the navigation and bottom status/error line
-together, analogous to Ctrl+J on Linux. The preference is saved between
+together, as on the updated Linux console. The preference is saved between
 launches. No change to the wire protocol is required.
 
 The independent Java suites passed 603 checks: protocol 433, screen
@@ -439,7 +467,7 @@ Update 07 adds Android operator diagnostics: full optional RX/TX JSON,
 persistent logging/ignore-error controls, an independent running error
 counter, Clear, Save and Share through the native Android chooser.
 Manual protocol staging, injection and development test suites remain
-Linux console tools. See the [Android diagnostic behavior](consoles/Android/DIAGNOSTICS.md)
+available in a separate, optional Linux developer build. See the [Android diagnostic behavior](consoles/Android/DIAGNOSTICS.md)
 for retention, redaction and acceptance tests.
 Physical Save and Share tests passed on the OnePlus. The operator also
 verified normal disconnect and recovery after screen-off sleep, with the

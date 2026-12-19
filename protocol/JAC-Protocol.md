@@ -36,7 +36,7 @@ Every object contains exactly one of these direction identifiers. The names iden
 
 Messages are processed in receive order. Communication is asynchronous and does not require routine acknowledgments or transaction numbers. The Linux console accepts LF and CRLF, ignores empty lines, and limits each incoming JSON message to 65,536 bytes (excluding the line ending). An overlong line or embedded NUL is rejected once and discarded through the next LF. Incomplete input and any remaining queued output are discarded on disconnection; orderly closure attempts to drain output first. Input must be valid UTF-8. The console must not assume unlimited receive capacity on the embedded device.
 
-A DATETIME exchange establishes application-level readiness on every new transport connection. BLANK remains an ordinary request without an acknowledgment. USB serial uses the user-configured driver settings (default 115200 8N1, no flow control). The console ignores otherwise valid non-DATETIME requests until the exchange succeeds; manual test mode is unaffected.
+A DATETIME exchange establishes application-level readiness on every new transport connection. BLANK remains an ordinary request without an acknowledgment. USB serial uses the user-configured driver settings (default 115200 8N1, no flow control). The console ignores otherwise valid non-DATETIME requests until the exchange succeeds; the optional Linux developer console’s local test mode is unaffected.
 
 ### 2.1 Connection lifecycle notifications
 
@@ -69,7 +69,8 @@ platform identifiers can be introduced by extending the dictionary.
 ```
 
 The console uses readable verbose JSON for routine diagnostics and local
-manual testing in both modes, with the existing password redaction rules.
+manual testing in the optional Linux developer build, in both modes,
+with the existing password redaction rules.
 Compact input that cannot be decoded is reported using its offending wire
 text; errors after successful decoding show the expanded request. The
 65,536-byte limit applies to incoming wire messages and their expanded form.
@@ -451,10 +452,13 @@ required (a string, including an empty string); no additional fields are allowed
 The request does not change the visible page, navigation visibility or bottom
 status controls and produces no reply. The startup title is JAC 1.0. A live
 connection starts with that title until the client sets its own; disconnection
-restores the previous local test title.
+restores the default title (or the previous local test title in the optional
+Linux developer build).
 
-Navigation and bottom status controls start hidden. The operator toggles them
-with Ctrl+J; this does not change the visible page or send a protocol message.
+Navigation and bottom status controls default to expanded if no preference
+has been saved. The operator toggles them with the title bar chevron; the
+preference persists and this does not change the visible page or send a
+protocol message.
 Connection, disconnection, reconnection and screen painting never change this
 visibility choice. Connection and activity LEDs and normal window controls
 remain visible. The existing handshake and automatic page selection are unchanged.

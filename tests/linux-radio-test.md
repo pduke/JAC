@@ -1,5 +1,11 @@
 # Linux radio group test
 
+**Phase 6:** For the local manual commands and test suites in this procedure,
+build and run the separate developer console (`make dev` and
+`./.build/dev/jac` from `consoles/Linux`). The normal operator executable
+does not contain these controls. Do not run both consoles against the same
+client. See [Linux presentation](linux-presentation-test.md).
+
 Select Radio groups and Paint screen. Expect no errors or unsolicited TX during painting. Group 61 is horizontal, with Medium (63) initially selected; group 65 is vertical and initially empty.
 
 - Click Slow: expect `{"REP":"ACTION","ID":"61","SELECTED":"62"}` only.
