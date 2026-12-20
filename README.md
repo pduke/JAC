@@ -32,6 +32,22 @@ no file-transfer protocol or implementation is planned for the current release.
 The long-term value of JAC will be measured not by the amount of code we
 write, but by what other people are able to accomplish with it.
 
+## JAC application naming
+
+Applications have a descriptive name and a short lowercase identifier.
+Use the same identifier across platforms, with a platform suffix for each
+implementation, example directory, primary Arduino sketch, and executable
+or firmware name.
+
+| Application | Native AVR | Arduino | Native Linux |
+| --- | --- | --- | --- |
+| JAC Scientific Calculator (jcalc) | `jcalc-avr` | `jcalc-arduino` | `jcalc-linux` |
+| JAC Library Smoke Test (jsmoke) | `jsmoke-avr` | `jsmoke-arduino` | `jsmoke-linux` |
+
+Choose the actual processor or board using the platform's existing build
+options. The standalone initial serial test in `examples/SerialSmokeTest`
+is independent of the JAC client libraries and is not a jsmoke implementation.
+
 ## Linux development setup
 
 On Debian and Raspberry Pi OS, install the recommended development toolkit:
@@ -179,13 +195,13 @@ On December 12, USB gadget serial (including cable removal/reinsertion), TCP/IP 
 
 ## Scientific calculator — development example
 
-The [native AVR Calculator](libraries/AVR/examples/Calculator/README.md)
+The [native AVR Calculator](libraries/AVR/examples/jcalc-avr/README.md)
 (BM328 / BM168) demonstrates a complete client-defined scientific calculator:
 weighted layouts, colored controls, dynamic styling, scientific notation,
 memory, hardware information, calculation timing and the Easy as π integer
 benchmark. All calculations execute on the client, with no calculator-specific
 console or protocol changes. The AVR calculator is a neighbor of
-LibrarySmokeTest and retains its state and active screen on reconnection.
+`jsmoke-avr` and retains its state and active screen on reconnection.
 
 December 13–14, 2026: BM328 and the original NerdKits BM168 passed physical
 calculator testing. The complete BM168 build with LTO and SRAM monitoring
@@ -199,7 +215,7 @@ buffer at 7.3728 MHz, and at **1152000 baud** with the same buffer at
 reported 268 bytes of untouched SRAM and nearly instantaneous screen painting.
 This is ten times the original serial line rate, with no AVR source changes
 required for the baud experiments. See the [calculator results and build
-instructions](libraries/AVR/examples/Calculator/README.md) for the test matrix
+instructions](libraries/AVR/examples/jcalc-avr/README.md) for the test matrix
 and limitations. The Arduino Nano, Pico 2 W, ESP32 and seven Linux systems have passed
 physical calculator demonstrations (see milestones below). Clean-machine
 acceptance and release review remain open.
@@ -226,7 +242,7 @@ wire byte counts and paint timings have not yet been measured.
 
 ## Arduino calculator milestone — December 15, 2026
 
-The [Arduino Calculator](libraries/Arduino/examples/Calculator/README.md) is
+The [Arduino Calculator](libraries/Arduino/examples/jcalc-arduino/README.md) is
 a separate, self-contained sketch. Standard Arduino IDE ZIP-library installation,
 compilation and upload were verified on a classic ATmega328P Nano at 16 MHz,
 115200 baud and Verbose JSON. Update 02 identifies the Nano correctly in the
@@ -287,7 +303,7 @@ not measured sustained throughput. The Nano did not reliably synchronize
 at this rate even with 128- and 256-byte RX buffers. The experiment did not
 isolate the responsible bottleneck. The BM328 result is a hardware-tested
 development milestone, not a guarantee of sustained throughput or reliability.
-See the [native AVR calculator](libraries/AVR/examples/Calculator/README.md)
+See the [native AVR calculator](libraries/AVR/examples/jcalc-avr/README.md)
 for the reproducible build.
 
 ## Operator-controlled presentation (draft 0.21)
@@ -317,10 +333,10 @@ Broader GTK/theme and transport regression testing remains open.
 
 ## Phase 5 Linux calculator milestone — December 16, 2026
 
-<img src="libraries/Linux/examples/Calculator/images/pi-5-calculator.webp" alt="JAC scientific calculator running on Raspberry Pi 5" width="40%" align="right">
+<img src="libraries/Linux/examples/jcalc-linux/images/pi-5-calculator.webp" alt="JAC scientific calculator running on Raspberry Pi 5" width="40%" align="right">
 
-The [Linux scientific calculator](libraries/Linux/examples/Calculator/README.md)
-runs as a separate C application alongside LibrarySmokeTest and links against
+The [Linux scientific calculator](libraries/Linux/examples/jcalc-linux/README.md)
+runs as a separate C application alongside `jsmoke-linux` and links against
 the installed `jac-client-dev` library using pkg-config. It preserves the
 microcontroller demo's screens, button layout, color scheme, arithmetic
 engine, input capacity and Easy as π benchmark. The Linux application
@@ -340,7 +356,7 @@ The Pi 5 finished the 50-digit calculation in 49.463 µs, close to
 the processor-specific i5 result of 47.931 µs. The Pi 2 and Pi 3 benefited
 substantially from processor-specific builds that enabled hardware integer
 division rather than ARMv6-compatible software division. See the
-[Linux calculator README](libraries/Linux/examples/Calculator/README.md)
+[Linux calculator README](libraries/Linux/examples/jcalc-linux/README.md)
 for compiler flags, initial and final measurements, hardware photographs
 and screenshots.
 
@@ -348,7 +364,7 @@ and screenshots.
 
 ## Phase 5 microcontroller milestone — December 16, 2026
 
-<img src="libraries/Arduino/examples/Calculator/images/pico-2w-hardware.webp" alt="Pico 2 W connected by native USB on a breadboard" width="40%" align="right">
+<img src="libraries/Arduino/examples/jcalc-arduino/images/pico-2w-hardware.webp" alt="Pico 2 W connected by native USB on a breadboard" width="40%" align="right">
 
 The Raspberry Pi Pico 2 W (RP2350, Cortex-M33, 150 MHz) and original ESP32
 (Xtensa LX6, 240 MHz) ran the same Arduino calculator and installed JACClient
@@ -360,7 +376,7 @@ IDE build measured 4916 µs.
 
 <br clear="all">
 
-<img src="libraries/Arduino/examples/Calculator/images/esp32-hardware.webp" alt="ESP32-WROOM-32 development board with CP2102 USB-UART" width="40%" align="right">
+<img src="libraries/Arduino/examples/jcalc-arduino/images/esp32-hardware.webp" alt="ESP32-WROOM-32 development board with CP2102 USB-UART" width="40%" align="right">
 
 The ESP32 measured 1048 µs with the CLI -O3 build and 1091 µs with the IDE
 build. Screen painting improved at 921600 baud compared with 115200; occasional
@@ -369,7 +385,7 @@ The operator subsequently confirmed normal operation at 921600 baud and
 attributed the earlier communication difficulty to an overly high experimental
 baud rate. Routine transport regression testing remains part of release review.
 Wi-Fi/TCP and Bluetooth demonstrations on both microcontrollers are deferred
-until after 1.0. See the [Arduino calculator README](libraries/Arduino/examples/Calculator/README.md)
+until after 1.0. See the [Arduino calculator README](libraries/Arduino/examples/jcalc-arduino/README.md)
 for build settings, photos, screenshots and limitations.
 
 <br clear="all">

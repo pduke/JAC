@@ -4,10 +4,10 @@
 # Author: Paul Duke
 # Created: 2026-12-04
 # SPDX-License-Identifier: MIT
-EXAMPLE ?= LibrarySmokeTest
+EXAMPLE ?= jsmoke-avr
 LTO ?= 0
 COMPACT ?= 0
-STACK_CHECK ?= $(if $(filter Calculator,$(EXAMPLE)),1,0)
+STACK_CHECK ?= $(if $(filter jcalc-avr,$(EXAMPLE)),1,0)
 MCU ?= atmega328p
 F_CPU ?= 16000000UL
 BAUD ?= 115200
@@ -49,7 +49,7 @@ LIB := $(BUILD)/libjacclient.a
 ELF := $(BUILD)/$(EXAMPLE).elf
 HEX := $(BUILD)/$(EXAMPLE).hex
 APP_OBJECTS := $(BUILD)/$(EXAMPLE)-main.o
-ifeq ($(EXAMPLE),Calculator)
+ifeq ($(EXAMPLE),jcalc-avr)
 APP_OBJECTS += $(BUILD)/calculator.o
 endif
 .PHONY: all library size upload clean test test-compact check-strings package calculator-test
@@ -65,8 +65,8 @@ $(BUILD)/jac-uart.o: jac-uart.c jac-uart.h $(COMMON)/jac-client.h $(COMMON)/jac-
 	$(AVR_CC) $(CPPFLAGS) $(CFLAGS) -c $< -o $@
 $(BUILD)/$(EXAMPLE)-main.o: examples/$(EXAMPLE)/main.c jac-uart.h $(COMMON)/jac-client.h $(COMMON)/jac-client-values.h $(COMMON)/jac-client-strings.h $(COMMON)/jac-client-keywords.h | $(BUILD)
 	$(AVR_CC) $(CPPFLAGS) $(CFLAGS) -c $< -o $@
-$(BUILD)/Calculator-main.o: examples/Calculator/calculator.h examples/Calculator/benchmark-pi.h
-$(BUILD)/calculator.o: examples/Calculator/calculator.c examples/Calculator/calculator.h | $(BUILD)
+$(BUILD)/jcalc-avr-main.o: examples/jcalc-avr/calculator.h examples/jcalc-avr/benchmark-pi.h
+$(BUILD)/calculator.o: examples/jcalc-avr/calculator.c examples/jcalc-avr/calculator.h | $(BUILD)
 	$(AVR_CC) $(CPPFLAGS) $(CFLAGS) -c $< -o $@
 $(ELF): $(APP_OBJECTS) $(BUILD)/jac-uart.o $(LIB)
 	$(AVR_CC) $(CFLAGS) -Wl,--gc-sections $^ -lm -o $@
@@ -88,7 +88,7 @@ clean:
 # Host calculator tests use the host compiler and libm.
 calculator-test:
 	mkdir -p .build/test
-	$(CC) -std=c99 -Wall -Wextra -Werror examples/Calculator/calculator.c examples/Calculator/test.c -lm -o .build/test/calculator-test
+	$(CC) -std=c99 -Wall -Wextra -Werror examples/jcalc-avr/calculator.c examples/jcalc-avr/test.c -lm -o .build/test/calculator-test
 	.build/test/calculator-test
 
 # Host simulation exercises logic only, not AVR instruction timing or interrupts.

@@ -128,6 +128,6 @@ Automatic handshake retries recovered the Nano's startup at 1000000 baud.
 A subsequent 16 MHz BM328 build at 2000000 baud with a 128-byte UART RX
 ring passed physical calculator, Info and Pi screen testing; the correct
 50-digit result took 177035 us. See the
-[BM328 test configuration](../libraries/AVR/examples/Calculator/README.md#bm328-at-2000000-baud-december-15-2026).
-See the [Arduino calculator results](../libraries/Arduino/examples/Calculator/README.md).
+[BM328 test configuration](../libraries/AVR/examples/jcalc-avr/README.md#bm328-at-2000000-baud-december-15-2026).
+See the [Arduino calculator results](../libraries/Arduino/examples/jcalc-arduino/README.md).
 Full GTK and remaining transport regression testing remain pending.

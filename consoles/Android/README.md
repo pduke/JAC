@@ -11,7 +11,7 @@ the calculations and application state.
 On December 17, 2026, development updates 01–06 progressed from a native
 Android smoke test to a working scientific calculator over TCP/IP on a
 physical OnePlus 11 (CPH2451, ARM64, Android 16/API 36). The existing
-[Linux Calculator](../../libraries/Linux/examples/Calculator/README.md)
+[Linux Calculator](../../libraries/Linux/examples/jcalc-linux/README.md)
 ran on the Debian i5-12600K client host with no changes to its source or the
 wire protocol. The screenshot is from update 05; the operator subsequently
 approved the appearance of update 06, which refined the toolbar, LEDs,
@@ -126,9 +126,9 @@ build outputs, APK signing keys, credentials or local SDK configuration.
 On a Linux host with the current JAC development library installed:
 
 ```bash
-cd ~/Documents/WebSites/gethub/JAC/libraries/Linux/examples/Calculator &&
+cd ~/Documents/WebSites/gethub/JAC/libraries/Linux/examples/jcalc-linux &&
 make &&
-./Calculator --tcp 50000
+./jcalc-linux --tcp 50000
 ```
 
 Use a trusted local network; JAC TCP/IP is not encrypted or authenticated.

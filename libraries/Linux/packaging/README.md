@@ -14,13 +14,13 @@ The installed mode can be checked with
 `pkg-config --variable=json_mode jac-client`. Reinstall the package and
 rebuild applications when changing mode; the static library fixes wire mode
 at build time.
-For example, start a TCP listener with `jac-smoketest --tcp 50000`.
+For example, start a TCP listener with `jsmoke-linux --tcp 50000`.
 For your own application, compile with:
 
     gcc myapp.c $(pkg-config --cflags --libs jac-client) -o myapp
 
 The installed smoke test source is in
-`/usr/share/doc/jac-client-dev/examples/LibrarySmokeTest/main.c`.
+`/usr/share/doc/jac-client-dev/examples/jsmoke-linux/main.c`.
 Bluetooth uses BlueZ and Python D-Bus/GLib bindings. The helper is found next
 to the executable first, then at `/usr/libexec/jac/jac-spp-helper.py`;
 `JAC_SPP_HELPER` overrides both. Bluetooth pairing behavior is unchanged.

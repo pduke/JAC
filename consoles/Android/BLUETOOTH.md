@@ -50,8 +50,8 @@ On a Linux peer with the current JAC development library and its SPP helper
 installed, run the existing calculator from its directory:
 
 ```bash
-cd ~/Documents/WebSites/gethub/JAC/libraries/Linux/examples/Calculator &&
-./Calculator --bluetooth
+cd ~/Documents/WebSites/gethub/JAC/libraries/Linux/examples/jcalc-linux &&
+./jcalc-linux --bluetooth
 ```
 
 On a Raspberry Pi where the executable and helper have been copied to the
@@ -59,7 +59,7 @@ home directory, use instead:
 
 ```bash
 cd "$HOME" &&
-./Calculator --bluetooth
+./jcalc-linux --bluetooth
 ```
 
 The Linux peer needs a powered Bluetooth controller, BlueZ, and the existing
@@ -193,7 +193,7 @@ not required for JAC.
 The operator built the 16 MHz BM328 calculator using `COMPACT=1`,
 `LTO=1`, a 128-byte UART ring and the 64-byte JSON receiver. The
 previous 2 Mbaud configuration remains available for wired experiments.
-See the [AVR calculator build and test notes](../../libraries/AVR/examples/Calculator/README.md).
+See the [AVR calculator build and test notes](../../libraries/AVR/examples/jcalc-avr/README.md).
 
 After programming and connecting the bridge, pair JAC-BM328 through
 Android Bluetooth settings. For a factory-default legacy module try PIN

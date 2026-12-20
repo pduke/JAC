@@ -189,9 +189,9 @@ int main(int argc, char **argv) {
     if (led_error) { fprintf(stderr,"GPIO LED: %s\n",strerror(led_error)); return 1; }
     return 0;
 usage:
-    fprintf(stderr,"Usage: LibrarySmokeTest DEVICE [GPIOCHIP LINE]\n"
-                   "       LibrarySmokeTest --tcp PORT [GPIOCHIP LINE]\n"
-                   "       LibrarySmokeTest --bluetooth [GPIOCHIP LINE]\n"
-                   "       LibrarySmokeTest --bluetooth CHANNEL [GPIOCHIP LINE] (direct test)\n");
+    fprintf(stderr,"Usage: jsmoke-linux DEVICE [GPIOCHIP LINE]\n"
+                   "       jsmoke-linux --tcp PORT [GPIOCHIP LINE]\n"
+                   "       jsmoke-linux --bluetooth [GPIOCHIP LINE]\n"
+                   "       jsmoke-linux --bluetooth CHANNEL [GPIOCHIP LINE] (direct test)\n");
     return 2;
 }

@@ -8,7 +8,7 @@
 #include <assert.h>
 #include <stdio.h>
 #define main firmware_main
-#include "../examples/LibrarySmokeTest/main.c"
+#include "../examples/jsmoke-avr/main.c"
 #undef main
 volatile uint8_t DDRB,PORTB,TCCR0A,TCCR0B,TCNT0,OCR0A,TIFR0,TIMSK0;
 static char tx[4096]; static size_t used;

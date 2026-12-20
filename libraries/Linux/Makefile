@@ -35,7 +35,7 @@ COMMON := jac-client-tx jac-client-rx jac-client-strings
 OBJECTS := $(addprefix $(BUILD)/,$(addsuffix .o,$(COMMON))) $(BUILD)/jac-serial.o $(BUILD)/jac-tcp.o $(BUILD)/jac-connection.o $(BUILD)/jac-bluetooth.o $(BUILD)/jac-spp.o
 HEADERS := $(wildcard ../common/*.h) jac-serial.h jac-tcp.h jac-linux-stream.h jac-connection.h jac-bluetooth.h jac-rfcomm-socket.h jac-spp.h
 LIB := $(BUILD)/libjacclient.a
-DEMO := $(BUILD)/LibrarySmokeTest
+DEMO := $(BUILD)/jsmoke-linux
 .PHONY: all test clean
 all: $(LIB) $(DEMO) $(BUILD)/jac-spp-helper.py
 $(BUILD)/jac-spp-helper.py: jac-spp-helper.py | $(BUILD)
@@ -48,7 +48,7 @@ $(BUILD)/jac-%.o: jac-%.c $(HEADERS) Makefile | $(BUILD)
 	$(CC) $(CPPFLAGS) $(CFLAGS) $(ARCH_FLAGS) $(SECTION_FLAGS) -c $< -o $@
 $(LIB): $(OBJECTS)
 	$(AR) rcs $@ $^
-$(DEMO): examples/LibrarySmokeTest/main.c $(HEADERS) $(LIB)
+$(DEMO): examples/jsmoke-linux/main.c $(HEADERS) $(LIB)
 	$(CC) $(CPPFLAGS) $(CFLAGS) $(ARCH_FLAGS) $(SECTION_FLAGS) $< $(LIB) $(LDFLAGS) -Wl,--gc-sections $(LDLIBS) -o $@
 $(BUILD)/serial-test: tests/serial-test.c $(HEADERS) $(LIB)
 	$(CC) $(CPPFLAGS) $(CFLAGS) $(ARCH_FLAGS) $< $(LIB) $(LDFLAGS) -lutil $(LDLIBS) -o $@

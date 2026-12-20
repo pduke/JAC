@@ -23,7 +23,7 @@ case ${1:-} in
             protocol/JAC-Protocol.md docs/Client-Applications-and-Security.md
             "$component"/*.c "$component"/*.h "$component"/*.py
             "$component"/Makefile "$component"/README.md "$component"/packaging/*
-            "$component"/examples/LibrarySmokeTest/main.c "$component"/tests/*.c
+            "$component"/examples/jsmoke-linux/main.c "$component"/tests/*.c
             "$component"/tests/*.py "$component"/images/*
             libraries/common/*.c libraries/common/*.h libraries/common/Makefile
             libraries/common/README.md tests/client-*-test.c tests/linux-*.md

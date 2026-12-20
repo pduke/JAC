@@ -11,7 +11,7 @@ Download [`JACClient-Arduino.zip`](../../downloads/JACClient-Arduino.zip) from t
 
 1. Open Arduino IDE.
 2. Select **Sketch > Include Library > Add .ZIP Library** and select `JACClient-Arduino.zip`.
-3. Open **File > Examples > JACClient > LibrarySmokeTest**.
+3. Open **File > Examples > JACClient > jsmoke-arduino**.
 4. Select the appropriate board, processor/bootloader and serial port under Tools.
 5. Disconnect JAC Console from the port, then compile and upload the sketch.
 6. Open JAC Console, select the device, and connect at 115200 baud, 8N1, no flow control, **Compact JSON**.
@@ -118,7 +118,7 @@ sources and Arduino adapter), and `examples/`. This finished ZIP is tracked in G
 ## Hardware validation
 
 The host simulation passed. Arduino CLI 0.34.0 with Arduino AVR Boards 1.8.6
-successfully compiled LibrarySmokeTest for the Uno: 5,708 bytes flash and 294
+successfully compiled jsmoke-arduino for the Uno: 5,708 bytes flash and 294
 bytes global SRAM. The older ATmega328P Nano also compiled (294 bytes global
 SRAM), uploaded and passed the physical console smoke test using its old
 bootloader. The counter increments once per second, the reset button resets it,
@@ -174,7 +174,7 @@ values, not literal strings.
 
 ## Scientific calculator example
 
-The standalone `examples/Calculator` sketch targets the Arduino Uno and
+The standalone `examples/jcalc-arduino` sketch targets the Arduino Uno and
 classic ATmega328P Nano, Raspberry Pi Pico 2 W and original ESP32. The default
 application baud is 115200 for AVR and nominal USB CDC, and 921600 for ESP32. The Nano
 passed physical testing in Verbose JSON at 115200 baud and, with the draft 0.21
@@ -186,9 +186,9 @@ Pico 2 W and ESP32 both passed physical calculator demonstrations on December
 16, 2026. Pico USB reconnection passed; ESP32 USB-UART reconnection generally
 worked with one observed failure. Wireless calculator tests are deferred until
 after 1.0.
-See [Calculator README](examples/Calculator/README.md) for the results.
-For repository development, select it using `make EXAMPLE=Calculator`.
-The existing LibrarySmokeTest remains the default example. Both examples
+See [Calculator README](examples/jcalc-arduino/README.md) for the results.
+For repository development, select it using `make EXAMPLE=jcalc-arduino`.
+The existing jsmoke-arduino remains the default example. Both examples
 are included in the generated Arduino library ZIP.
 
 For protocol draft 0.21, install the regenerated ZIP and rebuild sketches. Use `jac_settitle(F("My application"))` and `jac_send()` to set the console title; navigation is exclusively operator-controlled.

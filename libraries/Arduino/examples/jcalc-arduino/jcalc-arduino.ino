@@ -1,5 +1,5 @@
 /* JAC - JSON Automation Console
- * File: Calculator.ino
+ * File: jcalc-arduino.ino
  * Description: Arduino scientific calculator using the JACClient library.
  * Author: Paul Duke
  * Created: 2026-12-15

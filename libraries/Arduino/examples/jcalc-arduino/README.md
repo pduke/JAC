@@ -1,4 +1,4 @@
-# Arduino Scientific Calculator — draft 0.21
+# JAC Scientific Calculator (jcalc-arduino) — draft 0.21
 
 A self-contained JAC example for Arduino Uno, classic ATmega328P Nano (16 MHz),
 Raspberry Pi Pico 2 W (RP2350) and the original ESP32 (ESP-WROOM-32).
@@ -12,25 +12,25 @@ From `libraries/Arduino`:
 
 ```sh
 make test-calculator
-make EXAMPLE=Calculator FQBN=arduino:avr:uno
+make EXAMPLE=jcalc-arduino FQBN=arduino:avr:uno
 ```
 
 Confirm the Uno and its serial port with `arduino-cli board list`, disconnect
 JAC, and upload using that port (example only):
 
 ```sh
-make upload EXAMPLE=Calculator FQBN=arduino:avr:uno PORT=/dev/ttyACM0
+make upload EXAMPLE=jcalc-arduino FQBN=arduino:avr:uno PORT=/dev/ttyACM0
 ```
 
 Set the console to 115200 baud, 8N1, no flow control, Compact JSON. An ordinary Arduino IDE
 build using the installed JACClient library defaults to Compact; open
-File > Examples > JACClient > Calculator and select the actual supported board.
+File > Examples > JACClient > jcalc-arduino and select the actual supported board.
 To choose Verbose in the IDE, edit the installed
 `JACClient/src/jac-client-keywords.h` near the top: change
 `#define JAC_CLIENT_COMPACT 1` to `#define JAC_CLIENT_COMPACT 0`. Recompile/upload and
 select the matching console setting. Do not define the mode in a sketch or
 compiler flags. To change UART speed, edit
-`CALC_BAUD` in Calculator.ino independently. See the
+`CALC_BAUD` in jcalc-arduino.ino independently. See the
 [Arduino library instructions](../../README.md) for details.
 
 The three screens provide the same scientific calculator, hardware information
@@ -65,7 +65,7 @@ From the repository root:
 arduino-cli compile \
     --fqbn rp2040:rp2040:rpipico2w:arch=arm,freq=150,opt=Optimize3,usbstack=picosdk \
     --build-path "$PWD/.build/pico-2w-calculator" \
-    libraries/Arduino/examples/Calculator
+    libraries/Arduino/examples/jcalc-arduino
 ```
 
 This selects the Cortex-M33, rated 150 MHz clock, GCC `-O3` optimization
@@ -115,7 +115,7 @@ arduino-cli compile --fqbn esp32:esp32:esp32:CPUFreq=240,UploadSpeed=921600 \
     --build-property compiler.c.extra_flags=-O3 \
     --build-property compiler.cpp.extra_flags=-O3 \
     --build-path "$PWD/.build/esp32-calculator" \
-    libraries/Arduino/examples/Calculator
+    libraries/Arduino/examples/jcalc-arduino
 ```
 
 Verify from verbose compiler output that -O3 is the final optimization flag
@@ -236,13 +236,13 @@ From the repository root:
 ```sh
 # Change the suffix to Nano, Uno or Pico2W for the other tested examples.
 board=ESP32
-for example in Calculator LibrarySmokeTest; do
+for example in jcalc-arduino jsmoke-arduino; do
     name="${example}_${board}"
     src="libraries/Arduino/examples/$example"
     dst="$HOME/Arduino/$name"
     mkdir -p "$dst"
     cp "$src/$example.ino" "$dst/$name.ino"
-    if [ "$example" = Calculator ]; then
+    if [ "$example" = jcalc-arduino ]; then
         cp "$src"/{calculator.c,calculator.h,benchmark-pi.h} "$dst/"
     fi
 done

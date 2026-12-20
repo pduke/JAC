@@ -13,7 +13,7 @@ that it is reachable or provides RFCOMM/SPP. Scanning itself performs no pairing
 ## Hardware verification (pending)
 
 1. Start the existing native Bluetooth smoke test on a previously paired Pi:
-   `~/LibrarySmokeTest --bluetooth 1 /dev/gpiochip0 17`.
+   `~/jsmoke-linux --bluetooth 1 /dev/gpiochip0 17`.
 2. Open JAC, select Bluetooth in Configuration, and click Scan. Verify that
    navigation remains responsive, Scan is temporarily disabled, and results
    appear after approximately ten seconds (D-Bus setup/cleanup can add time).
@@ -58,7 +58,7 @@ technical details are logged in Diagnostics. No client changes are required.
 
 1. Quit the desktop bluetoothctl agent (JAC uses its own agent).
 2. On the Pi, keep the Bluetooth agent running, with pairable and discoverable
-   enabled. Start LibrarySmokeTest --bluetooth 1 /dev/gpiochip0 17.
+   enabled. Start jsmoke-linux --bluetooth 1 /dev/gpiochip0 17.
 3. Use an unpaired adapter or deliberately remove only the test pairing on
    both peers. Scan, select the Pi, and click Pair. Wait for the JAC dialog.
 4. Compare the passkeys on JAC and the Pi terminal; confirm both only if they

@@ -8,7 +8,7 @@ Paul Duke — MIT license. Native C, without the Arduino runtime. Supported deve
 
 ## Calculator example
 
-See [Calculator](examples/Calculator/README.md) for current features, build
+See [Calculator](examples/jcalc-avr/README.md) for current features, build
 commands, hardware results, Easy as π and the SRAM watermark diagnostic. The
 example uses native AVR C and leaves the default smoke test unchanged.
 
@@ -53,10 +53,10 @@ sudo apt install build-essential gcc-avr avr-libc binutils-avr avrdude zip unzip
 
 | Variable | Default | Meaning |
 | --- | --- | --- |
-| `EXAMPLE` | `LibrarySmokeTest` | Select `Calculator` for the scientific calculator. |
+| `EXAMPLE` | `jsmoke-avr` | Select `jcalc-avr` for the scientific calculator. |
 | `COMPACT` | `0` | Set to 1 to compile compact JSON strings; match the console JSON mode. |
 | `LTO` | `0` | Set to 1 for link-time optimization. |
-| `STACK_CHECK` | `1` for Calculator, otherwise `0` | Enable calculator SRAM watermark diagnostics. |
+| `STACK_CHECK` | `1` for jcalc-avr, otherwise `0` | Enable calculator SRAM watermark diagnostics. |
 | `MCU` | `atmega328p` | Target AVR; also `atmega168`. |
 | `F_CPU` | `16000000UL` | Actual processor clock in Hz. |
 | `BAUD` | `115200` | JAC application UART baud. |
@@ -89,7 +89,7 @@ make upload MCU=atmega328p F_CPU=16000000UL PORT=/dev/ttyACM0 UPLOAD_BAUD=115200
 make MCU=atmega328p F_CPU=18432000UL && make size MCU=atmega328p F_CPU=18432000UL && make check-strings MCU=atmega328p F_CPU=18432000UL
 ```
 
-The generated firmware is `.build/atmega328p-18432000UL-115200-64-64/LibrarySmokeTest.hex`.
+The generated firmware is `.build/atmega328p-18432000UL-115200-64-64/jsmoke-avr.hex`.
 
 Our tested ISP setup is a Pro Micro (ATmega32U4) running the separate ArduinoISP-v1.1 programmer firmware, using avrdude's `arduino` protocol at 115200 baud. The programmer firmware is not supplied by JAC. Do not substitute the stock Uno ArduinoISP settings without checking its protocol and baud. Identify the programming port and the separate JAC UART port:
 
@@ -108,7 +108,7 @@ Confirm the external crystal configuration, clock divider disabled, and reset ve
 
 ```sh
 avrdude -p atmega328p -c arduino -P /dev/ttyACM0 -b 115200 \
-    -U flash:w:.build/atmega328p-18432000UL-115200-64-64/LibrarySmokeTest.hex:i
+    -U flash:w:.build/atmega328p-18432000UL-115200-64-64/jsmoke-avr.hex:i
 ```
 
 ### Standalone ATmega168 (18.432 MHz hardware tested)
@@ -129,7 +129,7 @@ Hardware-tested ISP upload for the latter configuration with the same Pro Micro 
 
 ```sh
 avrdude -p atmega168 -c arduino -P /dev/ttyACM0 -b 115200 \
-    -U flash:w:.build/atmega168-18432000UL-115200-64-64/LibrarySmokeTest.hex:i
+    -U flash:w:.build/atmega168-18432000UL-115200-64-64/jsmoke-avr.hex:i
 ```
 
 ### Standalone serial connection and smoke test

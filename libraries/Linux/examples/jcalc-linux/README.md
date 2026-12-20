@@ -1,4 +1,4 @@
-# JAC 1.0 — Linux scientific calculator
+# JAC Scientific Calculator (jcalc-linux) — native Linux
 
 Phase 5 development example, protocol draft 0.21. This is a native C
 application, separate from the AVR and Arduino calculators. It uses the installed
@@ -31,7 +31,7 @@ sources. No JAC library source is compiled into the application.
 ## Run on a Pi or Linux desktop
 
 ```sh
-./Calculator --tcp 50000
+./jcalc-linux --tcp 50000
 ```
 
 Select TCP/IP and Compact JSON on the JAC console (or Verbose if the library
@@ -44,9 +44,9 @@ or authenticated.
 Other supported configurations:
 
 ```sh
-./Calculator /dev/serial0
-./Calculator /dev/ttyGS0 115200
-./Calculator --bluetooth
+./jcalc-linux /dev/serial0
+./jcalc-linux /dev/ttyGS0 115200
+./jcalc-linux --bluetooth
 ```
 
 Select the actual configured serial device and matching baud on both ends
@@ -54,7 +54,7 @@ Select the actual configured serial device and matching baud on both ends
 Bluetooth SPP requires the installed JAC helper and working BlueZ setup.
 Direct RFCOMM channel selection (`--bluetooth CHANNEL`) is for
 diagnostic use. These transports use the same managed connection API as
-LibrarySmokeTest. Ctrl+C stops the application.
+jsmoke-linux. Ctrl+C stops the application.
 
 ## Android console demonstration — December 17, 2026
 
@@ -294,16 +294,16 @@ dpkg-deb -x libraries/Linux/.build/packages/jac-client-dev_1.0.0_armhf.deb \
         -mcpu=cortex-a7 -mfpu=neon-vfpv4 -mfloat-abi=hard \
         -D_POSIX_C_SOURCE=200809L -O2 -std=c99 -Wall -Wextra -Werror \
         $(pkg-config --cflags jac-client) \
-        libraries/Linux/examples/Calculator/main.c \
-        libraries/Linux/examples/Calculator/calculator.c \
-        libraries/Linux/examples/Calculator/platform.c \
-        $(pkg-config --libs jac-client) -lm -o .build/pi-2-calculator/Calculator
+        libraries/Linux/examples/jcalc-linux/main.c \
+        libraries/Linux/examples/jcalc-linux/calculator.c \
+        libraries/Linux/examples/jcalc-linux/platform.c \
+        $(pkg-config --libs jac-client) -lm -o .build/pi-2-calculator/jcalc-linux
 )
 ```
 
 Do not run a processor-specific executable on an incompatible processor
 or ABI. Copy the matching binary to the target using SCP, open an
-interactive SSH session and run `./Calculator --tcp 50000` (using
+interactive SSH session and run `./jcalc-linux --tcp 50000` (using
 the name assigned to the transferred binary). On Raspberry Pi, check
 power/throttling flags and requested clock before timing. Do not
 overclock for this comparison.

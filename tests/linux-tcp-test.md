@@ -41,7 +41,7 @@ testing; individual GUI edge cases have not all been separately confirmed.
 6. Restart the console and check that TCP host, port and transport settings
    persist. Switch back to USB Serial and verify previous serial settings,
    custom device selection and a working serial demo. Repeat on GTK 4.8.
-7. For TCP local loopback, run native LibrarySmokeTest with `--tcp 50000`
+7. For TCP local loopback, run native jsmoke-linux with `--tcp 50000`
    and no GPIO arguments. Connect to `127.0.0.1`.
 
 Do not expose TCP port 50000 to the public Internet. No authentication or

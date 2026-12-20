@@ -238,8 +238,8 @@ int main(int argc,char **argv) {
     }
     jac_connection_close(); return 0;
 usage:
-    fprintf(stderr,"Usage: Calculator --tcp PORT\n"
-                   "       Calculator --bluetooth [CHANNEL]\n"
-                   "       Calculator DEVICE [BAUD]\n");
+    fprintf(stderr,"Usage: jcalc-linux --tcp PORT\n"
+                   "       jcalc-linux --bluetooth [CHANNEL]\n"
+                   "       jcalc-linux DEVICE [BAUD]\n");
     return 2;
 }

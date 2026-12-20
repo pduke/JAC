@@ -137,6 +137,15 @@ The 41 pure C pairing checks and existing log and socket tests passed.
 GTK compilation and physical verification of the update 03 behavior
 are pending on the i5.
 
+## Application naming
+
+The JAC Scientific Calculator (jcalc) and JAC Library Smoke Test (jsmoke)
+use platform-specific identifiers: jcalc-avr, jcalc-arduino, jcalc-linux,
+jsmoke-avr, jsmoke-arduino and jsmoke-linux. Build targets, filenames,
+Arduino sketches, and packaging follow these identifiers; the application
+logic, protocol, screens, and benchmark results are unchanged.
+New applications follow the same pattern (for example jclock-avr).
+
 ## Before JAC 1.0
 
 1. Complete Android protocol and widget/service compatibility; integrate

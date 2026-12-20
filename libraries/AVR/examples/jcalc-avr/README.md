@@ -1,7 +1,7 @@
-# Calculator — native AVR (Update 10)
+# JAC Scientific Calculator (jcalc-avr) — native AVR (Update 10)
 
 BM328 / BM168 are compile-time display names in `main.c` (`CALC_NAME`). The
-firmware is `Calculator.hex`. No Arduino runtime is used. The calculator is a
+firmware is `jcalc-avr.hex`. No Arduino runtime is used. The calculator is a
 JAC 1.0 development example, not an official release.
 
 ## Build and test
@@ -11,13 +11,13 @@ From `libraries/AVR`:
 ```sh
 make calculator-test
 make test
-make EXAMPLE=Calculator MCU=atmega328p F_CPU=18432000UL LTO=1
-make size EXAMPLE=Calculator MCU=atmega328p F_CPU=18432000UL LTO=1
-make EXAMPLE=Calculator MCU=atmega168 F_CPU=7372800UL LTO=1
-make size EXAMPLE=Calculator MCU=atmega168 F_CPU=7372800UL LTO=1
+make EXAMPLE=jcalc-avr MCU=atmega328p F_CPU=18432000UL LTO=1
+make size EXAMPLE=jcalc-avr MCU=atmega328p F_CPU=18432000UL LTO=1
+make EXAMPLE=jcalc-avr MCU=atmega168 F_CPU=7372800UL LTO=1
+make size EXAMPLE=jcalc-avr MCU=atmega168 F_CPU=7372800UL LTO=1
 ```
 
-The default `make` still builds LibrarySmokeTest. Calculator enables
+The default `make` still builds jsmoke-avr. `jcalc-avr` enables
 `STACK_CHECK=1` by default; `STACK_CHECK=0` disables it. LTO is optional
 (default 0). Output directories append `-lto` and/or `-stack` when enabled.
 For ISP, follow the [native AVR prerequisites](../../README.md), verify the
@@ -27,7 +27,7 @@ successful LTO build with default stack diagnostics:
 
 ```sh
 avrdude -p m328p -c arduino -P /dev/ttyACM0 -b 115200 \
-  -U flash:w:.build/atmega328p-18432000UL-115200-64-64-lto-stack/Calculator.hex:i
+  -U flash:w:.build/atmega328p-18432000UL-115200-64-64-lto-stack/jcalc-avr.hex:i
 ```
 
 Allow normal ISP erase and verification; no fuse changes are made. The
@@ -94,8 +94,8 @@ have not been recorded. Default library settings remain unchanged.
 Reproduce the high-speed build from `libraries/AVR`:
 
 ```sh
-make EXAMPLE=Calculator MCU=atmega168 F_CPU=18432000UL BAUD=1152000 JAC_UART_RX_SIZE=128 LTO=1
-make size EXAMPLE=Calculator MCU=atmega168 F_CPU=18432000UL BAUD=1152000 JAC_UART_RX_SIZE=128 LTO=1
+make EXAMPLE=jcalc-avr MCU=atmega168 F_CPU=18432000UL BAUD=1152000 JAC_UART_RX_SIZE=128 LTO=1
+make size EXAMPLE=jcalc-avr MCU=atmega168 F_CPU=18432000UL BAUD=1152000 JAC_UART_RX_SIZE=128 LTO=1
 ```
 
 Use a 20 MHz-rated ATmega168 with an appropriate supply (5 V in the tested
@@ -163,8 +163,8 @@ limitation. Formal sustained-throughput and long-duration tests remain open.
 Build from `libraries/AVR`:
 
 ```sh
-make EXAMPLE=Calculator MCU=atmega328p F_CPU=16000000UL BAUD=2000000 JAC_UART_RX_SIZE=128 LTO=1 COMPACT=1
-make size EXAMPLE=Calculator MCU=atmega328p F_CPU=16000000UL BAUD=2000000 JAC_UART_RX_SIZE=128 LTO=1 COMPACT=1
+make EXAMPLE=jcalc-avr MCU=atmega328p F_CPU=16000000UL BAUD=2000000 JAC_UART_RX_SIZE=128 LTO=1 COMPACT=1
+make size EXAMPLE=jcalc-avr MCU=atmega328p F_CPU=16000000UL BAUD=2000000 JAC_UART_RX_SIZE=128 LTO=1 COMPACT=1
 ```
 
 Prerequisites: an ATmega328P with a matching external 16 MHz crystal and
@@ -190,7 +190,7 @@ remains available.
 Build from the AVR example's library root:
 
 ```sh
-make EXAMPLE=Calculator MCU=atmega328p F_CPU=16000000UL BAUD=115200 JAC_UART_RX_SIZE=128 COMPACT=1 LTO=1
+make EXAMPLE=jcalc-avr MCU=atmega328p F_CPU=16000000UL BAUD=115200 JAC_UART_RX_SIZE=128 COMPACT=1 LTO=1
 ```
 
 With the existing ISP programmer and correct target clock/fuses, program
@@ -198,7 +198,7 @@ the resulting HEX (verify the programmer port; no fuse changes):
 
 ```sh
 avrdude -p m328p -c arduino -P /dev/ttyACM0 -b 115200 \
-  -U flash:w:.build/atmega328p-16000000UL-115200-128-64-lto-stack-compact/Calculator.hex:i
+  -U flash:w:.build/atmega328p-16000000UL-115200-128-64-lto-stack-compact/jcalc-avr.hex:i
 ```
 
 HC-06 configuration: use a 3.3 V logic USB-to-TTL adapter and suitable
@@ -312,7 +312,7 @@ startup before main and activity after the reading are not measured. The
 change stack usage. Test all calculator functions, all Pi lengths and
 reconnections before reading Info, and repeat. No heap allocation is supported during measurement.
 
-Update 08: STACK_CHECK defaults to 1 for Calculator only; other examples
+Update 08: STACK_CHECK defaults to 1 for jcalc-avr only; other examples
 retain their previous default of 0. Use STACK_CHECK=0 to disable the
 measurement. The Info label is now Unused SRAM (bytes), meaning the
 approximate minimum untouched SRAM since reset, not instantaneous free SRAM.

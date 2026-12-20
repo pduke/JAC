@@ -63,9 +63,9 @@ testing is separate and is required.
 Build the existing Linux example if it isn't already built. From the
 repository root, in a separate terminal on the client machine:
 ```bash
-cd ~/Documents/WebSites/gethub/JAC/libraries/Linux/examples/Calculator &&
+cd ~/Documents/WebSites/gethub/JAC/libraries/Linux/examples/jcalc-linux &&
 make &&
-./Calculator --tcp 50000
+./jcalc-linux --tcp 50000
 ```
 Do not run a second listener on the same port. Select Compact unless the
 client library was built in Verbose mode.

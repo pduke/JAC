@@ -16,8 +16,8 @@ steps. The installed library is used with:
 gcc myapp.c $(pkg-config --cflags --libs jac-client) -o myapp
 ```
 
-Run the packaged smoke test with `jac-smoketest --tcp 50000`, or copy its
-source from `/usr/share/doc/jac-client-dev/examples/LibrarySmokeTest/main.c`
+Run the packaged smoke test with `jsmoke-linux --tcp 50000`, or copy its
+source from `/usr/share/doc/jac-client-dev/examples/jsmoke-linux/main.c`
 and build it against the installed library. These are development packages,
 not a public release.
 
@@ -31,7 +31,7 @@ make -C libraries/Linux
 make -C libraries/Linux test
 ```
 
-`make` produces `.build/native-compact/libjacclient.a` and `.build/native-compact/LibrarySmokeTest` under
+`make` produces `.build/native-compact/libjacclient.a` and `.build/native-compact/jsmoke-linux` under
 `libraries/Linux/`. `make test` runs the common regression suite, real Linux
 pseudoterminal (PTY) transport tests, a demo with a simulated console and a
 TCP loopback demo regression.
@@ -59,8 +59,8 @@ From the repository root on the i5:
 
 ```sh
 make -C libraries/Linux TARGET=pi-zero
-file libraries/Linux/.build/pi-zero-compact/LibrarySmokeTest
-scp libraries/Linux/.build/pi-zero-compact/LibrarySmokeTest paul@pi-zero-1:~/
+file libraries/Linux/.build/pi-zero-compact/jsmoke-linux
+scp libraries/Linux/.build/pi-zero-compact/jsmoke-linux paul@pi-zero-1:~/
 ```
 
 Override `PI_ZERO_TOOLCHAIN=/absolute/path/to/toolchain` if installed elsewhere.
@@ -74,7 +74,7 @@ cross-target `test` deliberately rejects host execution of ARM binaries.
 On the Pi, after enabling the UART (serial login disabled), run:
 
 ```sh
-~/LibrarySmokeTest /dev/serial0
+~/jsmoke-linux /dev/serial0
 ```
 
 <img src="images/pi-zero-uart.webp" alt="Pi Zero W with hardware UART adapter, voltage divider and lit GPIO17 LED" width="40%" align="right">
@@ -107,7 +107,7 @@ repository root, run:
 
 ```sh
 cd libraries/Linux
-.build/native-compact/LibrarySmokeTest /tmp/jac-client
+.build/native-compact/jsmoke-linux /tmp/jac-client
 ```
 
 The client requests DATETIME until it receives a valid reply, paints the familiar
@@ -188,7 +188,7 @@ cc -std=c99 -I. -I../common myapp.c .build/native-compact/libjacclient.a -o myap
 ## Physical serial
 
 Use the same executable with the Pi's enabled UART device path, e.g.
-`.build/native-compact/LibrarySmokeTest /dev/serial0` on a Pi where that alias points to the
+`.build/native-compact/jsmoke-linux /dev/serial0` on a Pi where that alias points to the
 GPIO UART. Disable the serial login console for that UART first. Verify exact
 model and device path; use a 3.3 V logic adapter, cross TX/RX and connect GND,
 not the power wire. Do not connect 5 V logic directly to Pi GPIO. Hardware UART has been tested on the Zero.
@@ -210,13 +210,13 @@ On the i5, from the repository root:
 ```sh
 make -C libraries/Linux test
 make -C libraries/Linux TARGET=pi-zero
-scp libraries/Linux/.build/pi-zero-compact/LibrarySmokeTest paul@pi-zero-1:~/
+scp libraries/Linux/.build/pi-zero-compact/jsmoke-linux paul@pi-zero-1:~/
 ```
 
 Stop any previous demo on the Pi with Ctrl+C before copying. On the Pi:
 
 ```sh
-~/LibrarySmokeTest /dev/serial0 /dev/gpiochip0 17
+~/jsmoke-linux /dev/serial0 /dev/gpiochip0 17
 ```
 
 The Board LED switch controls the real LED; the program also prints the state.
@@ -288,7 +288,7 @@ no flow control. Device numbers may differ on other hosts. Run the previously
 cross-built executable on the Zero:
 
 ```sh
-~/LibrarySmokeTest /dev/ttyGS0 /dev/gpiochip0 17
+~/jsmoke-linux /dev/ttyGS0 /dev/gpiochip0 17
 ```
 
 The counter, reset button and physical LED were verified by the developer
@@ -364,7 +364,7 @@ Use `cat /dev/rfcomm0` on the receiving side and
 Stop all manual readers before starting JAC. On the Pi:
 
 ```sh
-~/LibrarySmokeTest /dev/rfcomm0 /dev/gpiochip0 17
+~/jsmoke-linux /dev/rfcomm0 /dev/gpiochip0 17
 ```
 
 On the console select USB Serial, Custom device, `/dev/rfcomm0`, 115200
@@ -382,7 +382,7 @@ Native RFCOMM sockets have subsequently passed initial physical communication te
 
 ## TCP/IP (Linux transport)
 
-The same LibrarySmokeTest executable accepts `--tcp PORT` in place of a
+The same jsmoke-linux executable accepts `--tcp PORT` in place of a
 serial device. The application listens on all IPv4 interfaces, accepts one
 console connection at a time and exchanges the same newline-delimited JSON
 over TCP. The listener stays open throughout the application lifetime; accept,
@@ -395,13 +395,13 @@ On the i5, from the repository root:
 make -C libraries/Linux test
 make -C consoles/Linux
 make -C libraries/Linux TARGET=pi-zero
-scp libraries/Linux/.build/pi-zero-compact/LibrarySmokeTest paul@pi-zero-1:~/
+scp libraries/Linux/.build/pi-zero-compact/jsmoke-linux paul@pi-zero-1:~/
 ```
 
 On the Pi (stop any previous demo first):
 
 ```sh
-~/LibrarySmokeTest --tcp 50000 /dev/gpiochip0 17
+~/jsmoke-linux --tcp 50000 /dev/gpiochip0 17
 ```
 
 Omit the GPIO arguments for a software LED. On the console host launch JAC,
@@ -411,7 +411,7 @@ retained for later serial use. Host and port are saved independently of the
 serial settings. The console uses asynchronous GIO hostname resolution and
 connection attempts, with cancellation and the existing auto-connect / retry
 controls. Use `hostname -I` on the Pi if hostname resolution is unavailable.
-For a local software LED test, run `.build/native-compact/LibrarySmokeTest --tcp 50000`
+For a local software LED test, run `.build/native-compact/jsmoke-linux --tcp 50000`
 from libraries/Linux and connect to `127.0.0.1`.
 
 **Trusted local network only:** the listener binds all IPv4 interfaces and
@@ -429,7 +429,7 @@ See [TCP test procedure](../../tests/linux-tcp-test.md).
 ## Physical transport regression — December 10, 2026
 
 Tested on paul-i5 and the original Pi Zero W using the same managed Linux
-LibrarySmokeTest executable and the GTK console with live/test screen switching.
+jsmoke-linux executable and the GTK console with live/test screen switching.
 
 | Transport | Pi device / endpoint | Console endpoint | Result |
 | --- | --- | --- | --- |
@@ -456,7 +456,7 @@ RFCOMM device before testing. Bluetooth must be powered on.
 Build and transfer the demo as described above. On pi-zero-1:
 
 ```sh
-~/LibrarySmokeTest --bluetooth 1 /dev/gpiochip0 17
+~/jsmoke-linux --bluetooth 1 /dev/gpiochip0 17
 ```
 
 In the console select Bluetooth, enter the Pi address `B8:27:EB:29:93:6F`
@@ -506,13 +506,13 @@ From the repository root on the development desktop:
 
 ```sh
 make -C libraries/Linux TARGET=pi-zero
-scp libraries/Linux/.build/pi-zero-compact/{LibrarySmokeTest,jac-spp-helper.py} paul@pi-zero-1:~/
+scp libraries/Linux/.build/pi-zero-compact/{jsmoke-linux,jac-spp-helper.py} paul@pi-zero-1:~/
 ```
 
 On the Pi stop any previous demonstration, then start (first-time and previously paired peers use the same command):
 
 ```sh
-~/LibrarySmokeTest --bluetooth /dev/gpiochip0 17
+~/jsmoke-linux --bluetooth /dev/gpiochip0 17
 ```
 
 The helper must be next to the executable (or set `JAC_SPP_HELPER` to its path).
@@ -623,8 +623,8 @@ Protocol draft 0.21 replaces the old SETMODE API with `jac_settitle("My applicat
 
 ## Scientific calculator example
 
-The [Calculator](examples/Calculator/README.md) is a separate installed-library
-application alongside LibrarySmokeTest. The same calculator engine, screens
+The [Calculator](examples/jcalc-linux/README.md) is a separate installed-library
+application alongside jsmoke-linux. The same calculator engine, screens
 and 10/25/50-digit Easy as π integer spigot benchmark are used across the
 microcontroller and Linux demos. Physical Compact TCP/IP calculator tests
 passed on Pi Zero W, Pi 2, Pi 3, Pi 4, Pi 5, Core i7-3770K and Core i5-12600K.

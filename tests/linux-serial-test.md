@@ -1,6 +1,6 @@
 # Linux serial test — JAC 1.0
 
-First test window geometry and settings without a microcontroller. For manual test suites use the separate developer executable (make dev; ./.build/dev/jac from consoles/Linux). Then upload the updated Arduino `libraries/Arduino/examples/LibrarySmokeTest/LibrarySmokeTest.ino` using the Arduino IDE. Close the IDE serial monitor before connecting JAC. Select the board's actual serial device and 115200 baud, 8 data bits, no parity, one stop bit, no flow control. Select Connect. The console connection indicator is amber while waiting for DATETIME and turns steady green after the console processes the request and queues its reply. The client then paints the test screen. Observe the counter; use Reset counter and Board LED. Diagnostics should contain RX/TX and connection entries, with any developer test controls disabled throughout the handshake and live session. Disconnect: the application screen is cleared, the LED turns red, and the optional developer executable restores its local test screen. Reconnect without resetting the board; the client should request DATETIME again and redraw its current values. Check auto-connect and reconnect separately. On permission errors check the user's serial device group (typically dialout on Debian) and log out/in after any membership change.
+First test window geometry and settings without a microcontroller. For manual test suites use the separate developer executable (make dev; ./.build/dev/jac from consoles/Linux). Then upload the updated Arduino `libraries/Arduino/examples/jsmoke-arduino/jsmoke-arduino.ino` using the Arduino IDE. Close the IDE serial monitor before connecting JAC. Select the board's actual serial device and 115200 baud, 8 data bits, no parity, one stop bit, no flow control. Select Connect. The console connection indicator is amber while waiting for DATETIME and turns steady green after the console processes the request and queues its reply. The client then paints the test screen. Observe the counter; use Reset counter and Board LED. Diagnostics should contain RX/TX and connection entries, with any developer test controls disabled throughout the handshake and live session. Disconnect: the application screen is cleared, the LED turns red, and the optional developer executable restores its local test screen. Reconnect without resetting the board; the client should request DATETIME again and redraw its current values. Check auto-connect and reconnect separately. On permission errors check the user's serial device group (typically dialout on Debian) and log out/in after any membership change.
 
 Standalone transport test (no GTK needed), from repository root:
 
@@ -93,7 +93,7 @@ retry. Repeat a normal disconnect/reconnect. Detailed retry timing and all edge 
 The Linux console also offers 1152000 baud using the native B1152000
 termios setting. The pseudo-terminal regression verifies both configured
 input and output speeds. Physical adapter support must be tested separately.
-For BM168 at 18.432 MHz, build Calculator with BAUD=1152000,
+For BM168 at 18.432 MHz, build jcalc-avr with BAUD=1152000,
 JAC_UART_RX_SIZE=128 and LTO=1; keep 8N1 and no flow control.
 Verify handshake, screen paints, rapid button input and reconnection.
 
@@ -103,7 +103,7 @@ painting was reported nearly instantaneous and the SRAM watermark was 268 B.
 At 7.3728 MHz, 921600 baud failed the handshake with the default 64-byte
 ring but worked with 128 bytes. The parser buffer stayed at 64 bytes.
 These observations are not a sustained throughput or exhaustive adapter test.
-See [Calculator results](../libraries/AVR/examples/Calculator/README.md).
+See [Calculator results](../libraries/AVR/examples/jcalc-avr/README.md).
 
 The console also offers 250000, 500000, 1000000 and 2000000 baud for
 16 MHz AVR experiments. Linux termios2 (BOTHER) is used for 250000 because
@@ -117,4 +117,4 @@ ring. The classic Nano at the same clock frequency passed at 1000000 baud
 with its standard 64-byte RX buffer but did not reliably synchronize at
 2000000 baud, even with 128- and 256-byte RX allocations. These are individual
 hardware test results, not verified sustained throughput or universal adapter
-limits. See the [native AVR calculator results](../libraries/AVR/examples/Calculator/README.md#bm328-at-2000000-baud-december-15-2026).
+limits. See the [native AVR calculator results](../libraries/AVR/examples/jcalc-avr/README.md#bm328-at-2000000-baud-december-15-2026).

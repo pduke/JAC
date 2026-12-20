@@ -3,7 +3,7 @@
 set -euo pipefail
 cd "$(dirname "$0")/.."
 common=${1:-.build/libraries/JACClient/src}
-sketch=examples/Calculator
+sketch=examples/jcalc-arduino
 # Both modes must be configured in the library header, never by -D.
 grep -qx '#define JAC_CLIENT_COMPACT 1' "$common/jac-client-keywords.h"
 if printf '#include "jac-client-keywords.h"\n' |     "${CC:-cc}" -I"$common" -DJAC_CLIENT_COMPACT=1 -E -x c - > /dev/null 2>.build/compact-override.log; then
@@ -43,10 +43,10 @@ for mode in 0 default; do
         "${CC:-cc}" -std=c99 "${flags[@]}" -c "$src/$f.c" -o "$out/$f.o"
     done
     "${CC:-cc}" -std=c99 "${flags[@]}" -c "$sketch/calculator.c" -o "$out/calculator.o"
-    for f in "$src/JACClient.cpp" tests/calculator-test.cpp "$sketch/Calculator.ino"; do
+    for f in "$src/JACClient.cpp" tests/calculator-test.cpp "$sketch/jcalc-arduino.ino"; do
         "${CXX:-c++}" -std=c++11 "${flags[@]}" -DF_CPU=$clock -Itests -I"$src" -I"$sketch" -x c++ -c "$f" -o "$out/$(basename "$f").o"
     done
-    "${CXX:-c++}" "$out"/*.o -lm -o "$out/test"
+    "${CXX:-c++}" "$out"/{jac-client-tx,jac-client-rx,jac-client-strings,calculator,JACClient.cpp,calculator-test.cpp,jcalc-arduino.ino}.o -lm -o "$out/test"
     "$out/test"
 done
 done
