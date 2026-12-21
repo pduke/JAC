@@ -326,7 +326,7 @@ static char *diagnostic_json(JacApplication *a, const cJSON *o)
 {
     const char *id = jac_field(o, "ID");
     GtkWidget *w = id ? g_hash_table_lookup(a->controls, id) : NULL;
-    if (w && g_object_get_data(G_OBJECT(w), "jac-redact") && jac_field(o, "TEXT")) {
+    if ((!strcmp(value(o,"REQ",""),"LOGWRITE") || (w && g_object_get_data(G_OBJECT(w), "jac-redact"))) && jac_field(o, "TEXT")) {
         cJSON *copy = cJSON_Duplicate(o, 1);
         if (!copy) return NULL;
         cJSON *replacement = cJSON_CreateString("[REDACTED]");
@@ -1621,6 +1621,12 @@ static const char *dispatch(JacApplication *a, const cJSON *o)
              !strcmp(cmd, "GETRADIOGROUP") || !strcmp(cmd, "SETRADIOGROUP")) return radio_command(a, o, cmd);
     else if (!strcmp(cmd, "ADDLIST") || !strcmp(cmd, "ADDLISTITEM") ||
              !strcmp(cmd, "SETLIST") || !strcmp(cmd, "GETLIST") || !strcmp(cmd, "GETLISTTEXT")) return list_command(a, o, cmd);
+    else if (!strcmp(cmd, "LOGWRITE")) {
+        const char *keys[] = {"TEXT",NULL};
+        if (!allowed(o,keys)) return "INVALIDPARAM: unexpected field";
+        if (!jac_field(o,"TEXT")) return "MISSINGPARAM: TEXT required";
+        return jac_application_log_append(a->diagnostics,text)?NULL:"INVALIDPARAM: application log full";
+    }
     else if (!strcmp(cmd, "TOAST")) return toast_command(a, o);
     else if (!strcmp(cmd, "DATETIME")) return datetime_command(a, o);
     else if (!strcmp(cmd, "LISTTIMEZONES")) return timezones_command(a, o);
@@ -1666,7 +1672,7 @@ JacReceiveResult jac_application_receive_live(JacApplication *a, const char *lin
             jac_diagnostics_log_safe(a->diagnostics, JAC_RX, safe);
             /* Never retain manually entered edit contents in command history. */
             const char *cmd = jac_field(o, "REQ");
-            if (!jac_field(o, "TEXT") || (strcmp(cmd, "ADDEDIT") && strcmp(cmd, "SETEDIT")))
+            if (strcmp(cmd,"LOGWRITE") && (!jac_field(o, "TEXT") || (strcmp(cmd, "ADDEDIT") && strcmp(cmd, "SETEDIT"))))
                 jac_diagnostics_remember(a->diagnostics, line);
             cJSON_free(safe);
         }

@@ -114,7 +114,7 @@ static void activate(GtkApplication *app, gpointer data)
     gtk_box_append(GTK_BOX(layout), host->stack);
     GtkWidget *header = gtk_header_bar_new();
     gtk_window_set_titlebar(GTK_WINDOW(window), header);
-    /* Explicit box order keeps the chevron to the right of the three
+    /* Explicit box order keeps the chevron to the right of the four
      * navigation icons and outside the group that is collapsed. */
     GtkWidget *right = gtk_box_new(GTK_ORIENTATION_HORIZONTAL, 2);
     host->navigation = gtk_box_new(GTK_ORIENTATION_HORIZONTAL, 2);
@@ -128,9 +128,9 @@ static void activate(GtkApplication *app, gpointer data)
     gtk_box_append(GTK_BOX(right), host->chrome_toggle);
     gtk_header_bar_pack_end(GTK_HEADER_BAR(header), right);
     g_signal_connect(host->chrome_toggle, "clicked", G_CALLBACK(toggle_navigation), host);
-    const char *names[] = {"application", "diagnostics", "configuration"};
-    const char *labels[] = {"Application", "Diagnostics", "Connection / Device"};
-    const char *icons[] = {"video-display-symbolic", "utilities-terminal-symbolic", "preferences-system-symbolic"};
+    const char *names[] = {"application", "app-log", "diagnostics", "configuration"};
+    const char *labels[] = {"Application", "Application Log", "Diagnostics", "Connection / Device"};
+    const char *icons[] = {"video-display-symbolic", "text-x-generic-symbolic", "utilities-terminal-symbolic", "preferences-system-symbolic"};
     for (guint i = 0; i < G_N_ELEMENTS(names); ++i) {
         GtkWidget *button = gtk_button_new_from_icon_name(icons[i]);
         gtk_widget_set_tooltip_text(button, labels[i]);
@@ -154,6 +154,7 @@ static void activate(GtkApplication *app, gpointer data)
     g_object_unref(css);
 
     gtk_stack_add_named(GTK_STACK(host->stack), jac_application_page(application), "application");
+    gtk_stack_add_named(GTK_STACK(host->stack), jac_application_log_page(diagnostics), "app-log");
     gtk_stack_add_named(GTK_STACK(host->stack), jac_diagnostics_page(diagnostics), "diagnostics");
     JacConfiguration *configuration = jac_configuration_new();
     host->configuration = configuration;

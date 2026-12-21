@@ -43,6 +43,7 @@ static void expect(const char *s) {
 }
 static void feed(const char *s) { input=(const unsigned char*)s; jac_poll(); }
 int main(void) {
+    assert(!CALL(jac_logwrite)(TEXT("A\nB\t")) && !jac_send()); expect("{\"RQ\":\"LW\",\"TX\":\"A\\u000AB\\u0009\"}\n");
     assert(!jac_blank() && !jac_send()); expect("{\"RQ\":\"AO\"}\n");
     assert(!jac_datetime() && !jac_send()); expect("{\"RQ\":\"DT\"}\n");
     assert(!CALL(jac_addbutton)(12,TEXT("RQ FL π")));

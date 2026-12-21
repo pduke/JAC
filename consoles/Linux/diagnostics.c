@@ -27,6 +27,14 @@ struct JacDiagnostics {
     guint64 errors;
     GtkFileChooserNative *chooser;
     char *pending_save;
+    GtkWidget *app_page, *app_view, *app_scroll;
+    GtkTextBuffer *app_buffer;
+    GtkTextMark *app_end;
+    GString *app_text;
+    gboolean app_full;
+    GtkWidget *app_status;
+    GtkFileChooserNative *app_chooser;
+    char *app_pending_save;
 #ifdef JAC_DEVELOPER_TOOLS
     GtkWidget *entry, *combo, *suite, *notice;
     guint predefined_count;
@@ -165,6 +173,71 @@ static void save_log(GtkButton *button, gpointer data)
     g_signal_connect(d->chooser, "response", G_CALLBACK(save_response), d);
     gtk_native_dialog_show(GTK_NATIVE_DIALOG(d->chooser));
 }
+/* Application text is independent of diagnostics; retain exact UTF-8 bytes
+ * for save/copy and reject an overflowing append atomically. */
+#define APP_LOG_MAX_BYTES (1024u*1024u)
+gboolean jac_application_log_append(JacDiagnostics *d, const char *text)
+{
+    size_t n = strlen(text);
+    if (d->app_full || n > APP_LOG_MAX_BYTES-d->app_text->len) {
+        gtk_label_set_text(GTK_LABEL(d->app_status), "Log full — some incoming text rejected. Save and clear.");
+        d->app_full = TRUE;
+        return FALSE;
+    }
+    if (!n) return TRUE;
+    GtkAdjustment *adjust = gtk_scrolled_window_get_vadjustment(GTK_SCROLLED_WINDOW(d->app_scroll));
+    gboolean follow = !gtk_widget_get_mapped(d->app_view) ||
+        gtk_adjustment_get_value(adjust)+gtk_adjustment_get_page_size(adjust) >= gtk_adjustment_get_upper(adjust)-2.0;
+    g_string_append_len(d->app_text,text,n);
+    GtkTextIter end;
+    gtk_text_buffer_get_end_iter(d->app_buffer,&end);
+    gtk_text_buffer_insert(d->app_buffer,&end,text,(int)n);
+    if (follow) gtk_text_view_scroll_to_mark(GTK_TEXT_VIEW(d->app_view),d->app_end,0,TRUE,0,1);
+    return TRUE;
+}
+static void app_clear(GtkButton *b,gpointer data)
+{
+    (void)b; JacDiagnostics *d=data;
+    g_string_truncate(d->app_text,0);
+    gtk_text_buffer_set_text(d->app_buffer,"",0);
+    d->app_full=FALSE;
+    gtk_label_set_text(GTK_LABEL(d->app_status),"");
+}
+static void app_copy(GtkButton *b,gpointer data)
+{
+    (void)b; JacDiagnostics *d=data;
+    gdk_clipboard_set_text(gtk_widget_get_clipboard(d->app_view),d->app_text->str);
+}
+static void app_save_response(GtkNativeDialog *dialog,int response,gpointer data)
+{
+    JacDiagnostics *d=data;
+    if (response==GTK_RESPONSE_ACCEPT) {
+        GFile *file=gtk_file_chooser_get_file(GTK_FILE_CHOOSER(dialog));
+        if (file) {
+            GError *error=NULL;
+            if (!g_file_replace_contents(file,d->app_pending_save,strlen(d->app_pending_save),
+                    NULL,FALSE,G_FILE_CREATE_PRIVATE,NULL,NULL,&error)) {
+                GtkWidget *alert=gtk_message_dialog_new(d->window,GTK_DIALOG_MODAL|GTK_DIALOG_DESTROY_WITH_PARENT,
+                    GTK_MESSAGE_ERROR,GTK_BUTTONS_CLOSE,"%s",error?error->message:"Unable to save application log");
+                g_signal_connect_swapped(alert,"response",G_CALLBACK(gtk_window_destroy),alert);
+                gtk_window_present(GTK_WINDOW(alert));
+            }
+            g_clear_error(&error); g_object_unref(file);
+        }
+    }
+    d->app_chooser=NULL; g_clear_pointer(&d->app_pending_save,g_free); g_object_unref(dialog);
+}
+static void app_save(GtkButton *b,gpointer data)
+{
+    (void)b; JacDiagnostics *d=data;
+    if (d->app_chooser) return;
+    d->app_pending_save=g_strdup(d->app_text->str);
+    d->app_chooser=gtk_file_chooser_native_new("Save application log",d->window,
+        GTK_FILE_CHOOSER_ACTION_SAVE,"Save","Cancel");
+    gtk_file_chooser_set_current_name(GTK_FILE_CHOOSER(d->app_chooser),"jac-application-log.txt");
+    g_signal_connect(d->app_chooser,"response",G_CALLBACK(app_save_response),d);
+    gtk_native_dialog_show(GTK_NATIVE_DIALOG(d->app_chooser));
+}
 #ifdef JAC_DEVELOPER_TOOLS
 static void submit_line(GtkWidget *widget, gpointer data)
 {
@@ -260,10 +333,39 @@ static GtkWidget *add_button(GtkWidget *row, const char *name, GCallback callbac
     g_signal_connect(b, "clicked", callback, d);
     return b;
 }
+static void build_application_log(JacDiagnostics *d)
+{
+    d->app_text=g_string_new(NULL);
+    d->app_page=gtk_box_new(GTK_ORIENTATION_VERTICAL,8);
+    gtk_widget_set_margin_start(d->app_page,8); gtk_widget_set_margin_end(d->app_page,8);
+    gtk_widget_set_margin_top(d->app_page,8); gtk_widget_set_margin_bottom(d->app_page,8);
+    GtkWidget *row=gtk_box_new(GTK_ORIENTATION_HORIZONTAL,8);
+    gtk_box_set_homogeneous(GTK_BOX(row),TRUE);
+    gtk_box_append(GTK_BOX(d->app_page),row);
+    add_button(row,"Clear",G_CALLBACK(app_clear),d);
+    add_button(row,"Copy",G_CALLBACK(app_copy),d);
+    add_button(row,"Save",G_CALLBACK(app_save),d);
+    d->app_status=gtk_label_new("");
+    gtk_label_set_wrap(GTK_LABEL(d->app_status),TRUE);
+    gtk_box_append(GTK_BOX(d->app_page),d->app_status);
+    d->app_scroll=gtk_scrolled_window_new();
+    gtk_widget_set_vexpand(d->app_scroll,TRUE);
+    gtk_scrolled_window_set_policy(GTK_SCROLLED_WINDOW(d->app_scroll),GTK_POLICY_AUTOMATIC,GTK_POLICY_AUTOMATIC);
+    gtk_box_append(GTK_BOX(d->app_page),d->app_scroll);
+    d->app_view=gtk_text_view_new();
+    gtk_text_view_set_editable(GTK_TEXT_VIEW(d->app_view),FALSE);
+    gtk_text_view_set_monospace(GTK_TEXT_VIEW(d->app_view),TRUE);
+    gtk_text_view_set_wrap_mode(GTK_TEXT_VIEW(d->app_view),GTK_WRAP_NONE);
+    gtk_scrolled_window_set_child(GTK_SCROLLED_WINDOW(d->app_scroll),d->app_view);
+    d->app_buffer=gtk_text_view_get_buffer(GTK_TEXT_VIEW(d->app_view));
+    GtkTextIter end; gtk_text_buffer_get_end_iter(d->app_buffer,&end);
+    d->app_end=gtk_text_buffer_create_mark(d->app_buffer,NULL,&end,FALSE);
+}
 JacDiagnostics *jac_diagnostics_new(GtkWindow *window)
 {
     JacDiagnostics *d = g_new0(JacDiagnostics, 1);
     d->window = window;
+    build_application_log(d);
     d->page = gtk_box_new(GTK_ORIENTATION_VERTICAL, 8);
     gtk_widget_set_margin_start(d->page, 8); gtk_widget_set_margin_end(d->page, 8);
     gtk_widget_set_margin_top(d->page, 8); gtk_widget_set_margin_bottom(d->page, 8);
@@ -355,6 +457,7 @@ JacDiagnostics *jac_diagnostics_new(GtkWindow *window)
     return d;
 }
 GtkWidget *jac_diagnostics_page(JacDiagnostics *d) { return d->page; }
+GtkWidget *jac_application_log_page(JacDiagnostics *d) { return d->app_page; }
 GtkWidget *jac_diagnostics_counter(JacDiagnostics *d) { return d->counter; }
 GtkWidget *jac_diagnostics_connection_button(JacDiagnostics *d) { return d->connect; }
 GtkWidget *jac_diagnostics_logging_button(JacDiagnostics *d) { return d->enabled; }
@@ -370,6 +473,13 @@ void jac_diagnostics_free(JacDiagnostics *d)
     g_hash_table_destroy(d->history);
     g_queue_clear_full(&d->manual_history, g_free);
 #endif
+    if (d->app_chooser) {
+        g_signal_handlers_disconnect_by_data(d->app_chooser,d);
+        gtk_native_dialog_hide(GTK_NATIVE_DIALOG(d->app_chooser));
+        g_object_unref(d->app_chooser);
+    }
+    g_free(d->app_pending_save);
+    g_string_free(d->app_text,TRUE);
     g_free(d->pending_save);
     g_free(d);
 }

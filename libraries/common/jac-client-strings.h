@@ -51,6 +51,7 @@ extern const char jac_wire_LEVEL[] JAC_STRING_STORAGE;
 extern const char jac_wire_LISTTIMEZONES[] JAC_STRING_STORAGE;
 extern const char jac_wire_LIVE[] JAC_STRING_STORAGE;
 extern const char jac_wire_LOG[] JAC_STRING_STORAGE;
+extern const char jac_wire_LOGWRITE[] JAC_STRING_STORAGE;
 extern const char jac_wire_MAX[] JAC_STRING_STORAGE;
 extern const char jac_wire_MIN[] JAC_STRING_STORAGE;
 extern const char jac_wire_MINUTE[] JAC_STRING_STORAGE;

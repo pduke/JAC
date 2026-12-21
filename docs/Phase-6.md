@@ -144,7 +144,7 @@ use platform-specific identifiers: jcalc-avr, jcalc-arduino, jcalc-linux,
 jsmoke-avr, jsmoke-arduino and jsmoke-linux. Build targets, filenames,
 Arduino sketches, and packaging follow these identifiers; the application
 logic, protocol, screens, and benchmark results are unchanged.
-New applications follow the same pattern (for example jclock-avr).
+New applications follow the same pattern (for example jlog-avr, formerly jclock-avr).
 
 ## Before JAC 1.0
 
@@ -189,3 +189,24 @@ photos authentic and benchmark results identified as individual observed
 runs, not statistically controlled averages. Stage the complete repository
 with `git add --all` from its root before committing; do not selectively
 stage files. Root update ZIPs and generated build directories remain ignored.
+
+## Application Log — December 21, 2026
+
+Draft 0.22 introduces the operator-owned log on Linux and Android.
+Shared C/Arduino API, compact dictionary, host tests and embedded packages
+are updated. Native UI build and physical transport/export acceptance remain
+open at implementation; the operator subsequently verified both consoles,
+including the Android Application Log icon. Update 09 renames jclock-avr to
+jlog-avr, adds temporary Auto/Day/Night brightness modes and chronological
+LOGWRITE export with separately confirmed EEPROM clearing. The EEPROM layout
+and oldest-night retention rule are unchanged. Both host wire-mode tests pass;
+native AVR compilation and physical testing subsequently passed. Update 10
+removes the separate manual display brightness control and previews both
+scheduled levels live with the verified volatile-brightness S7S patch.
+A source option retains non-live control for stock S7S firmware. Host tests
+pass in both JSON modes and stock-display mode. Native compile and physical
+Update 10 operation were subsequently verified. A 10 kΩ CSN pull-up resolved
+shared-SPI interference during ISP. Update 11 clarifies the stored-record
+caption and adds quick-start documentation; host tests pass. Native build
+and operator acceptance of the caption remain open. Bluetooth AT naming
+is a separate follow-up requiring module-specific disconnected command-mode verification.

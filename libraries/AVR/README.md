@@ -191,6 +191,25 @@ Connect the JAC console at 115200 8N1, no flow control. The demo probes DATETIME
 
 Both standalone processors retained application state across disconnect/reconnect in hardware testing.
 
+## JAC Event Logger (jlog-avr)
+
+See the [clock and activity logger example](examples/jlog-avr/README.md)
+for DS3232N I²C, legacy SparkFun SPI display and explicit JAC wireless
+time synchronization, day/night brightness scheduling, 12/24-hour display,
+EEPROM configuration, independent clock operation and a physical button
+logger with 202 retained timestamps, oldest-night eviction, Application Log
+export and live-adjustable day/night PWM LED confirmation with temporary Auto/Day/Night override.
+Update 10 also previews day/night display brightness live on modified S7S
+firmware; see the example README for the stock-display compatibility setting.
+
+## Optional native I²C/TWI master driver
+
+The [TWI driver](TWI.md) modernizes Paul Duke's original 2011 interrupt-driven
+driver for use in embedded applications, beginning with jlog-avr.
+It is independent of the client library and builds separately with
+`make twi-driver`; `make test-twi` runs its host simulation. The original
+master/slave source remains untouched in the JAC 0.1 archive.
+
 ## Shared protocol values
 
 ```c

@@ -19,6 +19,9 @@ typedef struct JacDiagnostics JacDiagnostics;
 typedef enum { JAC_RX, JAC_TX, JAC_INFO, JAC_ERROR } JacLogKind;
 JacDiagnostics *jac_diagnostics_new(GtkWindow *window);
 GtkWidget *jac_diagnostics_page(JacDiagnostics *d);
+GtkWidget *jac_application_log_page(JacDiagnostics *d);
+/* Append an entire request, or reject without changing retained text. */
+gboolean jac_application_log_append(JacDiagnostics *d, const char *text);
 GtkWidget *jac_diagnostics_counter(JacDiagnostics *d);
 GtkWidget *jac_diagnostics_connection_button(JacDiagnostics *d);
 GtkWidget *jac_diagnostics_logging_button(JacDiagnostics *d);

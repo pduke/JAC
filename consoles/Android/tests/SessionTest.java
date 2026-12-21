@@ -87,7 +87,7 @@ public final class SessionTest {
         eq(before + 2, log.errors());
         log.configure(true, false);
     }
-    private static void widgetTest(Socket socket,Session session,Protocol.Mode mode) throws Exception {
+    private static void widgetTest(Socket socket,Session session,DiagnosticLog log,Protocol.Mode mode) throws Exception {
         BufferedReader in=new BufferedReader(new InputStreamReader(socket.getInputStream(),StandardCharsets.UTF_8));
         session.screen().dimensions(360,640);
         send(socket,"{\"REQ\":\"BLANK\"}",mode);
@@ -106,6 +106,75 @@ public final class SessionTest {
         Map<String,String> console=read(in,mode);
         eq("ANDROID",console.get("PLATFORM")); eq("360",console.get("WIDTH"));
         check(!session.press(button.id,button.token),"Stale button accepted");
+        send(socket,"{\"REQ\":\"ADDSWITCH\",\"ID\":\"10\",\"STATE\":\"ON\"}",mode);
+        send(socket,"{\"REQ\":\"ADDSEEK\",\"ID\":\"7\",\"LEVEL\":\"100\",\"LIVE\":\"OFF\"}",mode);
+        send(socket,"{\"REQ\":\"ADDEDIT\",\"ID\":\"12\",\"TEXT\":\"07:00\",\"LENGTH\":\"5\"}",mode);
+        send(socket,"{\"REQ\":\"ADDEDIT\",\"ID\":\"13\",\"TEXT\":\"22:00\",\"LENGTH\":\"5\"}",mode);
+        send(socket,"{\"REQ\":\"GETEDIT\",\"ID\":\"12\"}",mode);
+        send(socket,"{\"REQ\":\"GETEDIT\",\"ID\":\"13\"}",mode);
+        Map<String,String> day=read(in,mode), night=read(in,mode);
+        eq("12",day.get("ID")); eq("07:00",day.get("TEXT")); eq("13",night.get("ID")); eq("22:00",night.get("TEXT"));
+        java.util.List<ScreenModel.Item> items=session.screen().snapshotAfter(-1).rows.get(0).items;
+        ScreenModel.Item sw=items.get(1),slider=items.get(2),edit=items.get(3);
+        check(session.change(sw.id,sw.token,sw.widget.epoch,"OFF",true),"Switch rejected");
+        eq("OFF",read(in,mode).get("STATE"));
+        check(session.change(slider.id,slider.token,slider.widget.epoch,"60",false),"Slider preview rejected");
+        send(socket,"{\"REQ\":\"GETSEEK\",\"ID\":\"7\"}",mode);
+        eq("60",read(in,mode).get("LEVEL"));
+        check(session.change(slider.id,slider.token,slider.widget.epoch,"60",true),"Slider release rejected");
+        eq("60",read(in,mode).get("LEVEL"));
+        check(session.change(edit.id,edit.token,edit.widget.epoch,"08:45",false),"Edit draft rejected");
+        send(socket,"{\"REQ\":\"GETEDIT\",\"ID\":\"12\"}",mode);
+        eq("08:45",read(in,mode).get("TEXT"));
+        check(session.change(edit.id,edit.token,edit.widget.epoch,"08:45",true),"Edit commit rejected");
+        eq("08:45",read(in,mode).get("TEXT"));
+        send(socket,"{\"REQ\":\"ADDEDIT\",\"ID\":\"21\",\"TYPE\":\"PASSWORD\",\"TEXT\":\"initial-secret-123\"}",mode);
+        send(socket,"{\"REQ\":\"SETEDIT\",\"ID\":\"21\",\"TEXT\":\"changed-secret-456\"}",mode);
+        send(socket,"{\"REQ\":\"GETEDIT\",\"ID\":\"21\"}",mode);
+        eq("changed-secret-456",read(in,mode).get("TEXT"));
+        ScreenModel.Item secret=session.screen().snapshotAfter(-1).rows.get(0).items.get(5);
+        check(session.change(secret.id,secret.token,secret.widget.epoch,"operator-secret-789",true),"Password rejected");
+        eq("operator-secret-789",read(in,mode).get("TEXT"));
+        String logs=log.snapshot().text();
+        check(!logs.contains("initial-secret-123") && !logs.contains("changed-secret-456") && !logs.contains("operator-secret-789"),"Protected text in routine diagnostics");
+        check(logs.contains("[REDACTED]"),"Missing routine redaction");
+
+    }
+    private static void applicationLogTest(Socket socket,Session session,DiagnosticLog log,Protocol.Mode mode) throws Exception {
+        BufferedReader in=new BufferedReader(new InputStreamReader(socket.getInputStream(), StandardCharsets.UTF_8));
+        send(socket,"{\"REQ\":\"LOGWRITE\",\"TEXT\":\"private activity\\n\"}",mode);
+        send(socket,"{\"REQ\":\"LOGWRITE\",\"TEXT\":\"é 123\"}",mode);
+        send(socket,"{\"REQ\":\"BLANK\"}",mode);
+        send(socket,"{\"REQ\":\"DATETIME\"}",mode);
+        eq("DATETIME",read(in,mode).get("REP"));
+        eq("private activity\né 123",session.applicationLog().snapshot().text);
+        check(!log.snapshot().text().contains("private activity"),"Application data leaked into routine diagnostics");
+        long before=log.errors();
+        send(socket,"{\"REQ\":\"LOGWRITE\",\"TEXT\":\"bad\",\"ID\":\"1\"}",mode);
+        send(socket,"{\"REQ\":\"LOGWRITE\"}",mode);
+        send(socket,"{\"REQ\":\"DATETIME\"}",mode);
+        eq("DATETIME",read(in,mode).get("REP"));
+        eq(before+2,log.errors());
+        eq("private activity\né 123",session.applicationLog().snapshot().text);
+    }
+    private static void applicationLogCapacity() throws Exception {
+        ApplicationLog log=new ApplicationLog();
+        String chunk="é".repeat(ApplicationLog.MAX_BYTES/2-1);
+        log.append(Map.of("REQ","LOGWRITE","TEXT",chunk));
+        try {
+            log.append(Map.of("REQ","LOGWRITE","TEXT","abc"));
+            check(false,"Overflow accepted");
+        } catch (Protocol.ProtocolException expected) { check(log.snapshot().full,"Full flag missing"); }
+        eq(chunk,log.snapshot().text);
+        try {
+            log.append(Map.of("REQ","LOGWRITE","TEXT","a"));
+            check(false,"Append after overflow accepted");
+        } catch (Protocol.ProtocolException expected) { check(true,"Sticky full"); }
+        log.clear();
+        check(!log.snapshot().full,"Clear did not reset full");
+        eq("",log.snapshot().text);
+        log.append(Map.of("REQ","LOGWRITE","TEXT","abc"));
+        eq("abc",log.snapshot().text);
     }
     private static void socketTest(Protocol.Mode mode, boolean reconnect, boolean blocking) throws Exception {
         try (ServerSocket server = new ServerSocket(0, 2, InetAddress.getLoopbackAddress())) {
@@ -118,7 +187,8 @@ public final class SessionTest {
             try {
                 try (Socket first = server.accept()) {
                     handshake(first, session, log, mode, true);
-                    widgetTest(first,session,mode);
+                    widgetTest(first,session,log,mode);
+                    applicationLogTest(first,session,log,mode);
                     check(session.snapshot().errors >= 1, "Invalid TIMEZONE not counted");
                     if (!reconnect) {
                         session.stop();
@@ -130,6 +200,7 @@ public final class SessionTest {
                     await(() -> session.snapshot().state == Session.State.RETRY_WAIT, 2000);
                     try (Socket second = server.accept()) {
                         handshake(second, session, log, mode, false);
+                        eq("private activity\né 123",session.applicationLog().snapshot().text);
                         session.stop();
                         BufferedReader in = new BufferedReader(new InputStreamReader(second.getInputStream(), StandardCharsets.UTF_8));
                         eq("DISCONNECT", read(in, mode).get("REP"));
@@ -357,6 +428,7 @@ public final class SessionTest {
         diagnosticTest();
         activityTest();
         partialTrafficTest();
+        applicationLogCapacity();
         socketTest(Protocol.Mode.COMPACT, true, false);
         socketTest(Protocol.Mode.VERBOSE, false, false);
         socketTest(Protocol.Mode.COMPACT, true, true);

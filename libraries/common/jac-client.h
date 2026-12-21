@@ -68,6 +68,8 @@ int jac_height(const char * v);
 int jac_state(const char * v);
 int jac_type(const char * v);
 int jac_log(const char * v);
+/* Append literal UTF-8 text to the console Application Log; finish with jac_send(). */
+int jac_logwrite(const char *text);
 int jac_live(const char * v);
 int jac_setstyle(uint16_t id);
 int jac_fgcolor(const char *v);
@@ -132,6 +134,7 @@ int jac_height_P(const char * v);
 int jac_state_P(const char * v);
 int jac_type_P(const char * v);
 int jac_log_P(const char * v);
+int jac_logwrite_P(const char *text);
 int jac_live_P(const char * v);
 int jac_fgcolor_P(const char *v);
 int jac_bgcolor_P(const char *v);

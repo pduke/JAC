@@ -71,6 +71,7 @@
 #define JAC_CODE_LISTTIMEZONES      "BT"
 #define JAC_CODE_LIVE               "BU"
 #define JAC_CODE_LOG                "LO"
+#define JAC_CODE_LOGWRITE           "LW"
 #define JAC_CODE_MACOS              "BV"
 #define JAC_CODE_MAX                "BW"
 #define JAC_CODE_MEDIUM             "MD"
@@ -185,6 +186,7 @@
     X(LISTTIMEZONES) \
     X(LIVE) \
     X(LOG) \
+    X(LOGWRITE) \
     X(MACOS) \
     X(MAX) \
     X(MEDIUM) \

@@ -62,6 +62,7 @@ import org.jac.console.application.ScreenRenderer;
 import org.jac.console.session.Session;
 import org.jac.console.session.StreamTransport;
 import org.jac.console.session.DiagnosticLog;
+import org.jac.console.session.ApplicationLog;
 import java.io.IOException;
 import java.io.OutputStream;
 import java.io.OutputStreamWriter;
@@ -87,7 +88,8 @@ public final class MainActivity extends Activity {
     private static final class Retained {
         Session session;
         final DiagnosticLog log = new DiagnosticLog();
-        DiagnosticLog.Snapshot pendingSave;
+        final ApplicationLog appLog = new ApplicationLog();
+        String pendingSave;
         int page = 1;
         boolean compactToolbar;
     }
@@ -96,8 +98,8 @@ public final class MainActivity extends Activity {
     private LinearLayout shell, toolbar, statusRow;
     private FrameLayout pageHost;
     private StatusLeds leds;
-    private final View[] pages = new View[3];
-    private final ImageButton[] nav = new ImageButton[3];
+    private final View[] pages = new View[4];
+    private final ImageButton[] nav = new ImageButton[4];
     private ImageButton chromeToggle;
     private EditText host, port;
     private Spinner mode, transport;
@@ -119,6 +121,9 @@ public final class MainActivity extends Activity {
     private long renderedRevision=-1;
     private LinearLayout applicationPage;
     private ListView diagnostics;
+    private TextView appLogText, appLogStatus;
+    private ScrollView appLogScroll;
+    private long appLogRevision=-1, lastAppLogRefresh;
     private LogAdapter logAdapter;
     private long logRevision = -1, lastDiagRefresh;
     private boolean permissionPending, shareInProgress;
@@ -165,6 +170,7 @@ public final class MainActivity extends Activity {
         buildApplication();
         buildConfiguration();
         buildDiagnostics();
+        buildApplicationLog();
         // All pages share the same measured viewport. Hiding a page neither
         // discards native controls nor changes their geometry.
         pageHost = new FrameLayout(this);
@@ -211,10 +217,10 @@ public final class MainActivity extends Activity {
         toolbar.addView(title, new LinearLayout.LayoutParams(0, -1, 1));
 
         // Keep internal page IDs unchanged. Present the buttons in the Linux
-        // order: application, diagnostics, connection/device.
-        String[] names = {"Application", "Connection / Device", "Diagnostics"};
-        int[] icons = {R.drawable.nav_application, R.drawable.nav_comms, R.drawable.nav_diagnostics};
-        int[] order = {0, 2, 1};
+        // order: application, application log, diagnostics, connection/device.
+        String[] names = {"Application", "Connection / Device", "Diagnostics", "Application Log"};
+        int[] icons = {R.drawable.nav_application, R.drawable.nav_comms, R.drawable.nav_diagnostics, R.drawable.nav_application_log};
+        int[] order = {0, 3, 2, 1};
         for (int index : order) {
             ImageButton button = new ImageButton(this);
             nav[index] = button;
@@ -358,9 +364,15 @@ public final class MainActivity extends Activity {
     private void buildApplication() {
         applicationPage = page(0);
         applicationPage.setPadding(dp(3),dp(3),dp(3),dp(3));
-        renderer = new ScreenRenderer(applicationPage,(id,token)->{
-            Session s=retained.session;
-            if (s!=null && !s.press(id,token)) Toast.makeText(this,"Control is no longer active",Toast.LENGTH_SHORT).show();
+        renderer = new ScreenRenderer(applicationPage,new ScreenRenderer.PressHandler() {
+            @Override public void press(String id,long token) {
+                Session s=retained.session;
+                if (s!=null && !s.press(id,token)) Toast.makeText(MainActivity.this,"Control is no longer active",Toast.LENGTH_SHORT).show();
+            }
+            @Override public void change(String id,long token,long epoch,String value,boolean commit) {
+                Session s=retained.session;
+                if (s!=null) s.change(id,token,epoch,value,commit);
+            }
         });
     }
 
@@ -512,6 +524,47 @@ public final class MainActivity extends Activity {
         }
     }
 
+    private void buildApplicationLog() {
+        LinearLayout page=new LinearLayout(this);
+        page.setOrientation(LinearLayout.VERTICAL);
+        page.setPadding(dp(6),dp(4),dp(6),dp(4));
+        pages[3]=page;
+        LinearLayout actions=new LinearLayout(this);
+        diagnosticButton(actions,"Clear",()-> { retained.appLog.clear(); updateApplicationLog(); });
+        diagnosticButton(actions,"Copy",()-> {
+            android.content.ClipboardManager clipboard=(android.content.ClipboardManager)getSystemService(CLIPBOARD_SERVICE);
+            try {
+                clipboard.setPrimaryClip(ClipData.newPlainText("JAC Application Log",retained.appLog.snapshot().text));
+            } catch (RuntimeException e) {
+                Toast.makeText(this,"Unable to copy log; use Save or Share",Toast.LENGTH_LONG).show();
+            }
+        });
+        diagnosticButton(actions,"Save",()->saveLog(true));
+        diagnosticButton(actions,"Share",()->shareLog(true));
+        page.addView(actions);
+        appLogStatus=label("",12); appLogStatus.setVisibility(View.GONE);
+        page.addView(appLogStatus);
+        appLogScroll=new ScrollView(this);
+        appLogScroll.setFillViewport(true);
+        appLogText=label("",12);
+        appLogText.setTypeface(android.graphics.Typeface.MONOSPACE);
+        appLogText.setTextIsSelectable(true);
+        appLogText.setGravity(Gravity.TOP|Gravity.START);
+        appLogScroll.addView(appLogText,new ScrollView.LayoutParams(-1,-2));
+        page.addView(appLogScroll,new LinearLayout.LayoutParams(-1,0,1));
+    }
+    private void updateApplicationLog() {
+        lastAppLogRefresh=SystemClock.uptimeMillis();
+        ApplicationLog.Snapshot snapshot=retained.appLog.snapshotAfter(appLogRevision);
+        if (snapshot==null) return;
+        appLogRevision=snapshot.revision;
+        boolean follow=!appLogScroll.canScrollVertically(1);
+        appLogText.setText(snapshot.text);
+        appLogStatus.setText("Log full — some incoming text rejected. Save and clear.");
+        appLogStatus.setVisibility(snapshot.full?View.VISIBLE:View.GONE);
+        if (follow) appLogScroll.post(()->appLogScroll.fullScroll(View.FOCUS_DOWN));
+    }
+
     private void buildDiagnostics() {
         // The controls remain visible while the native list scrolls independently.
         LinearLayout page = new LinearLayout(this);
@@ -615,13 +668,14 @@ public final class MainActivity extends Activity {
         }
     }
 
-    private void saveLog() {
+    private void saveLog() { saveLog(false); }
+    private void saveLog(boolean application) {
         if (retained.pendingSave != null) return;
-        retained.pendingSave = retained.log.snapshot();
+        retained.pendingSave = application?retained.appLog.snapshot().text:retained.log.snapshot().text();
         Intent intent = new Intent(Intent.ACTION_CREATE_DOCUMENT);
         intent.addCategory(Intent.CATEGORY_OPENABLE);
         intent.setType("text/plain");
-        intent.putExtra(Intent.EXTRA_TITLE, LogShareProvider.suggestedName());
+        intent.putExtra(Intent.EXTRA_TITLE, LogShareProvider.suggestedName(application));
         try { startActivityForResult(intent, SAVE_LOG_REQUEST); }
         catch (RuntimeException e) {
             retained.pendingSave = null;
@@ -632,7 +686,7 @@ public final class MainActivity extends Activity {
     @Override protected void onActivityResult(int request, int result, Intent data) {
         super.onActivityResult(request, result, data);
         if (request != SAVE_LOG_REQUEST) return;
-        DiagnosticLog.Snapshot snapshot = retained.pendingSave;
+        String snapshot = retained.pendingSave;
         retained.pendingSave = null;
         if (result != RESULT_OK || data == null || data.getData() == null) return;
         Context context = getApplicationContext();
@@ -644,7 +698,7 @@ public final class MainActivity extends Activity {
                 OutputStream stream = context.getContentResolver().openOutputStream(uri, "wt");
                 if (stream == null) throw new IOException("Cannot open save location");
                 try (OutputStreamWriter out = new OutputStreamWriter(stream, StandardCharsets.UTF_8)) {
-                    LogShareProvider.write(out, snapshot);
+                    out.write(snapshot);
                 }
             } catch (IOException | RuntimeException e) { message = "Unable to save log"; }
             String notice = message;
@@ -652,14 +706,15 @@ public final class MainActivity extends Activity {
         }, "JAC-save-log").start();
     }
 
-    private void shareLog() {
+    private void shareLog() { shareLog(false); }
+    private void shareLog(boolean application) {
         if (shareInProgress) return;
         shareInProgress = true;
-        DiagnosticLog.Snapshot snapshot = retained.log.snapshot();
+        String snapshot = application?retained.appLog.snapshot().text:retained.log.snapshot().text();
         Context context = getApplicationContext();
         new Thread(() -> {
             try {
-                Uri uri = LogShareProvider.create(context, snapshot);
+                Uri uri = LogShareProvider.createText(context, snapshot, application);
                 runOnUiThread(() -> {
                     shareInProgress = false;
                     if (isDestroyed() || isFinishing()) return;
@@ -698,6 +753,7 @@ public final class MainActivity extends Activity {
         }
         updateNav(page);
         if (page == 2) updateDiagnostics();
+        if (page == 3) updateApplicationLog();
     }
 
     private void updateDimensions() {
@@ -889,7 +945,7 @@ public final class MainActivity extends Activity {
     private void startSession(Supplier<StreamTransport> factory) {
         Protocol.Mode selectedMode = mode.getSelectedItemPosition() == 0
                 ? Protocol.Mode.COMPACT : Protocol.Mode.VERBOSE;
-        retained.session = new Session(factory, selectedMode, autoReconnect.isChecked(), retained.log);
+        retained.session = new Session(factory, selectedMode, autoReconnect.isChecked(), retained.log, retained.appLog);
         retained.session.start();
         update();
     }
@@ -956,6 +1012,7 @@ public final class MainActivity extends Activity {
         // Avoid remeasuring the diagnostic log on every poll behind the app.
         if (retained.page == 2 && SystemClock.uptimeMillis() - lastDiagRefresh >= 200)
             updateDiagnostics();
+        if (retained.page == 3 && SystemClock.uptimeMillis()-lastAppLogRefresh>=200) updateApplicationLog();
         if (s!=renderedSession) {
             renderedSession=s; renderedRevision=-1; renderer.clear();
             updateDimensions();

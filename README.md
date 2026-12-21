@@ -581,3 +581,28 @@ exactly in double-speed mode. Nano operation was verified at 1,000,000 baud
 with Compact JSON and a stock Arduino core; 2,000,000 baud was unsuccessful on
 the tested Nano setup but passed on BM328 at 16 MHz with Compact JSON and a
 128-byte UART RX ring. Other rates and adapters have not been fully tested.
+
+## Application Log (draft 0.22)
+
+The Linux and Android consoles provide a separate operator-owned text log.
+Clients append via `jac_logwrite()` and `jac_send()`. Data is preserved
+through screen redraws and reconnects until the operator clears it or the
+console process exits. Copy and Save are available on both; Android also
+offers Share. The independent communications diagnostics remain available.
+See [protocol](protocol/JAC-Protocol.md) and the physical console
+[acceptance test](tests/application-log-test.py).
+
+## JAC Event Logger (jlog-avr)
+
+The [jlog-avr event logger](libraries/AVR/examples/jlog-avr/README.md)
+is a native ATmega328P application with a DS3232N battery-backed real-time
+clock, a four-digit SparkFun SPI display, a pushbutton and a PWM
+confirmation LED. It operates independently of JAC, retaining up to 202
+timestamped events in EEPROM and reclaiming the oldest noon-to-noon group
+when full. The Linux and Android consoles provide wireless clock
+synchronization, day/night brightness settings and chronological export
+to the Application Log. The operator can export without deleting records
+and erase device data only after confirmation. Update 10 was verified on
+the physical logger. The example README provides wiring, setup,
+operating instructions, display firmware compatibility, build commands
+and test history.

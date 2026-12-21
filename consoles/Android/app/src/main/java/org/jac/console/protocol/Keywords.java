@@ -70,6 +70,7 @@ final class Keywords {
         encode.put("LISTTIMEZONES", "BT");
         encode.put("LIVE", "BU");
         encode.put("LOG", "LO");
+        encode.put("LOGWRITE", "LW");
         encode.put("MACOS", "BV");
         encode.put("MAX", "BW");
         encode.put("MEDIUM", "MD");

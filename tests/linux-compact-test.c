@@ -32,6 +32,7 @@ int main(void) {
         for(size_t j=0;j<i;j++)assert(strcmp(codes[i],codes[j]));
         assert(strcmp(codes[i],"AN") && strcmp(codes[i],"AY") && strcmp(codes[i],"BZ") && strcmp(codes[i],"MO"));
     }
+    roundtrip("{\"REQ\":\"LOGWRITE\",\"TEXT\":\"LW TX π\\n\"}","{\"RQ\":\"LW\",\"TX\":\"LW TX π\\n\"}");
     roundtrip("{\"REP\":\"CONNECT\"}","{\"RP\":\"CN\"}");
     roundtrip("{\"REP\":\"DISCONNECT\"}","{\"RP\":\"DC\"}");
     roundtrip("{\"REQ\":\"DATETIME\",\"TIMEZONE\":\"America/Chicago\"}","{\"RQ\":\"DT\",\"CW\":\"America/Chicago\"}");

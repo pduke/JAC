@@ -56,6 +56,7 @@ int main(void) {
     assert(!jac_setcolordisplay(42, "ABCDEF")); assert(!jac_send()); expect("{\"REQ\":\"SETCOLORDISPLAY\",\"ID\":\"42\",\"COLOR\":\"ABCDEF\"}\n");
     assert(!jac_setradiogroup(42, 0)); assert(!jac_send()); expect("{\"REQ\":\"SETRADIOGROUP\",\"ID\":\"42\",\"SELECTED\":\"\"}\n");
     assert(!jac_setlist(42, 3)); assert(!jac_send()); expect("{\"REQ\":\"SETLIST\",\"ID\":\"42\",\"INDEX\":\"3\"}\n");
+    assert(!jac_logwrite("A\nB\t")); assert(!jac_send()); expect("{\"REQ\":\"LOGWRITE\",\"TEXT\":\"A\\u000AB\\u0009\"}\n");
     assert(!jac_toast("Test")); assert(!jac_send()); expect("{\"REQ\":\"TOAST\",\"TEXT\":\"Test\"}\n");
     assert(!jac_addseek(1)); assert(!jac_min(-2147483647)); assert(!jac_max(2147483647)); assert(!jac_level(-5)); assert(!jac_live("OFF")); assert(!jac_rate(20)); assert(!jac_send()); expect("{\"REQ\":\"ADDSEEK\",\"ID\":\"1\",\"MIN\":\"-2147483647\",\"MAX\":\"2147483647\",\"LEVEL\":\"-5\",\"LIVE\":\"OFF\",\"RATE\":\"20\"}\n");
     assert(!jac_addedit(2,"")); assert(!jac_type(JAC_PASSWORD)); assert(!jac_length(12)); assert(!jac_log(JAC_NO)); assert(!jac_gravity(JAC_RIGHT)); assert(!jac_send()); expect("{\"REQ\":\"ADDEDIT\",\"ID\":\"2\",\"TEXT\":\"\",\"TYPE\":\"PASSWORD\",\"LENGTH\":\"12\",\"LOG\":\"NO\",\"GRAVITY\":\"RIGHT\"}\n");

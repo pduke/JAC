@@ -24,8 +24,11 @@ calculator operation with a Pi 4, Pi Zero W, Intel i5 and a 16 MHz
 ATmega328P with an HC-06 UART bridge. Update 10 adds USB host serial;
 the operator reported successful initial USB serial calculator operation
 on December 19 with the same ATmega328P via a USB-to-UART adapter. Broader
-USB hardware and reconnect acceptance remain open. Full widget and console-
-service compatibility and broader acceptance tests remain open.
+USB hardware and reconnect acceptance remain open. Update 11 adds native
+switches, checkboxes, editable fields and integer sliders, with GET/SET and
+operator events in both wire modes. The jclock-avr application is the initial
+physical acceptance target; it requires no client modifications. Remaining
+widget and console-service compatibility and broader acceptance tests remain open.
 
 <br clear="all">
 
@@ -101,7 +104,12 @@ host environment (439 protocol, 51 screen and 198 session/diagnostics). Update 0
 316 TCP/stream/session and 24 blocking-stream checks). Update 10 passes
 1049 checks (439 protocol, 51 screen, 321 TCP/stream/session, 24 blocking
 stream and 214 USB settings/selection checks). The latter exercise pure
-Java configuration and session behavior, not Android USB hardware. These tests do not
+Java configuration and session behavior, not Android USB hardware. Update 11
+passes 1205 host checks (439 protocol, 95 screen, 433 TCP/stream/session,
+24 blocking stream and 214 USB configuration checks), including switch/check,
+edit and slider validation, GET/SET, stale instance and routine log redaction.
+The Update 11 host tests ran with Java 21 compiler source/target 17; the pinned
+JDK 17/Android SDK build and native View hardware testing remain to be verified. These tests do not
 require an Android device and do not exercise actual
 Android View layout. The APK built and ran on the physical phone during
 operator testing; the full native widget and transport regression matrix
@@ -176,7 +184,7 @@ both presentation modes. The larger connection LED is red when disconnected,
 green when synchronized, and amber in transitional states; TX is amber and
 RX blue when actual transport bytes move (gray when idle).
 
-The navigation order matches the Linux console: Application, Diagnostics,
+The navigation order matches the Linux console: Application, Application Log, Diagnostics,
 Connection / Device. Tap the rightmost chevron to collapse or expand the
 navigation icons and bottom connection/error status line together.
 The chosen mode is remembered. The console retains its selected page,

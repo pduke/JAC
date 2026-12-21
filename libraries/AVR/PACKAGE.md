@@ -26,3 +26,14 @@ No prebuilt firmware, Arduino runtime, or binary toolchain is included.
 The source distribution includes the Calculator example beside jsmoke-avr.
 See `libraries/AVR/examples/jcalc-avr/README.md` for calculator builds,
 optional LTO, SRAM diagnostics and current hardware validation status.
+
+The optional interrupt-driven AVR [TWI master driver](libraries/AVR/TWI.md)
+is included with its host tests. It is not required by the existing examples.
+The [jlog-avr clock and activity logger example](libraries/AVR/examples/jlog-avr/README.md) exercises
+the TWI driver with the DS3232N RTC and hardware SPI with the legacy
+SparkFun serial display, including explicit DATETIME synchronization
+and verified RTC readback, scheduled legacy display brightness, 12/24-hour
+format, EEPROM configuration and a 202-entry standalone activity log
+with pushbutton input, night-group eviction, Application Log export and live-adjustable day/night PWM LED confirmation with temporary Auto/Day/Night override.
+Update 10 also previews day/night display brightness live on modified S7S
+firmware; see the example README for the stock-display compatibility setting.

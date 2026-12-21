@@ -26,14 +26,21 @@ import java.util.UUID;
 public final class LogShareProvider extends ContentProvider {
     public static final String AUTHORITY = "org.jac.console.logshare";
     private static final String DIRECTORY = "jac-log-shares";
-    private static final String NAME_PATTERN = "jac-log-[0-9]{8}-[0-9]{6}(?:-[a-f0-9]{8})?\\.txt";
+    private static final String NAME_PATTERN = "jac-(?:application-)?log-[0-9]{8}-[0-9]{6}(?:-[a-f0-9]{8})?\\.txt";
     private static final int KEEP = 5;
 
     public static String suggestedName() {
-        return "jac-log-" + LocalDateTime.now().format(DateTimeFormatter.ofPattern("yyyyMMdd-HHmmss")) + ".txt";
+        return suggestedName(false);
+    }
+    static String suggestedName(boolean application) {
+        return (application?"jac-application-log-":"jac-log-") + LocalDateTime.now().format(DateTimeFormatter.ofPattern("yyyyMMdd-HHmmss")) + ".txt";
     }
 
     static synchronized Uri create(Context context, DiagnosticLog.Snapshot snapshot) throws IOException {
+        return createText(context,snapshot.text(),false);
+    }
+
+    static synchronized Uri createText(Context context,String text,boolean application) throws IOException {
         File dir = new File(context.getCacheDir(), DIRECTORY);
         if (!dir.isDirectory() && !dir.mkdirs()) throw new IOException("Cannot create log cache");
         File[] previous = dir.listFiles(f -> f.isFile() && f.getName().matches(NAME_PATTERN));
@@ -45,10 +52,10 @@ public final class LogShareProvider extends ContentProvider {
                     if (!previous[i].delete()) throw new IOException("Cannot clear old log export");
             }
         }
-        String name = suggestedName().replace(".txt", "-" + UUID.randomUUID().toString().substring(0,8) + ".txt");
+        String name = suggestedName(application).replace(".txt", "-" + UUID.randomUUID().toString().substring(0,8) + ".txt");
         File file = new File(dir, name);
         try (OutputStreamWriter out = new OutputStreamWriter(new FileOutputStream(file), StandardCharsets.UTF_8)) {
-            write(out, snapshot);
+            out.write(text);
         } catch (IOException e) {
             file.delete();
             throw e;

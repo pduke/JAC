@@ -125,6 +125,7 @@ int jac_addcolordisplay(uint16_t id) { if (begin(jac_wire_ADDCOLORDISPLAY)) retu
 int jac_setcolordisplay(uint16_t id, const char * color) { if (!id || !color || begin(jac_wire_SETCOLORDISPLAY)) return -1; if (number(jac_wire_ID,id)) return -1; if (field(jac_wire_COLOR,color,0)) return -1; return 0; }
 int jac_setradiogroup(uint16_t id, uint16_t selected) { if (!id || begin(jac_wire_SETRADIOGROUP)) return -1; if (number(jac_wire_ID,id)) return -1; if ((selected ? number(jac_wire_SELECTED,selected) : field(jac_wire_SELECTED,L(""),1))) return -1; return 0; }
 int jac_setlist(uint16_t id, uint16_t index) { if (!id || begin(jac_wire_SETLIST)) return -1; if (number(jac_wire_ID,id)) return -1; if (number(jac_wire_INDEX,index)) return -1; return 0; }
+int jac_logwrite(const char *text) { return textcmd(jac_wire_LOGWRITE,0,text,0,0); }
 int jac_toast(const char * text) { if (!text || begin(jac_wire_TOAST)) return -1; if (field(jac_wire_TEXT,text,0)) return -1; return 0; }
 int jac_settitle(const char *title) { if (!title || begin(jac_wire_SETTITLE)) return -1; return field(jac_wire_TITLE,title,0); }
 int jac_gravity(const char * v) { return field(jac_wire_GRAVITY,v,0); }
@@ -158,6 +159,7 @@ int jac_setswitch_P(uint16_t id, const char * value) { if (!id || !value || begi
 int jac_setcheck_P(uint16_t id, const char * value) { if (!id || !value || begin(jac_wire_SETCHECK)) return -1; if (number(jac_wire_ID,id)) return -1; if (field(jac_wire_STATE,value,1)) return -1; return 0; }
 int jac_setcolor_P(uint16_t id, const char * color) { if (!id || !color || begin(jac_wire_SETCOLOR)) return -1; if (number(jac_wire_ID,id)) return -1; if (field(jac_wire_COLOR,color,1)) return -1; return 0; }
 int jac_setcolordisplay_P(uint16_t id, const char * color) { if (!id || !color || begin(jac_wire_SETCOLORDISPLAY)) return -1; if (number(jac_wire_ID,id)) return -1; if (field(jac_wire_COLOR,color,1)) return -1; return 0; }
+int jac_logwrite_P(const char *text) { return textcmd(jac_wire_LOGWRITE,0,text,1,0); }
 int jac_toast_P(const char * text) { if (!text || begin(jac_wire_TOAST)) return -1; if (field(jac_wire_TEXT,text,1)) return -1; return 0; }
 int jac_settitle_P(const char *title) { if (!title || begin(jac_wire_SETTITLE)) return -1; return field(jac_wire_TITLE,title,1); }
 int jac_gravity_P(const char * v) { return field(jac_wire_GRAVITY,v,1); }

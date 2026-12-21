@@ -1,7 +1,7 @@
 # JAC Protocol
 
 **JSON Automation Console (JAC 1.0)**  
-Working draft 0.21 — December 15, 2026\
+Working draft 0.22 — December 21, 2026\
 Original JAC design: Paul Duke, 2012–2013
 
 ## 1. Purpose and design requirements
@@ -547,6 +547,35 @@ Direct USB serial connections can reduce exposure by requiring access to the equ
 
 Authentication, authorization, validation of operator commands and operational safety are the responsibility of the client application and deployment. JAC is not a security boundary or a safety-critical control system. The protocol intentionally leaves communications protection to the transport and deployment rather than imposing cryptographic overhead on resource-constrained clients.
 
+### 8.5 Application Log
+
+A separate, operator-owned, read-only text log receives application data.
+
+```json
+{"REQ":"LOGWRITE","TEXT":"2026-12-21 03:14\n"}
+{"RQ":"LW","TX":"2026-12-21 03:14\n"}
+```
+
+The second example uses Compact JSON; permanent command code `LW` maps to
+`LOGWRITE`. TEXT is required (empty is permitted); no ID or other fields
+are accepted. Append the decoded UTF-8 text exactly, without adding a
+timestamp, separator, newline, styling or reply. Multiple requests may
+form one line. The client can only append; it cannot clear, read, save,
+share or select the log page. These remain operator actions. The log
+survives BLANK, screen changes, and connect/disconnect within the running
+console, not console process termination. It is separate from communications
+diagnostics. Routine communications diagnostics redact LOGWRITE TEXT;
+rejected frames follow the existing unredacted error policy.
+
+Both consoles support up to 1 MiB (1,048,576 UTF-8 bytes). A request that
+would exceed the limit is rejected in full, preserving prior text; further
+appends are rejected until the operator clears the log. The console displays
+a visible full indication. Save and Copy export the exact retained text;
+Android additionally supports Share; use Save/Share if the system clipboard cannot hold a large log. Because LOGWRITE has no acknowledgment,
+a client must not treat transmission as confirmed storage or automatically
+erase its own data after sending. The operator may clear the console log
+before a new complete upload to avoid duplicates.
+
 ## 9. Future considerations (not initial implementation)
 
 - Native JSON numeric and Boolean types; measure parser and library memory costs before adopting.
@@ -561,7 +590,7 @@ Authentication, authorization, validation of operator commands and operational s
 
 ## 10. Remaining implementation details and validation
 
-The Linux console implements the 41 approved commands (including SETSTYLE; initial color, border and button interaction checks passed on paul-i5). Desktop layout and physical Arduino serial smoke tests, including automatic connection and reconnection, have passed. Native AVR, Arduino and Linux client libraries are implemented. The Linux console supports serial, native Bluetooth Classic RFCOMM/SPP and TCP/IP. Physical transport and recovery tests have passed; draft 0.17 handshake recovery was subsequently verified on hardware UART. Further platform and release validation remains open. The following are open details, not additional approved requirements:
+The Linux console implements the approved commands (including SETSTYLE; initial color, border and button interaction checks passed on paul-i5). Desktop layout and physical Arduino serial smoke tests, including automatic connection and reconnection, have passed. Native AVR, Arduino and Linux client libraries are implemented. The Linux console supports serial, native Bluetooth Classic RFCOMM/SPP and TCP/IP. Physical transport and recovery tests have passed; draft 0.17 handshake recovery was subsequently verified on hardware UART. Further platform and release validation remains open. The following are open details, not additional approved requirements:
 
 - Validate UTF-8 and 64 KiB receive/message limits over physical hardware; determine embedded buffer sizing and flow control under load.
 - Numeric ranges, invalid input policies, unknown or duplicate JSON fields, and optional-field validation.
@@ -613,3 +642,4 @@ These provide implementation reference, not a normative JAC 1.0 specification. G
 | 0.19 | 2026-12-13 | Allow title-only SETMODE; default to application mode on connection and development mode on disconnection |
 | 0.20 | 2026-12-15 | Operator-selected verbose or compact JSON communication; permanent two-letter dictionary and compile-time client representation |
 | 0.21 | 2026-12-15 | Replace SETMODE with SETTITLE; presentation controls belong exclusively to the operator |
+| 0.22 | 2026-12-21 | Add operator-owned Application Log with append-only LOGWRITE (LW) |

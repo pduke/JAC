@@ -66,9 +66,10 @@ cache files sooner. Saved files are independent of that cache.
 Follow [protocol section 8.2](../../protocol/JAC-Protocol.md#82-communications-log).
 Routine diagnostic copies redact TEXT of accepted edit controls whose
 effective LOG policy is NO (including passwords by default), while keeping
-the underlying wire values intact. The redaction-policy code is tested;
-native edit widgets are not yet supported and will use this policy as
-they are added. Successful BLANK and session reset clear control policies.
+the underlying wire values intact. Update 11 integrates native edit widgets
+with this tested policy; routine ADDEDIT, SETEDIT, GETEDIT replies and user
+ACTION messages are covered by host session tests. Physical masking and log
+export acceptance remain to be verified. Successful BLANK and session reset clear control policies.
 Ignored pre-handshake application messages are not logged as accepted
 requests.
 
@@ -126,3 +127,10 @@ loss are transport failures; denied permission, unsupported settings and
 ambiguous port identity stop automatic retries and require operator action.
 The initial physical USB calculator demonstration was successful; broader
 USB acceptance remains pending.
+
+## Separate application text log
+
+LOGWRITE text belongs to Application Log, not Communications Log.
+Accepted LOGWRITE payloads are redacted in routine communications copies;
+errors retain the original rejected frame per existing policy. Operator
+Clear, Copy, Save and Share on Application Log do not affect Diagnostics.

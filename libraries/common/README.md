@@ -1,6 +1,6 @@
 # JAC 1.0 common C client core
 
-Streaming transmission and reception. Platform adapters are maintained separately. Based on protocol draft 0.21. The application supplies `jac_write()` (0 for accepted byte, negative for error). `jac_read()` returns 0–255 or -1 when no byte is available. Calls are single-context, not reentrant. A successful write means the transport accepted the byte, not that the console processed it.
+Streaming transmission and reception. Platform adapters are maintained separately. Based on protocol draft 0.22. The application supplies `jac_write()` (0 for accepted byte, negative for error). `jac_read()` returns 0–255 or -1 when no byte is available. Calls are single-context, not reentrant. A successful write means the transport accepted the byte, not that the console processed it.
 
 ```c
 jac_blank();
@@ -126,3 +126,17 @@ elimination. Actual memory usage must be measured on the AVR toolchain;
 the host simulation does not model Harvard memory or AVR instructions.
 
 Draft 0.21 removes the former SETMODE API. Use jac_settitle() (or jac_settitle_P() for AVR flash strings) followed by jac_send(). Recompile clients using the old API; the console rejects SETMODE and MODE.
+
+## Application Log (draft 0.22)
+
+```c
+jac_logwrite("2026-12-21 03:14\n");
+jac_send();
+```
+
+Use `jac_logwrite_P(PSTR("text\n"))` for AVR flash strings, or the Arduino
+`jac_logwrite(F("text\n"))` overload on AVR. Each request appends exactly
+the supplied text; include explicit newlines where needed. Send only after
+DATETIME synchronization. No dynamic allocation, reply, or client-side
+clear operation is added. A successful send does not confirm retention.
+

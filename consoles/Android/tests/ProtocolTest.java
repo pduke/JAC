@@ -43,6 +43,7 @@ public final class ProtocolTest {
             check(!Arrays.asList("AN", "AY", "BZ", "MO").contains(entry.getValue()), "Reserved code");
             eq(entry.getKey(), Keywords.DECODE.get(entry.getValue()));
         }
+        roundtrip("{\"REQ\":\"LOGWRITE\",\"TEXT\":\"LW TX π\\n\"}","{\"RQ\":\"LW\",\"TX\":\"LW TX π\\n\"}");
         // The original Linux compact test vectors follow verbatim.
         roundtrip("{\"REP\":\"CONNECT\"}","{\"RP\":\"CN\"}");
         roundtrip("{\"REP\":\"DISCONNECT\"}","{\"RP\":\"DC\"}");

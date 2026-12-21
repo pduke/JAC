@@ -62,5 +62,11 @@ Android build's normal verification tasks.
 This protocol package does not implement device APIs, transport lifecycle,
 widget rendering or diagnostic policy. Subsequent Android updates added
 the [TCP session](TCP.md) and [initial widget renderer](GUI.md).
-Update 07 adds the [operator diagnostics log](DIAGNOSTICS.md). The remaining
-widgets and services and native edit-widget integration are still in development.
+Update 07 adds the [operator diagnostics log](DIAGNOSTICS.md). Update 11
+adds native switch, checkbox, edit and slider dispatch/interaction and
+integrates the existing edit-log policy. Remaining widgets and services are
+still in development.
+
+Draft 0.22 adds LOGWRITE (LW), with a required TEXT field and no reply.
+The session handles it independently of ScreenModel after DATETIME readiness.
+The shared compact dictionary now has 113 permanent codes.

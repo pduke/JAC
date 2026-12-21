@@ -34,19 +34,30 @@ public final class Session {
     private final Clock clock;
     private final Object lock = new Object();
     private final DiagnosticLog diagnostics;
+    private final ApplicationLog applicationLog;
+    public ApplicationLog applicationLog() { return applicationLog; }
     private final DiagnosticLog.ScreenPolicy logPolicy = new DiagnosticLog.ScreenPolicy();
     private final ArrayDeque<ByteBuffer> transmit = new ArrayDeque<>();
     private final ScreenModel screen = new ScreenModel();
     private final TrafficActivity traffic = new TrafficActivity();
     private final ArrayBlockingQueue<Press> presses = new ArrayBlockingQueue<>(256);
     private static final class Press {
-        final String id; final long token;
-        Press(String id,long token) { this.id=id; this.token=token; }
+        final String id; final long token; final ScreenModel.OperatorAction change;
+        Press(String id,long token) { this.id=id; this.token=token; change=null; }
+        Press(ScreenModel.OperatorAction action) { id=action.id; token=action.token; change=action; }
     }
     public ScreenModel screen() { return screen; }
     public boolean press(String id,long token) {
         if (state!=State.READY || stop || !screen.activeButton(id,token)) return false;
         boolean ok=presses.offer(new Press(id,token));
+        if (!ok) report("ERROR","Operator action queue full");
+        return ok;
+    }
+    public boolean change(String id,long token,long epoch,String value,boolean commit) {
+        if (state!=State.READY || stop || !screen.activeWidget(id,token,epoch)) return false;
+        ScreenModel.OperatorAction action=screen.change(id,token,epoch,value,commit);
+        if (action==null) return true;
+        boolean ok=presses.offer(new Press(action));
         if (!ok) report("ERROR","Operator action queue full");
         return ok;
     }
@@ -80,11 +91,20 @@ public final class Session {
     }
     public Session(Supplier<StreamTransport> factory, Protocol.Mode mode, boolean reconnect,
                    Clock clock, DiagnosticLog diagnostics) {
+        this(factory,mode,reconnect,clock,diagnostics,new ApplicationLog());
+    }
+    public Session(Supplier<StreamTransport> factory, Protocol.Mode mode, boolean reconnect,
+                   DiagnosticLog diagnostics, ApplicationLog applicationLog) {
+        this(factory,mode,reconnect,Clock.systemDefaultZone(),diagnostics,applicationLog);
+    }
+    public Session(Supplier<StreamTransport> factory, Protocol.Mode mode, boolean reconnect,
+                   Clock clock, DiagnosticLog diagnostics, ApplicationLog applicationLog) {
         this.factory = Objects.requireNonNull(factory);
         this.mode = Objects.requireNonNull(mode);
         this.reconnect = reconnect;
         this.clock = Objects.requireNonNull(clock);
         this.diagnostics = Objects.requireNonNull(diagnostics);
+        this.applicationLog = Objects.requireNonNull(applicationLog);
     }
     public synchronized void start() {
         if (worker != null) throw new IllegalStateException("Session already started");
@@ -155,7 +175,10 @@ public final class Session {
             for (int i=0;i<32&&!stop;++i) {
                 Press p=presses.poll();
                 if (p==null) break;
-                if (state==State.READY && screen.activeButton(p.id,p.token)) enqueue(ScreenModel.action(p.id));
+                if (state==State.READY) {
+                    if (p.change==null && screen.activeButton(p.id,p.token)) enqueue(ScreenModel.action(p.id));
+                    else if (p.change!=null && screen.activeWidget(p.id,p.token,p.change.epoch)) enqueue(p.change.reply);
+                }
             }
             int wrote = flush(link);
             input.clear();
@@ -235,6 +258,14 @@ public final class Session {
                 // Stale input is not an accepted application request.
                 report("INFO", "Ignored request before DATETIME");
             } else {
+                if ("LOGWRITE".equals(command)) {
+                    applicationLog.append(request);
+                    Map<String,String> safe = new LinkedHashMap<>();
+                    safe.put("REQ", "LOGWRITE");
+                    safe.put("TEXT", "[REDACTED]");
+                    diagnostics.traffic(DiagnosticLog.Kind.RX, safe);
+                    return;
+                }
                 Map<String,String> reply = screen.apply(request);
                 logPolicy.accepted(request);
                 diagnostics.traffic(DiagnosticLog.Kind.RX, logPolicy.safe(request));

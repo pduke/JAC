@@ -1,7 +1,7 @@
 # JAC Android — Phase 6D/E, native GUI and presentation
 
 Development milestone, not a release. The complete source checkout includes
-Android updates 01–08. The independent screen command model, native Android
+Android updates 01–11. The independent screen command model, native Android
 renderer, TCP session and protocol remain the foundation.
 
 Supported application requests in this milestone:
@@ -9,6 +9,10 @@ Supported application requests in this milestone:
 - BLANK, NEWLINE, ADDSPACE, ADDLINE
 - ADDTEXT, SETTEXT
 - ADDBUTTON, SETBUTTON, GETBUTTON
+- ADDSWITCH, SETSWITCH, GETSWITCH
+- ADDCHECK, SETCHECK, GETCHECK
+- ADDEDIT, SETEDIT, GETEDIT
+- ADDSEEK, SETSEEK, GETSEEK
 - SETSTYLE, SETTITLE, GETCONSOLE
 - DATETIME (existing session implementation)
 
@@ -21,7 +25,20 @@ a bounded 256-entry queue marshals operator presses to the session worker,
 which checks the active instance token before sending. The session and model
 survive activity recreation on rotation and are discarded on disconnect.
 The renderer uses immutable snapshots, rebuilds when structure changes, and
-updates existing text and style properties in place for SET requests.
+updates existing values, text and style properties in place for SET requests.
+Update 11 adds Android Switch, CheckBox, EditText and SeekBar controls. Edit
+values are available to GETEDIT during typing; only changed, completed edits
+send ACTION. Types and Unicode-code-point limits are validated by the model.
+Password entries are masked separately from LOG policy. Sliders use signed
+integer bounds, model-owned values and native touch interaction; LIVE:OFF
+emits on release, LIVE:ON coalesces intermediate events at RATE and reports
+the final value. For integer ranges wider than a native SeekBar's integer
+span, touch positions are quantized while protocol GET/SET remain exact.
+Control instance tokens and SET epochs invalidate stale queued events;
+creation and SET do not generate ACTION. Editing, slider preview and
+completion are distinct model operations, so GET sees the latest value.
+Colors, radio groups, lists, time zone lists and remaining services are
+subsequent compatibility work.
 
 Horizontal allocation follows the Linux minimum-constrained relative
 weight algorithm: natural-width unweighted controls, weighted controls and
@@ -45,7 +62,7 @@ The host hint is descriptive rather than a sample IP address.
 
 The 48 dp expanded toolbar has the connection and activity LEDs at the
 left, the 16 sp client-supplied title in the middle, and navigation icons
-at the right in Linux order: Application, Diagnostics, Connection / Device.
+at the right in Linux order: Application, Application Log, Diagnostics, Connection / Device.
 The rightmost chevron hides or restores both navigation icons and the
 bottom status line, matching the updated Linux console. The 32 dp compact
 toolbar retains the LEDs, title and chevron. The choice is saved across
@@ -68,7 +85,7 @@ an independent 150 ms retriggerable hold, including partial messages.
 Queuing a message alone does not trigger a lamp. Diagnostic message counters
 retain their existing meanings.
 
-All three pages share a retained, measured viewport; tab changes do not
+All four pages share a retained, measured viewport; tab changes do not
 recreate the application screen or request a redraw from the client.
 Hidden diagnostic text is not reformatted on each refresh, unchanged labels
 are not reassigned, and the configuration keyboard is dismissed when
@@ -105,6 +122,19 @@ approved the update 06 appearance; systematic layout, accessibility,
 LED timing, persistence, rotation and reconnect regression across Android
 versions and screen sizes remain open.
 
+## Physical jclock test (Update 11)
+
+With jclock-avr Update 05 already verified on Linux, disconnect Linux and
+connect Android via Bluetooth in Compact mode. Confirm the manual brightness
+slider, Automatic day/night and 12-hour switches, both editable HH:MM fields,
+day/night brightness sliders, Apply Brightness and Save Settings. Save must
+receive two GETEDIT replies and report Settings saved. Check a scheduled
+brightness transition without JAC attached, then reconnect. Check the same
+APK with jcalc and test Verbose separately. Inspect Diagnostics for unexpected
+errors, and verify native edit input, slider release, rotation and reconnect.
+Host tests cover both wire modes; native Android compilation, presentation and
+hardware acceptance for Update 11 remain to be verified.
+
 ## Physical calculator test
 
 <img src="images/oneplus-calculator-update05.webp" alt="Actual OnePlus 11 screenshot of Android development update 05 connected to the Linux calculator" width="40%" align="right">
@@ -126,10 +156,18 @@ and added the chevron and footer.
 
 <br clear="all">
 
-Remaining work: full widget inventory, event handling, all console services,
-native edit-widget redaction integration, operational disconnected screen,
+Remaining work: remaining widget inventory and console services,
+physical edit-widget masking/redaction and slider event acceptance, operational disconnected screen,
 further presentation/accessibility and layout parity testing,
 broader Bluetooth SPP physical regression and initial USB serial hardware
 acceptance. The initial
 SPP calculator demonstrations on four physical peers passed on December 19;
 see [Bluetooth](BLUETOOTH.md).
+
+## Application Log
+
+The document icon opens the independent read-only, scrollable application
+text log. Clear, Copy, Save and Share are operator actions. Screen redraws,
+reconnects and activity rotation retain the text during console process
+lifetime; terminating the process does not. Save important data before exit.
+See protocol draft 0.22 for the 1 MiB UTF-8 retention boundary.

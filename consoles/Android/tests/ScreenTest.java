@@ -21,6 +21,57 @@ public final class ScreenTest {
             eq(before,screen.snapshotAfter(-1).revision);
         }
     }
+    private static ScreenModel.Item item(ScreenModel m,String id) {
+        for (ScreenModel.Row row:m.snapshotAfter(-1).rows) for (ScreenModel.Item i:row.items)
+            if (id.equals(i.id)) return i;
+        throw new AssertionError("Missing "+id);
+    }
+    private static void widgets(ScreenModel m) throws Exception {
+        apply(m,"{\"REQ\":\"BLANK\"}");
+        apply(m,"{\"REQ\":\"ADDSWITCH\",\"ID\":\"10\",\"TEXT\":\"Auto\",\"STATE\":\"ON\"}");
+        ScreenModel.Item sw=item(m,"10"); eq(ScreenModel.Kind.SWITCH,sw.kind);
+        eq("ON",apply(m,"{\"REQ\":\"GETSWITCH\",\"ID\":\"10\"}").get("STATE"));
+        eq("OFF",m.change(sw.id,sw.token,sw.widget.epoch,"OFF",true).reply.get("STATE"));
+        eq(true,m.change(sw.id,sw.token,sw.widget.epoch,"OFF",true)==null);
+        apply(m,"{\"REQ\":\"SETSWITCH\",\"ID\":\"10\",\"STATE\":\"ON\"}");
+        eq(false,m.activeWidget(sw.id,sw.token,sw.widget.epoch));
+        bad(m,"{\"REQ\":\"SETSWITCH\",\"ID\":\"10\",\"STATE\":\"YES\"}","INVALIDPARAM");
+        bad(m,"{\"REQ\":\"SETSTYLE\",\"ID\":\"10\",\"FGCOLOR\":\"FFFFFF\"}","INVALIDCONTROL");
+        apply(m,"{\"REQ\":\"ADDCHECK\",\"ID\":\"11\"}"); eq("OFF",apply(m,"{\"REQ\":\"GETCHECK\",\"ID\":\"11\"}").get("STATE"));
+        bad(m,"{\"REQ\":\"GETSWITCH\",\"ID\":\"11\"}","INVALIDCONTROL");
+        apply(m,"{\"REQ\":\"ADDEDIT\",\"ID\":\"12\",\"TEXT\":\"07:00\",\"LENGTH\":\"5\"}");
+        ScreenModel.Item edit=item(m,"12"); eq(ScreenModel.Kind.EDIT,edit.kind);
+        eq(true,m.change(edit.id,edit.token,edit.widget.epoch,"08:30",false)==null);
+        eq("08:30",apply(m,"{\"REQ\":\"GETEDIT\",\"ID\":\"12\"}").get("TEXT"));
+        eq("08:30",m.change(edit.id,edit.token,edit.widget.epoch,"08:30",true).reply.get("TEXT"));
+        eq(true,m.change(edit.id,edit.token,edit.widget.epoch,"08:30",true)==null);
+        bad(m,"{\"REQ\":\"SETEDIT\",\"ID\":\"12\",\"TEXT\":\"abcdef\"}","INVALIDPARAM");
+        eq("SS",ScreenModel.editValue("TEXT_UPPER","ß",2,false));
+        eq(true,ScreenModel.editValue("TEXT_UPPER","ß",1,false)==null);
+        eq("🙂",ScreenModel.editValue("TEXT_NORMAL","🙂",1,false));
+        eq("-.",ScreenModel.editValue("SIGNED_DECIMAL","-.",5,true));
+        eq(true,ScreenModel.editValue("SIGNED_DECIMAL","-.",5,false)==null);
+        eq(true,ScreenModel.editValue("INTEGER","-1",5,false)==null);
+        eq(true,ScreenModel.editValue("TEXT_NORMAL","a\nb",5,false)==null);
+        apply(m,"{\"REQ\":\"ADDEDIT\",\"ID\":\"13\",\"TYPE\":\"SIGNED_INTEGER\",\"TEXT\":\"-3\"}");
+        ScreenModel.Item num=item(m,"13"); m.change(num.id,num.token,num.widget.epoch,"-",false);
+        eq("-",apply(m,"{\"REQ\":\"GETEDIT\",\"ID\":\"13\"}").get("TEXT"));
+        eq(true,m.change(num.id,num.token,num.widget.epoch,"-",true)==null);
+        eq("-3",apply(m,"{\"REQ\":\"GETEDIT\",\"ID\":\"13\"}").get("TEXT"));
+        apply(m,"{\"REQ\":\"ADDSEEK\",\"ID\":\"14\",\"MIN\":\"-2147483647\",\"MAX\":\"2147483647\",\"LEVEL\":\"0\",\"LIVE\":\"OFF\",\"RATE\":\"5\"}");
+        ScreenModel.Item seek=item(m,"14"); eq(false,seek.widget.live); eq(5,seek.widget.rate);
+        eq(true,m.change(seek.id,seek.token,seek.widget.epoch,"25",false)==null);
+        eq("25",apply(m,"{\"REQ\":\"GETSEEK\",\"ID\":\"14\"}").get("LEVEL"));
+        eq("25",m.change(seek.id,seek.token,seek.widget.epoch,"25",true).reply.get("LEVEL"));
+        eq(true,m.change(seek.id,seek.token,seek.widget.epoch,"25",true)==null);
+        bad(m,"{\"REQ\":\"SETSEEK\",\"ID\":\"14\",\"LEVEL\":\"2147483648\"}","INVALIDPARAM");
+        bad(m,"{\"REQ\":\"ADDSEEK\",\"ID\":\"15\",\"MIN\":\"100\",\"MAX\":\"100\"}","INVALIDPARAM");
+        bad(m,"{\"REQ\":\"ADDSEEK\",\"ID\":\"15\",\"RATE\":\"0\"}","INVALIDPARAM");
+        apply(m,"{\"REQ\":\"SETSEEK\",\"ID\":\"14\",\"LEVEL\":\"50\"}");
+        eq(false,m.activeWidget(seek.id,seek.token,seek.widget.epoch));
+        eq("50",apply(m,"{\"REQ\":\"GETSEEK\",\"ID\":\"14\"}").get("LEVEL"));
+        apply(m,"{\"REQ\":\"BLANK\"}"); eq(false,m.activeWidget(edit.id,edit.token,edit.widget.epoch));
+    }
     public static void main(String[] args) throws Exception {
         ScreenModel model=new ScreenModel();
         model.dimensions(360,640);
@@ -81,6 +132,7 @@ public final class ScreenTest {
         eq("[100, 50, 50]",Arrays.toString(Allocation.split(200,new int[]{100,10,10},new double[]{1,1,1})));
         eq("[70, 80]",Arrays.toString(Allocation.split(100,new int[]{70,80},new double[]{1,1})));
         eq("[50, 50]",Arrays.toString(Allocation.split(100,new int[]{0,0},new double[]{Double.MAX_VALUE,Double.MAX_VALUE})));
+        widgets(model);
         System.out.println("Android screen model/allocation: "+checks+" checks passed.");
     }
 }
