@@ -210,3 +210,22 @@ shared-SPI interference during ISP. Update 11 clarifies the stored-record
 caption and adds quick-start documentation; host tests pass. Native build
 and operator acceptance of the caption remain open. Bluetooth AT naming
 is a separate follow-up requiring module-specific disconnected command-mode verification.
+
+## Initial STM32F303K8 — December 21, 2026
+
+The NUCLEO-F303K8 arrived; Debian 12 recognizes the ST-LINK/V2.1 and
+virtual serial port. GCC ARM 12.2.1 and stlink-tools were installed.
+Non-root access was verified after adding a per-device udev rule.
+The probe reported chip ID 0x438, 64 KiB flash (2 KiB pages), and 12 KiB
+main SRAM (4 KiB additional CCM documented separately). Update 01 adds
+the bare-metal STM32 calculator preview at nominal 64 MHz using HSI/PLL;
+USART2 over ST-LINK, TIM2 for benchmark timing, fixed-memory JAC core.
+Both host wire-mode tests passed, followed by native ARM compilation,
+ST-LINK programming, physical Linux console USB serial operation,
+calculator, Info and Easy as π demonstrations. At 64 MHz, the 50-digit
+integer benchmark recorded 5.150468 ms (-Os) and 4.130875 ms (-O3);
+reported text + data sizes were 57,384 and 61,728 bytes. A separate
+-Os + LTO build used 57,224 bytes, with no physical timing recorded.
+The default -Os firmware is unchanged. Documentation records the
+improved -O3 benchmark and reproducible build flags. Further transport
+and hardware regression, as well as packaging acceptance, remain open.

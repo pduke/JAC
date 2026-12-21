@@ -7,7 +7,7 @@ help:
 	@echo 'make dist-linux    Build five Linux Debian packages'
 	@echo 'make dist-source   Build two standalone Linux source archives'
 	@echo 'make dist-embedded Build AVR and Arduino ZIPs'
-	@echo 'make test-embedded Run common, AVR and Arduino host tests'
+	@echo 'make test-embedded Run common, AVR, Arduino and STM32 host tests'
 
 dist-linux:
 	$(MAKE) -C consoles/Linux deb
@@ -29,6 +29,7 @@ test-embedded:
 	$(MAKE) -C libraries/common COMPACT=1 test
 	$(MAKE) -C libraries/AVR test test-compact calculator-test
 	$(MAKE) -C libraries/Arduino test test-avr-api test-calculator
+	$(MAKE) -C libraries/STM32 test
 
 # Sequential submakes keep the package builders and their staging areas isolated.
 dist:

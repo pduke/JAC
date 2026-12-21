@@ -403,6 +403,7 @@ excluding communications and screen rendering.
 | BM328 | 18.432 MHz | 153.67883 |
 | BM328 | 16 MHz | 177.035 |
 | Arduino Nano | 16 MHz | 178.100* |
+| STM32F303K8 (native, -O3) | 64 MHz nominal | 4.130875 |
 | Raspberry Pi Pico 2 W | 150 MHz | 1.481 |
 | ESP32 | 240 MHz | 1.048 |
 | Raspberry Pi Zero W | 700 MHz snapshot / 1000 MHz limit | 1.755968 |
@@ -414,7 +415,10 @@ excluding communications and screen rendering.
 | paul-i5 Core i5-12600K | Dynamic / 4900 MHz limit | 0.047931 |
 
 \* Nano timing is an earlier recorded measurement, not a new measurement
-of the final Compact build. Pico and ESP32 entries use the CLI -O3 builds; all timings are individual observed runs,
+of the final Compact build. Pico and ESP32 entries use the CLI -O3 builds.
+The STM32 entry uses the native -O3 build; its original -Os measurement
+was 5.150468 ms. See the [STM32 build and memory comparison](libraries/STM32/examples/jcalc-stm32/README.md#physical-benchmark-and-memory-usage--december-21-2026).
+All timings are individual observed runs,
 not averages. CPU 0 frequency readings are snapshots, not measured
 calculation frequencies. Clock scaling, scheduling, compilers, integer
 widths and timer implementations differ. The benchmark measures the
@@ -606,3 +610,15 @@ and erase device data only after confirmation. Update 10 was verified on
 the physical logger. The example README provides wiring, setup,
 operating instructions, display firmware compatibility, build commands
 and test history.
+
+## Native STM32 development
+
+The initial [STM32 client preview](libraries/STM32/README.md) targets the
+NUCLEO-F303K8 with bare-metal C and the onboard ST-LINK USB virtual serial
+port. The first [STM32 calculator](libraries/STM32/examples/jcalc-stm32/README.md)
+retains the existing calculator engine and integer spigot benchmark.
+Host tests passed, and the native ARM build, ST-LINK programming, USB
+serial calculator interface, Info and 50-digit benchmark were physically
+demonstrated. The default -Os build remains the working baseline; the
+-O3 inspection build reduces the observed 50-digit time to 4.130875 ms.
+Broader hardware regression and packaging acceptance remain open.
