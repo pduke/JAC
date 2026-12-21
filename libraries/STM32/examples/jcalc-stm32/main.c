@@ -13,7 +13,7 @@
 #include <math.h>
 #include <float.h>
 #include <string.h>
-#define CALC_NAME "STM32F303K8"
+#define CALC_NAME PLATFORM_NAME
 #define DISPLAY 1
 #define TIMING 2
 #define KEY_BASE 100
@@ -40,7 +40,7 @@ static void button(uint8_t key, const char *label, const char *color) {
 #define SCI(k,s) button(k,s,"254F70")
 static void format_time(uint32_t ticks, char buf[64]) {
     /* Integer formatting: no FP conversion in benchmark timing. */
-    uint64_t ns=(uint64_t)ticks*1000000000ULL/F_CPU;
+    uint64_t ns=(uint64_t)ticks*1000000000ULL/PLATFORM_TICK_HZ;
     snprintf(buf,64,"%lu.%03lu",(unsigned long)(ns/1000u),(unsigned long)(ns%1000u));
 }
 static void update(void) {
@@ -74,7 +74,7 @@ static void info_value(const char *s) {
 static void paint_info(void) {
     jac_blank(); send();
     info_value(CALC_NAME " Hardware information");
-    info_value("Flash 64 KiB | SRAM 12+4 KiB");
+    info_value(PLATFORM_MEMORY);
     info_value("Cortex-M4 | Hardware FP32 | Software FP64");
     char buf[64];
     info_value("Configured CPU clock");
@@ -83,8 +83,8 @@ static void paint_info(void) {
     snprintf(buf,sizeof buf,"%u / %d",(unsigned)(sizeof(double)*8),DBL_DIG); info_value(buf);
     info_value("Transport: ST-LINK USB-UART");
     snprintf(buf,sizeof buf,"USART2 | %lu baud",(unsigned long)BAUD); info_value(buf);
-    info_value("TIM2 | CPU clock | HSI + PLL");
-    info_value("JAC 1.0 | STM32 Calculator Update 01");
+    info_value(PLATFORM_TIMER);
+    info_value("JAC 1.0 | STM32 Calculator Update " PLATFORM_UPDATE);
     SCI(K_INFO,"Back to calculator"); line();
 }
 static void pi_update(void) {
@@ -155,7 +155,7 @@ void jac_receive(uint8_t action,uint16_t id,uint8_t field,const char *value) {
 }
 void calculator_setup(void) {
     platform_init();
-    lastProbe=platform_ticks()-F_CPU;
+    lastProbe=platform_ticks()-PLATFORM_TICK_HZ;
 }
 void calculator_loop(void) {
         jac_poll();
@@ -165,7 +165,7 @@ void calculator_loop(void) {
             paint();
         }
         uint32_t now=platform_ticks();
-        if (!ready && now-lastProbe >= F_CPU) { lastProbe=now; jac_datetime(); jac_send(); }
+        if (!ready && now-lastProbe >= PLATFORM_TICK_HZ) { lastProbe=now; jac_datetime(); jac_send(); }
         if (ready && head != tail) {
             uint8_t key=queue[tail]; tail=(tail+1)&7;
             if (piPage) {

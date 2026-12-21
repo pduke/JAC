@@ -13,7 +13,11 @@
 .word Default_Handler
 .endr
 .word USART2_IRQHandler
+#ifdef JAC_STM32_F446RE
+.rept 73
+#else
 .rept 43
+#endif
 .word Default_Handler
 .endr
 

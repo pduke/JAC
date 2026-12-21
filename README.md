@@ -404,6 +404,7 @@ excluding communications and screen rendering.
 | BM328 | 16 MHz | 177.035 |
 | Arduino Nano | 16 MHz | 178.100* |
 | STM32F303K8 (native, -O3) | 64 MHz nominal | 4.130875 |
+| STM32F446RE (native, -O3) | 180 MHz nominal | 1.341422 |
 | Raspberry Pi Pico 2 W | 150 MHz | 1.481 |
 | ESP32 | 240 MHz | 1.048 |
 | Raspberry Pi Zero W | 700 MHz snapshot / 1000 MHz limit | 1.755968 |
@@ -416,7 +417,7 @@ excluding communications and screen rendering.
 
 \* Nano timing is an earlier recorded measurement, not a new measurement
 of the final Compact build. Pico and ESP32 entries use the CLI -O3 builds.
-The STM32 entry uses the native -O3 build; its original -Os measurement
+Both STM32 entries use native -O3 builds; the F303K8 original -Os measurement
 was 5.150468 ms. See the [STM32 build and memory comparison](libraries/STM32/examples/jcalc-stm32/README.md#physical-benchmark-and-memory-usage--december-21-2026).
 All timings are individual observed runs,
 not averages. CPU 0 frequency readings are snapshots, not measured
@@ -622,3 +623,12 @@ serial calculator interface, Info and 50-digit benchmark were physically
 demonstrated. The default -Os build remains the working baseline; the
 -O3 inspection build reduces the observed 50-digit time to 4.130875 ms.
 Broader hardware regression and packaging acceptance remain open.
+
+The NUCLEO-F446RE is also supported by the development source via
+`make BOARD=stm32f446re`, with a separate bare-metal platform at
+nominal 180 MHz and the same calculator and benchmark. Host tests
+pass in both wire modes. Native ARM compilation, ST-LINK programming,
+Linux console calculator, Info and 50-digit benchmark were physically
+demonstrated. The observed -O3 result was 1.341422 ms, with 61,968
+bytes of reported flash (text + data). Full key, reconnect and wireless
+regression remain pending.

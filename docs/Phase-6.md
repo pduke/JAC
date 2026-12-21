@@ -229,3 +229,21 @@ reported text + data sizes were 57,384 and 61,728 bytes. A separate
 The default -Os firmware is unchanged. Documentation records the
 improved -O3 benchmark and reproducible build flags. Further transport
 and hardware regression, as well as packaging acceptance, remain open.
+
+## STM32F446RE — December 21, 2026
+
+Update 03 adds the F446RE target at nominal 180 MHz HSI/PLL, with
+separate register-level startup configuration for RCC/PWR, GPIO,
+USART2 and TIM2, 512 KiB flash and 128 KiB main SRAM linker map.
+The F303K8 remains the default and its platform source is unchanged.
+The calculator engine and integer spigot remain identical. The common
+calculator now uses the target timer frequency for elapsed time.
+Host tests passed for both boards and both JSON modes. The F446RE
+platform passed C syntax checking, followed by native ARM compilation,
+ST-LINK programming and physical Linux console operation. Calculator,
+Info and the 50-digit benchmark were demonstrated. At nominal 180 MHz
+(-O3) the observed result was 1.341422 ms; arm-none-eabi-size reported
+61,496 bytes text, 472 data and 3,632 BSS including the reserved heap.
+The reported flash total is 61,968 bytes. The observed benchmark was
+3.08 times as fast as the F303K8 -O3 result. Full key, reconnect and
+wireless regression and distribution acceptance remain open.

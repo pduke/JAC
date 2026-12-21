@@ -1,4 +1,4 @@
-# JAC Scientific Calculator (jcalc-stm32) — Update 01
+# JAC Scientific Calculator (jcalc-stm32) — F303K8 and F446RE
 
 The first native STM32 application, using an unmodified copy of the
 AVR calculator engine, key IDs and Easy as π integer benchmark. The
@@ -124,3 +124,77 @@ References:
 - [STM32F303x6/x8 data sheet](https://www.st.com/resource/en/datasheet/stm32f303k8.pdf)
 - [RM0316 reference manual](https://www.st.com/resource/en/reference_manual/DM00043574.pdf)
 - [UM1956 Nucleo-32 board manual](https://www.st.com/resource/en/user_manual/dm00231744-stm32-nucleo32-boards-mb1180-stmicroelectronics.pdf)
+
+## NUCLEO-F446RE (Update 03)
+
+| Hardware | Configuration |
+| --- | --- |
+| CPU | Cortex-M4F, 180 MHz nominal HSI/PLL with over-drive |
+| Flash | 512 KiB |
+| SRAM | 128 KiB main, 4 KiB backup (unused) |
+| FPU | Hardware single precision, software double precision |
+| Serial | USART2 PA2 TX / PA3 RX, AF7, onboard ST-LINK VCP |
+| Benchmark | TIM2 90 MHz, free-running 32-bit; wrap ~47.7 s |
+| Protocol | Compact default, 115200 8N1 |
+
+Use the Nucleo's onboard USB programmer; no additional wiring is needed.
+Leave the F303K8 disconnected when programming the F446RE to avoid selecting
+the wrong ST-LINK. Under normal Nucleo power the target operates at 3.3 V.
+The F446RE image uses HSI and the main PLL (M=16, N=360, P=2) and enables
+the on-chip flash prefetch and instruction/data caches. It does not enable
+native USB or require a 48 MHz USB clock.
+
+From the JAC repository root:
+
+```sh
+cd libraries/STM32 &&
+make test BOARD=stm32f446re &&
+make BOARD=stm32f446re OPT=-O3 all size
+```
+
+After successful compilation and confirming the F446RE is the only target:
+
+```sh
+cd libraries/STM32 &&
+st-flash --reset write .build/stm32f446re-180000000-115200-1-O3/jcalc-stm32.bin 0x08000000
+```
+
+Open the console at the detected ST-LINK USB serial device, 115200 8N1.
+Confirm Info shows STM32F446RE, 180 MHz, double precision 64/15 and TIM2
+90 MHz. Test basic arithmetic, the scientific keys and Easy as π at all
+three digit lengths. Record the 50-digit result and size before adding a
+measured entry to the cross-platform table. Both targets retain the same
+calculator engine and integer spigot; only platform and metadata differ.
+`OPT=-O3` isolates the optimized build; omitting OPT retains the usual
+-Os baseline. The F303K8 remains the default board and its existing
+build/flash commands remain valid.
+
+Host integration tests pass for both STM32 targets in both wire modes,
+including a simulated one-microsecond benchmark tick conversion. Target
+firmware compilation succeeded on the development i5. The operator
+physically demonstrated ST-LINK programming, the Linux console calculator,
+Info and the 50-digit Easy as π result. Full key, reconnect and wireless
+regression remain pending.
+
+References:
+- [STM32F446RE data sheet](https://www.st.com/resource/en/datasheet/stm32f446re.pdf)
+- [RM0390 reference manual](https://www.st.com/resource/en/reference_manual/rm0390-stm32f446xx-advanced-armbased-32bit-mcus-stmicroelectronics.pdf)
+
+### F446RE physical benchmark and memory usage — December 21, 2026
+
+Observed individual 50-decimal-place integer spigot results, with the
+same 382-byte work array and -O3 compiler optimization:
+
+| Target | CPU clock (nominal) | Text (B) | Data (B) | BSS incl. reserved heap (B) | Flash text + data (B) | Observed time (µs) |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| F303K8 | 64 MHz | 61,256 | 472 | 3,632 | 61,728 | 4,130.875 |
+| F446RE | 180 MHz | 61,496 | 472 | 3,632 | 61,968 | 1,341.422 |
+
+The F446RE uses 240 more reported flash bytes than the F303K8 -O3
+build and the same reported data and BSS. Text + data is approximately
+11.82% of its 512 KiB flash. Data + BSS (including the reserved 3 KiB
+heap, but not stack) is 4,104 bytes, approximately 3.13% of its 128 KiB
+main SRAM. Actual stack/heap high-water marks were not measured. The
+observed runtime ratio is 3.08:1. Nominal clocks, flash architecture,
+and compiler-generated instruction sequences affect these results;
+timings are individual observations, not statistical averages.
