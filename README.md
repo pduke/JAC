@@ -632,3 +632,19 @@ Linux console calculator, Info and 50-digit benchmark were physically
 demonstrated. The observed -O3 result was 1.341422 ms, with 61,968
 bytes of reported flash (text + data). Full key, reconnect and wireless
 regression remain pending.
+
+## Native PIC development
+
+[jpic](examples/jpic/README.md) is the Pico 2 W low-voltage PIC
+programmer using native C, GPIO-based ICSP and USB CDC. Updates 01–05
+are physically demonstrated on the PIC18F27Q43 (ID 0x7480, revision
+0xA043): identification, configuration and DCI inspection, single-page
+write/verify/erase and guarded sparse Intel HEX upload. The first
+bare-metal PIC application successfully fades an LED using hardware
+PWM on RC7 (pin 18). XC8 4.00 with PIC18F-Q DFP 1.31.492 builds it at
+-Os for a nominal 64 MHz, using 260 bytes of flash and 12 bytes of RAM.
+The programmer shows blue while programming and green on success.
+Current Python host tools are probe.py and program.py; the planned
+native C command-line utility is named **jpicdude**. Normal erase and
+reprogramming, protected configuration editing, PIC16/PIC24 support,
+independent JAC Wi-Fi monitoring and PIC calculator ports follow.

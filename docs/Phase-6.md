@@ -247,3 +247,53 @@ Info and the 50-digit benchmark were demonstrated. At nominal 180 MHz
 The reported flash total is 61,968 bytes. The observed benchmark was
 3.08 times as fast as the F303K8 -O3 result. Full key, reconnect and
 wireless regression and distribution acceptance remain open.
+
+## PIC18F27Q43 and jpic — December 21, 2026
+
+The Pico 2 W and PIC18F27Q43 breadboard begin the PIC programming
+and benchmarking work. jpic Update 01 is a native C USB CDC
+development probe, with GPIO-based low-voltage ICSP, repeatable
+device/revision ID reads, and common-anode RGB LED test. No erase or
+write operations are present. The Pico SDK supplies USB/startup;
+no Arduino or IDE is used. The host mock protocol checks passed.
+The native UF2 build, USB CDC, RGB LED and two identical 0x7480 ID
+reads with revision 0xA043 (B3) succeeded on physical hardware after
+correcting the ICSP wiring. GP27 is blue, GP26 red, GP22 green.
+Update 02 extends the read-only probe to repeated configuration, DCI
+and flash sample inspection; tests pass on the host. Physical Update 02
+acceptance is recorded below. The initial PIC application will use
+hardware PWM via PPS on RC7/pin 18. Programming and Wi-Fi JAC
+monitoring are deferred until inspection is accepted.
+
+Update 02 physical inspection succeeded, confirming all configuration
+bytes FF, LVP ON, CP OFF, PPS1WAY ON, exact DCI values and blank flash
+samples. Update 03 adds a guarded, explicitly requested test that
+programs one word in the verified-blank final PFM page, checks the
+entire page, erases it and verifies restoration to blank. The original
+read-only commands are retained and no configuration writes are
+implemented. Expanded host tests passed; physical acceptance is recorded below.
+
+Update 03 passed the physical flash self-test (write, verify, erase and
+verify) with the green indicator. XC8 4.00 is installed. Update 04
+introduces the PIC18F27Q43 RC7 hardware PWM heartbeat build, without
+changing the programmer firmware; review the XC8 HEX/configuration
+output before adding guarded image programming.
+
+The PIC18F-Q device family pack 1.31.492 is required by XC8 4.00.
+The i5 compiled the heartbeat at -Os (260 bytes program, 12 bytes data).
+Update 05 adds the guarded sparse HEX loader: no erase, no arbitrary
+configuration writes, and no EEPROM changes. All four host regression
+tests passed, and the actual i5 HEX was validated. Physical Update 05
+upload succeeded: blue programmer LED while programming, green on
+completion, and the PIC LED breathing under hardware PWM. This closes
+the first native PIC application milestone.
+
+The agreed project naming is jpic (Pico programmer firmware/hardware)
+and jpicdude (planned native C host command-line programming utility,
+analogous to avrdude). The working Python utilities probe.py and
+program.py are retained as development and test tools. JAC will later
+monitor the programmer over an independent Wi-Fi connection, while
+USB CDC carries programming commands and HEX transfers. Next: normal
+erase/reprogramming, protected configuration handling, native host
+utility, PIC16 and PIC24 support, and the three PIC calculator benchmarks.
+No existing implementation is renamed or changed in this checkpoint.
