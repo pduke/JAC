@@ -403,6 +403,7 @@ excluding communications and screen rendering.
 | BM328 | 18.432 MHz | 153.67883 |
 | BM328 | 16 MHz | 177.035 |
 | Arduino Nano | 16 MHz | 178.100* |
+| PIC18F27Q43 (native, -O3) | 64 MHz oscillator / 16 MHz instruction clock | 237.293 |
 | STM32F303K8 (native, -O3) | 64 MHz nominal | 4.130875 |
 | STM32F446RE (native, -O3) | 180 MHz nominal | 1.341422 |
 | Raspberry Pi Pico 2 W | 150 MHz | 1.481 |
@@ -419,6 +420,8 @@ excluding communications and screen rendering.
 of the final Compact build. Pico and ESP32 entries use the CLI -O3 builds.
 Both STM32 entries use native -O3 builds; the F303K8 original -Os measurement
 was 5.150468 ms. See the [STM32 build and memory comparison](libraries/STM32/examples/jcalc-stm32/README.md#physical-benchmark-and-memory-usage--december-21-2026).
+The PIC18F27Q43 also measured 245.371 ms (-Os) and 245.692 ms (-O2);
+see the [PIC calculator build and benchmark results](libraries/PIC/examples/jcalc-pic/README.md#physical-benchmark--december-22-2026).
 All timings are individual observed runs,
 not averages. CPU 0 frequency readings are snapshots, not measured
 calculation frequencies. Clock scaling, scheduling, compilers, integer
@@ -644,7 +647,23 @@ bare-metal PIC application successfully fades an LED using hardware
 PWM on RC7 (pin 18). XC8 4.00 with PIC18F-Q DFP 1.31.492 builds it at
 -Os for a nominal 64 MHz, using 260 bytes of flash and 12 bytes of RAM.
 The programmer shows blue while programming and green on success.
-Current Python host tools are probe.py and program.py; the planned
-native C command-line utility is named **jpicdude**. Normal erase and
-reprogramming, protected configuration editing, PIC16/PIC24 support,
-independent JAC Wi-Fi monitoring and PIC calculator ports follow.
+The tested explicit PFM-only erase/reprogramming mode preserves
+configuration, EEPROM and User ID. **jpicdude** is the native Linux C
+host utility (physically tested); Python probe.py and program.py remain
+development tools. Protected configuration editing, PIC16/PIC24 support,
+independent JAC Wi-Fi monitoring and additional PIC calculator ports follow.
+Update 10 measured 0.432 s for image-page verification and 10.697 s with
+full flash verification on the 260-byte heartbeat image (individual runs).
+Update 11 reduces normal erase/programming to a single final image-page
+verification, with exhaustive diagnostics retained via --full-verify.
+Physical Update 11 acceptance passed: the -O3 PIC calculator was programmed
+and verified in 13.853 s (208 image pages; 26,336 words written).
+
+The first [native PIC calculator preview](libraries/PIC/README.md) is
+[jcalc-pic](libraries/PIC/examples/jcalc-pic/README.md) for PIC18F27Q43.
+The calculator engine and integer spigot passed host tests in both wire
+modes. XC8 native builds and the Android console over Bluetooth Classic
+SPP were physically demonstrated. The nominal 64 MHz oscillator yields
+a 16 MHz instruction clock; XC8 reports 32-bit double precision. The
+fastest measured 50-digit result was 237.293 ms (-O3). The remaining
+PIC targets and broader hardware regression testing are future work.

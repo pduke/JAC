@@ -6,8 +6,19 @@
 #define ENTRY_KEY UINT32_C(0x4d434850)
 #define DEVICE_ADDR UINT32_C(0x3ffffe)
 #define REVISION_ADDR UINT32_C(0x3ffffc)
-#define HALF_US 5u
-#define GAP_US 10u
+/* DS40002079E: 100 ns minimum high/low/setup/hold, 1 us command gap.
+ * Keep whole-microsecond margins; programming/erase waits unchanged. */
+#ifndef JPIC_ICSP_HALF_US
+#define JPIC_ICSP_HALF_US 1u
+#endif
+#ifndef JPIC_ICSP_GAP_US
+#define JPIC_ICSP_GAP_US 3u
+#endif
+#if JPIC_ICSP_HALF_US < 1 || JPIC_ICSP_GAP_US < 1
+#error ICSP timing below supported limits
+#endif
+#define HALF_US JPIC_ICSP_HALF_US
+#define GAP_US JPIC_ICSP_GAP_US
 static void send_bits(uint32_t value, unsigned count) {
     io_dir(ICSP_DAT,true);
     while (count--) {
@@ -260,6 +271,67 @@ icsp_image_result icsp_write_image(const uint16_t *words,const bool *pages) {
         actual=(uint8_t)read_word(address);
         if (actual!=heartbeat_config[i]) { r.address=address; r.actual=actual; r.expected=heartbeat_config[i]; goto done; }
     }
+    if (!image_target(true,&r)) goto done;
+    r.status=IMAGE_OK;
+done:
+    leave();
+    return r;
+}
+
+/* DS40002079E Table 3-1: FE reads a PFM word and increments PC by two.
+ * Scan only the selected image pages unless full verification requested.
+ * Re-load PC on page boundaries, so sparse gaps are never misaddressed. */
+static bool verify_flash(const uint16_t *words,const bool *pages,
+                         bool blank,bool full,icsp_image_result *r) {
+    for (unsigned p=0;p<PIC_PAGES;++p) {
+        if (!full && !pages[p]) continue;
+        load_address(p*PAGE_WORDS*2u);
+        for (unsigned w=0;w<PAGE_WORDS;++w) {
+            unsigned i=p*PAGE_WORDS+w;
+            uint16_t expected=blank || !pages[p]?UINT16_MAX:words[i];
+            send_bits(0xfe,8);
+            uint16_t actual=(uint16_t)(receive24()>>1);
+            if (actual!=expected) {
+                r->address=i*2u; r->actual=actual; r->expected=expected;
+                return false;
+            }
+        }
+    }
+    return true;
+}
+
+icsp_image_result icsp_replace_image(const uint16_t *words,const bool *pages,bool full) {
+    icsp_image_result r={IMAGE_EMPTY,0,0,0,0};
+    if (!pages[0] || words[0]==0xffff || words[1]==0xffff) return r;
+    enter();
+    r.status=IMAGE_TARGET;
+    /* Require the previously verified, unprotected LVP configuration
+     * before any erase. EEPROM/ID/config are not selected for erase. */
+    if (!image_target(true,&r) || !image_target(true,&r)) goto done;
+    r.status=IMAGE_ERASE;
+    load_address(0);
+    send_bits(0x18,8);
+    io_wait_us(GAP_US);
+    send_bits(0x04,24); /* DS40002079E Fig 3-12: selector 0x02 shifted 1 */
+    io_wait_us(20000); /* max T_ERAB 11 ms */
+    /* Full diagnostic checks the erase before touching any PFM word.
+     * Fast replacement relies on the specified bulk erase delay and
+     * checks the finished image pages once, including erased gaps. */
+    if (full && !verify_flash(words,pages,true,true,&r)) goto done;
+    r.status=IMAGE_CONFIG;
+    if (!image_target(true,&r)) goto done;
+    r.status=IMAGE_VERIFY;
+    for (unsigned p=0;p<PIC_PAGES;++p) if (pages[p])
+        for (unsigned w=0;w<PAGE_WORDS;++w) {
+            unsigned i=p*PAGE_WORDS+w;
+            uint16_t expected=words[i];
+            if (expected==0xffff) continue;
+            program_word(i*2u,expected,200);
+            ++r.words_written;
+            if (full && !image_check_word(i*2u,expected,false,&r)) goto done;
+        }
+    if (!verify_flash(words,pages,false,full,&r)) goto done;
+    r.status=IMAGE_CONFIG;
     if (!image_target(true,&r)) goto done;
     r.status=IMAGE_OK;
 done:

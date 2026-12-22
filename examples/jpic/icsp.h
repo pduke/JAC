@@ -36,7 +36,7 @@ icsp_test_result icsp_flash_selftest(void);
  * Only the verified heartbeat configuration profile is permitted. */
 enum { PIC_PAGES=512, PAGE_WORDS=128 };
 typedef enum { IMAGE_OK, IMAGE_TARGET, IMAGE_CONFLICT, IMAGE_VERIFY,
-               IMAGE_CONFIG, IMAGE_EMPTY } icsp_image_status;
+               IMAGE_CONFIG, IMAGE_EMPTY, IMAGE_ERASE } icsp_image_status;
 typedef struct {
     icsp_image_status status;
     uint32_t address;
@@ -44,6 +44,11 @@ typedef struct {
     unsigned words_written;
 } icsp_image_result;
 icsp_image_result icsp_write_image(const uint16_t *words, const bool *pages);
+/* Explicit PFM-only bulk erase and write. Fast mode verifies image pages once
+ * after programming; diagnostic full mode also blank-checks all flash,
+ * verifies individual writes, then scans all flash. Requires already
+ * configured heartbeat profile; never writes configuration. */
+icsp_image_result icsp_replace_image(const uint16_t *words, const bool *pages, bool full);
 /* Board backend. Output low for MCLR; release to its external pull-up. */
 void io_init(unsigned pin);
 void io_dir(unsigned pin, bool output);

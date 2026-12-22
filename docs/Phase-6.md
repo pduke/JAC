@@ -297,3 +297,127 @@ USB CDC carries programming commands and HEX transfers. Next: normal
 erase/reprogramming, protected configuration handling, native host
 utility, PIC16 and PIC24 support, and the three PIC calculator benchmarks.
 No existing implementation is renamed or changed in this checkpoint.
+
+December 22: the programmed PIC heartbeat resumed after overnight
+power cycling. Update 07 adds a nonblocking green idle heartbeat to
+the Pico programmer, solid blue while busy, solid green for two
+seconds after success and latched red on error. Hardware PWM is
+used on GP22. All five host regression tests passed; native build
+and LED behavior passed physical verification. ICSP and PIC application
+code are unchanged.
+
+Update 08 adds explicit PFM-only bulk erase/reprogramming for the
+already configured PIC18F27Q43. The complete input is staged and
+validated first; target ID, geometry and protected configuration are
+checked before erase. All 128 KiB are blank-checked, programmed and
+fully verified including unused pages; EEPROM, User ID and
+configuration are preserved. The original non-erasing upload is
+unchanged. Expanded host tests passed, including erase framing,
+sequential reads and failure handling. Physical erase-and-reprogramming passed; the blue LED remained lit during
+verification and the PIC heartbeat resumed.
+
+Update 09 introduces jpicdude 0.1, the native C Linux host utility
+built with standard POSIX serial I/O. It validates the same restricted
+HEX profile as the Python loader and supports identification,
+inspection, LED test, factory-only self-test, guarded upload and
+explicit PFM-only erase/replacement. Python is retained as a
+development/test tool but not required for jpicdude at runtime.
+All six host regression suites passed, including pseudo-terminal
+serial protocol tests. Physical native host operation passed for both programming modes.
+No Pico/PIC firmware changes are required.
+
+Update 10 reduces ICSP bit/turnaround delays to 1/3 us (previously
+5/10 us), preserving all NVM and entry timing. Bulk PFM erase is still
+complete; normal replacement verifies the image pages blank and
+programmed, while --full-verify retains both full flash sweeps.
+The native utility and Python tool expose these options. All six
+host regression suites passed. Physical tests measured 0.432 s for
+normal replacement (three image pages) and 10.697 s with full flash
+verification, using the same 260-byte heartbeat image. Both verified
+the image and retained configuration. These are individual observed
+wall-clock runs, not controlled averages. PIO remains a future option.
+
+PIC Update 01 adds the native PIC18F27Q43 calculator/client preview
+under libraries/PIC, using the common JAC core, UART1 via PPS (RC4
+TX, RC5 RX), existing RC7 PWM heartbeat and nominal 1 MHz Timer0.
+The calculator and unchanged pi spigot passed engine and Compact/
+Verbose host integration tests. Native XC8 compilation and physical
+Bluetooth, timer and calculator verification remain pending. The
+working jpic programmer and existing packages are unchanged.
+
+PIC Update 02 reverses UART1 PPS to RC4 (pin 15) RX and RC5
+(pin 16) TX for direct HC-05 placement. TX idle latch, RX pull-up
+and GPIO directions follow the new mapping. The programmer and
+heartbeat remain unchanged. Native hardware acceptance is pending.
+
+PIC Update 03 removes the calculator heartbeat, including its
+Timer2/CCP1 setup and foreground service. UART mapping is unchanged
+from Update 02; Timer0 is retained for benchmark timing. The separate
+heartbeat demonstration and jpic status LED are unchanged. Host
+engine and both wire-mode integration tests pass; physical build
+and operation remain pending.
+
+PIC Update 04 adds jbtconfig-pic, a standalone Bluetooth provisioning
+utility with guarded HC-06 Linvor/HC-05 detection, UART scan, name and
+baud setup, acknowledgement/read-back checks and temporary RC7 status
+LED. Pin and programmer configuration remain unchanged. Host simulated
+module and existing calculator regressions pass; XC8 build and physical
+acceptance are pending.
+
+Physical jbtconfig-pic acceptance: XC8 compiled the utility and
+jpicdude programmed/verified 20 flash pages (2139 words) in an
+observed 2.009 s. A full power cycle restored the LED because PPS
+selections survive ordinary MCLR resets. The success LED was observed;
+Bluetooth name discovery and calculator connection subsequently passed.
+
+PIC Update 05 renames the XC8 compiler macro BAUD to JAC_PIC_BAUD
+to avoid a device-header bitfield collision. The make BAUD option,
+UART value and protocol remain unchanged. Host regressions pass;
+a native calculator rebuild is required.
+
+PIC Update 06 moves the calculator pi workspace (382 bytes) from
+automatic to static storage after XC8 rejected the automatic array
+(error 1360). Benchmark source and timing are unchanged; the buffer is
+now permanently reserved. All four host regression suites pass.
+Native compilation and physical Bluetooth calculator operation subsequently passed.
+
+
+jpic Update 11 removes the preliminary image-page blank scan and
+individual word read-back from normal --erase. PFM-only bulk erase
+and required timing are retained, followed by programming and one
+final verification of image pages (including erased gaps within those
+pages). Unstaged pages are not verified. --full-verify retains
+exhaustive diagnostics. Guarded non-erasing mode and configuration,
+EEPROM and User ID protections are unchanged. Host regression tests
+pass, including exact read counts and simulated failure paths.
+Native Pico build and physical fast-mode acceptance passed.
+
+### PIC18 calculator and programmer acceptance — December 22, 2026
+
+XC8 4.00 compiled jcalc-pic for the PIC18F27Q43. The Android JAC
+console displayed the calculator, hardware Info and timed 50-digit
+integer spigot results over Bluetooth Classic SPP at 115200 baud.
+The initial Bluetooth socket failure cleared on restarting the
+console; its root cause was not established.
+
+| Optimization | 50-digit time (ms) |
+| --- | ---: |
+| -Os | 245.371 |
+| -O2 | 245.692 |
+| -O3 | 237.293 |
+
+The benchmark source was unchanged. Record -O3 (237293 us) in the
+main comparison table. The nominal 64 MHz oscillator corresponds
+to a 16 MHz instruction clock. XC8 double is 32-bit in this build.
+The larger memories and PPS offer useful flexibility but did not
+yield faster integer-spigot computation than the recorded 16 MHz AVR.
+
+With jpic Update 11, the -O3 calculator upload took 13.853 s,
+programmed 26336 words across 208 staged pages, and passed final
+image-page verification and configuration checks. The unused pages
+were not verified. Full diagnostic verification remains available.
+The byte count written is not a linker memory-usage measurement.
+
+The first PIC platform is operational. The next PIC targets remain
+to be supported and benchmarked. PIO acceleration and additional
+hardware regression tests are future work.

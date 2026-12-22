@@ -1,13 +1,12 @@
-# jpic — Pico 2 W PIC programmer, Updates 01–05
+# jpic — Pico 2 W PIC programmer, Updates 01–11
 
 Native C low-voltage ICSP programmer for PIC18F27Q43. Uses the Raspberry Pi
 Pico SDK for bare-metal startup, GPIO, timing and USB CDC (not Arduino).
 The ICSP implementation is local C code. Updates 01–02 were read-only;
 03 adds a guarded flash write/erase test, and 05 adds the first restricted
 HEX upload with two permitted configuration byte changes. All five
-updates have been physically demonstrated. Normal erase/reprogramming,
-general configuration editing and Wi-Fi/JAC monitoring are not yet
-implemented.
+updates have been physically demonstrated. Update 08 adds explicit PFM-only erase/reprogramming; general
+configuration editing and Wi-Fi/JAC monitoring are not yet implemented.
 
 ## Wiring (USB disconnected)
 
@@ -266,11 +265,215 @@ and the PIC LED smoothly fading in and out.
 
 ## Host utility — jpicdude
 
-The chosen name for our eventual native C host command-line utility is
-**jpicdude**, analogous to avrdude. The current working host scripts
+The native C host command-line utility **jpicdude**, analogous to
+avrdude, is introduced in Update 09. The current working host scripts
 remain probe.py (identification, inspection and self-test) and program.py
 (guarded image upload). They will remain useful for regression testing.
 The Pico firmware remains jpic. The independent JAC Wi-Fi status interface
 is planned but not yet implemented. The next programmer milestone is
 explicit erase/reprogramming with protected configuration handling; the
 current heartbeat loader does not overwrite conflicting flash words.
+
+## Update 07 — programmer status heartbeat
+
+The PIC heartbeat survived power cycling independently of jpic. The
+programmer now starts a gentle green breathing indicator immediately
+at startup. GP22 uses hardware PWM with an active-low output (common
+anode RGB LED); GP27 blue and GP26 red remain ordinary GPIO.
+
+| Indicator | Status |
+| --- | --- |
+| Green, breathing (2 s cycle, approximately 1–25% duty) | Firmware running/idle |
+| Blue, solid | Reading, staging, programming or verification |
+| Green, solid for 2 s | Success, then back to idle |
+| Red, solid | Failure, latched until another operation |
+
+The manual LED test retains its color sequence and returns to idle.
+A staged transfer remains busy until committed, replaced or rejected.
+Timing uses the monotonic Pico clock, serviced from the USB command
+loop without adding LED delays; PWM generates the carrier independently.
+An idle heartbeat indicates programmer firmware is running, not that a
+target is connected. No changes to ICSP, HEX upload or PIC application
+code. Existing host regressions and new status timing tests passed;
+native build and physical indicator verification passed.
+
+## Update 08 — explicit erase and replace
+
+Update 07 was physically verified. The original non-erasing image
+loader remains unchanged by default. To replace an existing application
+on the already configured PIC18F27Q43, explicitly request:
+
+```sh
+cd ~/Documents/WebSites/gethub/JAC/examples/jpic &&
+python3 program.py /dev/ttyACM0 .build/pic18f27q43/heartbeat.hex --erase
+```
+
+This deliberately erases **all program flash** (not merely the pages in
+the new HEX). The host validates and stages the complete HEX first.
+The Pico checks the PIC18F27Q43 identity, geometry and exact existing
+heartbeat configuration twice before erase. It issues DS40002079E
+section 3.1.3.5 bulk erase command 0x18 with only flash selector bit 1
+set (on-wire 24-bit payload 0x04); 20 ms wait exceeds the specified
+11 ms maximum. Keep the existing stable 3.3 V supply; bulk erase
+requires VDD at or above VBORMAX. EEPROM, User ID and configuration
+are not selected, written or erased by this mode. No arbitrary erase
+mask is exposed to the host.
+
+The entire 128 KiB is blank-checked using sequential FE reads before
+any write; old configuration is checked again. Each new nonblank word
+is programmed and verified, then all 65,536 program words (including
+unused pages) are verified against the staged image and erased gaps.
+Configuration is rechecked. Errors stop the operation, and a failed
+or interrupted replacement can leave the target without a runnable
+application. Do not blindly retry. The initial blank-device upload
+without --erase remains available and still guards its two allowed
+configuration writes.
+
+Blue remains on during the operation; allow roughly a minute or more
+for the two full read sweeps at conservative ICSP timing. Green
+indicates successful verification and the PIC resumes its heartbeat.
+The host timeout for erase mode is length-dependent with a 300 s base.
+Host mock tests cover exact mask, erase delay, sequential read framing,
+stale-page removal, full checks, unchanged configuration, refusal of
+unconfigured/incorrect devices, erase failure and write failure.
+Native build and physical erase/replacement passed: the blue indicator
+remained lit throughout verification, then green, and the target
+heartbeat resumed.
+
+## Update 09 — native jpicdude 0.1
+
+Build the Linux command-line utility (standard C and POSIX serial I/O;
+no Python or pyserial dependency at runtime):
+
+```sh
+cd ~/Documents/WebSites/gethub/JAC/examples/jpic &&
+make jpicdude &&
+.build/host/jpicdude --version
+```
+
+Use with the existing Update 08 Pico firmware. No UF2 or target build
+is required to test identification and inspection:
+
+```sh
+cd ~/Documents/WebSites/gethub/JAC/examples/jpic &&
+.build/host/jpicdude -p pic18f27q43 -P /dev/ttyACM0 --inspect
+```
+
+To verify the existing identical heartbeat image without erase:
+
+```sh
+cd ~/Documents/WebSites/gethub/JAC/examples/jpic &&
+.build/host/jpicdude -p pic18f27q43 -P /dev/ttyACM0 -w .build/pic18f27q43/heartbeat.hex
+```
+
+To explicitly erase all program flash and replace it (same protection
+and full verification as Update 08):
+
+```sh
+cd ~/Documents/WebSites/gethub/JAC/examples/jpic &&
+.build/host/jpicdude -p pic18f27q43 -P /dev/ttyACM0 -w .build/pic18f27q43/heartbeat.hex --erase
+```
+
+Default operation is identification (-p defaults to pic18f27q43).
+The tool also supports --id, --led, --selftest (factory-config
+blank-page test only), --help and --version. Exactly one operation is
+accepted. HEX records, checksums, sparse pages, reset vector, overlaps,
+address bounds and the exact configuration profile are validated before
+opening the serial device. Errors stop the operation without automatic
+retry. The original Python utilities remain available for regression.
+Do not run --selftest on the already configured PIC.
+
+The native utility is built locally under .build/host; system-wide
+installation and other platforms are deferred. Six host regression
+suites passed including a pseudo-terminal simulation of both upload
+modes, identification, inspection, LED test and error handling.
+Physical native utility testing passed in both programming modes. No changes to the working
+Pico or PIC firmware.
+
+## Update 10 — faster ICSP and selectable verification
+
+Historical behavior; Update 11 further reduces the normal verification sequence.
+
+The normal --erase mode still bulk-erases all PFM, but checks only
+the 256-byte pages present in the staged image (including every
+unused word within those pages). It verifies those pages blank
+before programming and identical after writing. Other pages are
+selected by the bulk erase, but are not individually checked.
+--full-verify with --erase retains complete blank and final scans.
+For the heartbeat, the two verification sweeps now total 768 words
+instead of 131,072; each programmed word is still individually
+verified. EEPROM, User ID and configuration guards are unchanged.
+
+The clock delays change from 5 us to 1 us and turnaround gaps from
+10 us to 3 us, still above DS40002079E Table 4-1 minima of 100 ns
+clock high/low and 1 us command gap. Estimated clock limits before
+GPIO/software overhead: sends ~333 kHz, reads ~500 kHz. All NVM
+programming, erase and programming entry timing stays unchanged.
+USB CDC is unchanged; the serial baud setting is nominal only.
+
+Use the normal build and Pico BOOTSEL UF2 installation. Test
+identification/inspection first, then time a normal upload:
+
+```sh
+cd ~/Documents/WebSites/gethub/JAC/examples/jpic &&
+time .build/host/jpicdude -p pic18f27q43 -P /dev/ttyACM0 -w .build/pic18f27q43/heartbeat.hex --erase
+```
+
+For the exhaustive option:
+
+```sh
+cd ~/Documents/WebSites/gethub/JAC/examples/jpic &&
+time .build/host/jpicdude -p pic18f27q43 -P /dev/ttyACM0 -w .build/pic18f27q43/heartbeat.hex --erase --full-verify
+```
+
+The older firmware commit-erase-pfm command continues to mean full
+verification, while commit-erase-pages is new. Both host utilities
+support the same switches. jpicdude version 0.2 requires Update 10
+Pico firmware for normal page-verified erase. The non-erase mode
+retains existing checks. If wiring or timing issues appear, configure
+the Pico build with -DJPIC_ICSP_HALF_US=5 -DJPIC_ICSP_GAP_US=10 and
+rebuild to restore previous timing without code changes.
+
+All six host regression suites passed, including sparse page
+read counts, full-scan behavior, write/erase failure guards and
+native host protocol selection. Physical timing acceptance passed: 0.432 s (normal) and 10.697 s
+(full verification) for the 260-byte heartbeat. PIO is a future
+optimization, not implemented.
+
+## Update 11 — minimal fast programming
+
+Normal `--erase` now performs the PFM-only bulk erase, observes the
+required erase delay, writes the nonblank image words, and performs
+one final sequential read-back of the staged image pages. There is
+no preliminary blank check or individual immediate word read-back.
+Every word in each staged page is compared, including expected
+erased gaps. Unstaged pages are erased but are not read or verified.
+
+Use `--erase --full-verify` for diagnostics: it retains the complete
+blank check, individual word verification and complete final flash
+scan. The non-erasing guarded mode, target identification, configuration
+checks, EEPROM and User ID protection, and ICSP timing are unchanged.
+
+Fast mode cannot detect an erase failure in an unstaged page. A write
+failure within a staged page is reported on the final verification;
+there is no automatic retry. This is intentional for routine development.
+
+The host regression suite confirms exactly 384 sequential PFM reads
+and zero direct PFM word reads for a three-page image, versus
+131072 sequential reads plus individual word checks in diagnostic mode.
+Update both the Pico firmware and native jpicdude (0.3).
+
+### Physical acceptance — December 22, 2026
+
+The -O3 jcalc-pic image programmed successfully with normal --erase:
+
+- 208 staged flash pages.
+- 26336 words written (52672 bytes).
+- Final image-page verification passed; configuration unchanged.
+- Observed total elapsed time: 13.853 s.
+
+This timing covers the complete host upload, erase, write and verify
+operation. EEPROM and User ID were excluded from the erase selection.
+No read-back of unstaged flash pages was performed. The baseline
+heartbeat timings above use a different image and cannot establish
+the speedup for the calculator image. PIO acceleration remains future work.

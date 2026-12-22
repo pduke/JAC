@@ -1,5 +1,7 @@
 /* JAC - Paul Duke - MIT. jpic, Pico 2 W ICSP development probe. */
 #include "pico/stdlib.h"
+#include "hardware/pwm.h"
+#include "status-led.h"
 #include <stdio.h>
 #include <string.h>
 #include "icsp.h"
@@ -14,15 +16,37 @@ void io_dir(unsigned pin,bool out) { gpio_set_dir(pin,out?GPIO_OUT:GPIO_IN); }
 void io_put(unsigned pin,bool value) { gpio_put(pin,value); }
 bool io_get(unsigned pin) { return gpio_get(pin); }
 void io_wait_us(uint32_t us) { busy_wait_us_32(us); }
-static void leds(unsigned mask) {
-    for (unsigned i=0;i<3;++i) gpio_put(led_pins[i],!(mask&(1u<<i)));
+static led_status indicator;
+static uint64_t now_ms(void) { return time_us_64()/1000u; }
+static void led_apply(led_output out) {
+    gpio_put(led_pins[0],!out.blue);
+    gpio_put(led_pins[1],!out.red);
+    /* Common anode: high means off. Wrap 255, level 256 is always high. */
+    pwm_set_gpio_level(led_pins[2],256u-out.green);
+}
+static void led_refresh(void) {
+    led_apply(led_status_sample(&indicator,now_ms()));
+}
+static void led_set(led_mode mode) {
+    led_status_set(&indicator,mode,now_ms());
+    led_refresh();
+}
+static void leds(unsigned mask) { /* manual LED test only */
+    led_apply((led_output){(mask&1u)!=0,(mask&2u)!=0,(mask&4u)?256:0});
 }
 static void led_init(void) {
     for (unsigned i=0;i<3;++i) {
         gpio_init(led_pins[i]);
-        gpio_put(led_pins[i],true); /* common anode, initially off */
+        gpio_put(led_pins[i],true);
         gpio_set_dir(led_pins[i],GPIO_OUT);
     }
+    unsigned slice=pwm_gpio_to_slice_num(led_pins[2]);
+    pwm_set_wrap(slice,255);
+    pwm_set_clkdiv(slice,16.0f);
+    pwm_set_gpio_level(led_pins[2],256);
+    pwm_set_enabled(slice,true);
+    gpio_set_function(led_pins[2],GPIO_FUNC_PWM);
+    led_set(LED_IDLE);
 }
 static void led_test(void) {
     for (unsigned i=0;i<3;++i) {
@@ -36,32 +60,34 @@ static void led_test(void) {
     puts("LED all");
     leds(7);
     sleep_ms(1000);
-    leds(0);
+    led_set(LED_IDLE);
     puts("END");
 }
 static void identify(void) {
-    leds(7);
+    led_set(LED_BUSY);
     icsp_identity first=icsp_probe(), second=icsp_probe();
-    leds(0);
     printf("DEVICE_ID=0x%04X REVISION=0x%04X\n",(unsigned)first.device,(unsigned)first.revision);
     printf("RECHECK=0x%04X REVISION=0x%04X\n",(unsigned)second.device,(unsigned)second.revision);
     if (first.device==PIC18F27Q43_ID && second.device==first.device &&
-        first.revision==second.revision && first.revision!=0 && first.revision!=0xffffu)
+        first.revision==second.revision && first.revision!=0 && first.revision!=0xffffu) {
         puts("OK PIC18F27Q43");
-    else
+        led_set(LED_SUCCESS);
+    } else {
         puts("ERROR device not confirmed; check power, MCLR, ICSPCLK, ICSPDAT and LVP");
+        led_set(LED_ERROR);
+    }
     puts("END");
 }
 static void inspect(void) {
     icsp_snapshot first={0},second={0};
-    leds(1); /* blue: busy */
+    led_set(LED_BUSY); /* blue: busy */
     bool valid=icsp_inspect(&first);
     bool repeat=icsp_inspect(&second);
     printf("DEVICE_ID=0x%04X REVISION=0x%04X\n",(unsigned)first.id.device,(unsigned)first.id.revision);
     printf("RECHECK=0x%04X REVISION=0x%04X\n",(unsigned)second.id.device,(unsigned)second.id.revision);
     if (!valid || !repeat || !icsp_same_snapshot(&first,&second)) {
         puts("ERROR repeated inspection does not match");
-        leds(2);
+        led_set(LED_ERROR);
     } else {
         for (unsigned i=0;i<CONFIG_COUNT;++i)
             printf("CONFIG%u [0x%06lX]=0x%02X\n",i+1,(unsigned long)(0x300000u+i),(unsigned)first.config[i]);
@@ -75,17 +101,17 @@ static void inspect(void) {
         printf("FLASH[0x01FFFE]=0x%04X\n",(unsigned)first.last_word);
         if (icsp_geometry_ok(&first) && (first.config[3]&0x20)) {
             puts("OK inspection");
-            leds(4);
+            led_set(LED_SUCCESS);
         } else {
             puts("ERROR geometry or LVP does not match expected device");
-            leds(2);
+            led_set(LED_ERROR);
         }
     }
     puts("END");
 }
 static void selftest(void) {
     puts("TEST final initially blank flash page 0x01FF00-0x01FFFF");
-    leds(1);
+    led_set(LED_BUSY);
     icsp_test_result r=icsp_flash_selftest();
     switch (r.status) {
     case ICSP_TEST_OK:
@@ -93,23 +119,23 @@ static void selftest(void) {
         puts("ERASE 0x01FF00-0x01FFFF VERIFIED (128 words)");
         puts("CONFIGURATION and DCI unchanged");
         puts("OK flash selftest");
-        leds(4);
+        led_set(LED_SUCCESS);
         break;
     case ICSP_TEST_TARGET:
         puts("ERROR requires confirmed PIC18F27Q43, factory config and geometry; no write");
-        leds(2); break;
+        led_set(LED_ERROR); break;
     case ICSP_TEST_NOT_BLANK:
         printf("ERROR page not blank at 0x%06lX: 0x%04X; no write\n",(unsigned long)r.address,(unsigned)r.actual);
-        leds(2); break;
+        led_set(LED_ERROR); break;
     case ICSP_TEST_WRITE_VERIFY:
         printf("ERROR write verification at 0x%06lX: 0x%04X; no erase attempted\n",(unsigned long)r.address,(unsigned)r.actual);
-        leds(2); break;
+        led_set(LED_ERROR); break;
     case ICSP_TEST_ERASE_VERIFY:
         printf("ERROR erase verification at 0x%06lX: 0x%04X\n",(unsigned long)r.address,(unsigned)r.actual);
-        leds(2); break;
+        led_set(LED_ERROR); break;
     default:
         puts("ERROR final device/configuration check failed");
-        leds(2); break;
+        led_set(LED_ERROR); break;
     }
     puts("END");
 }
@@ -145,19 +171,21 @@ static bool stage_page(const char *s) {
     pages[p]=true;
     return true;
 }
-static void commit_image(void) {
-    if (!loading) { puts("ERROR no staged image\nEND"); return; }
+static void commit_image(bool erase,bool full) {
+    if (!loading) { led_set(LED_ERROR); puts("ERROR no staged image\nEND"); return; }
     loading=false;
-    leds(1);
-    icsp_image_result r=icsp_write_image(image,pages);
+    led_set(LED_BUSY);
+    if (erase) puts(full?"ERASING PFM ONLY; verifying all 128 KiB (please wait)":"ERASING PFM ONLY; single final image-page verification");
+    icsp_image_result r=erase?icsp_replace_image(image,pages,full):icsp_write_image(image,pages);
     if (r.status==IMAGE_OK) {
+        if (erase) puts(full?"PFM ERASED AND FULL IMAGE VERIFIED; CONFIG UNCHANGED":"PFM ERASED AND IMAGE PAGES VERIFIED; CONFIG UNCHANGED");
         printf("WORDS WRITTEN=%u\n",r.words_written);
         puts("FLASH AND CONFIG VERIFIED\nOK image");
-        leds(4);
+        led_set(LED_SUCCESS);
     } else {
         printf("ERROR image status=%u address=0x%06lX actual=0x%04X expected=0x%04X\n",
                (unsigned)r.status,(unsigned long)r.address,(unsigned)r.actual,(unsigned)r.expected);
-        leds(2);
+        led_set(LED_ERROR);
     }
     puts("END");
 }
@@ -169,27 +197,31 @@ int main(void) {
     unsigned len=0;
     bool overflow=false;
     for (;;) {
+        led_refresh();
         int c=getchar_timeout_us(10000);
         if (c<0) continue;
         if (c=='\n' || c=='\r') {
-            if (overflow) { loading=false; puts("ERROR command too long\nEND"); }
+            if (overflow) { loading=false; led_set(LED_ERROR); puts("ERROR command too long\nEND"); }
             else if (len) {
                 command[len]=0;
                 if (!strcmp(command,"load-heartbeat")) {
                     memset(pages,0,sizeof pages);
                     loading=true;
+                    led_set(LED_BUSY);
                     puts("OK load\nEND");
                 } else if (!strncmp(command,"page ",5)) {
                     if (stage_page(command+5)) puts("OK page\nEND");
-                    else { loading=false; puts("ERROR invalid or duplicate page\nEND"); }
-                } else if (!strcmp(command,"commit-heartbeat")) commit_image();
-                else if (loading) { loading=false; puts("ERROR interrupted image transfer\nEND"); }
+                    else { loading=false; led_set(LED_ERROR); puts("ERROR invalid or duplicate page\nEND"); }
+                } else if (!strcmp(command,"commit-heartbeat")) commit_image(false,false);
+                else if (!strcmp(command,"commit-erase-pfm")) commit_image(true,true);
+                else if (!strcmp(command,"commit-erase-pages")) commit_image(true,false);
+                else if (loading) { loading=false; led_set(LED_ERROR); puts("ERROR interrupted image transfer\nEND"); }
                 else if (!strcmp(command,"id")) identify();
                 else if (!strcmp(command,"led")) led_test();
                 else if (!strcmp(command,"inspect")) inspect();
                 else if (!strcmp(command,"test-blank-page")) selftest();
-                else if (!strcmp(command,"help")) puts("jpic 05: id | led | inspect | test-blank-page | load-heartbeat | page | commit-heartbeat | help\nEND");
-                else puts("ERROR unknown command\nEND");
+                else if (!strcmp(command,"help")) puts("jpic 11: id | led | inspect | test-blank-page | load-heartbeat | page | commit-heartbeat | commit-erase-pfm | commit-erase-pages | help\nEND");
+                else { led_set(LED_ERROR); puts("ERROR unknown command\nEND"); }
             }
             len=0; overflow=false;
         } else if (len+1<sizeof command && !overflow) command[len++]=(char)c;

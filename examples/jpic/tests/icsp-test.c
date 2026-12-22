@@ -62,7 +62,7 @@ bool io_get(unsigned pin) {
     uint32_t incoming=(uint32_t)answer()<<1;
     return (incoming>>(23-bit_count))&1u;
 }
-void io_wait_us(uint32_t us) { assert(us>=5); }
+void io_wait_us(uint32_t us) { assert(us>=1); }
 static void begin(bool inspect,bool wrong) {
     phase=bit_count=read_count=sent=0;
     full=inspect; wrong_id=wrong;

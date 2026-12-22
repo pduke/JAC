@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""jpic first-image loader: strict Intel HEX validation, no erase."""
+"""jpic first-image loader: strict Intel HEX validation, optional PFM-only erase."""
 import argparse
 from pathlib import Path
 import sys
@@ -85,7 +85,11 @@ def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("port")
     ap.add_argument("hexfile", type=Path)
+    ap.add_argument("--erase", action="store_true", help="erase all program flash before upload, preserve EEPROM/config/ID")
+    ap.add_argument("--full-verify", action="store_true", help="with --erase: diagnostic blank, word and full flash verification")
     args = ap.parse_args()
+    if args.full_verify and not args.erase:
+        ap.error("--full-verify requires --erase")
     try:
         pages = parse_hex(args.hexfile.read_text(encoding="ascii").splitlines())
         print(f"Validated {len(pages)} flash pages, fixed safe configuration", flush=True)
@@ -96,8 +100,13 @@ def main():
             request(port, "load-heartbeat", "OK load")
             for address, content in pages.items():
                 request(port, f"page {address:06X} {content.hex()}", "OK page")
-            print("Image staged; programming and verifying (no erase)", flush=True)
-            request(port, "commit-heartbeat", "OK image", timeout=max(60, len(pages)*6))
+            if args.erase:
+                print("Image staged; replacing all program flash (EEPROM/config/ID preserved)", flush=True)
+                request(port, "commit-erase-pfm" if args.full_verify else "commit-erase-pages", "OK image",
+                        timeout=(300 if args.full_verify else 60) + len(pages)*6)
+            else:
+                print("Image staged; programming and verifying (no erase)", flush=True)
+                request(port, "commit-heartbeat", "OK image", timeout=max(60, len(pages)*6))
         return 0
     except (OSError, ValueError, RuntimeError) as exc:
         print(f"ERROR: {exc}", file=sys.stderr)
