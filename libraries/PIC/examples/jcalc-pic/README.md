@@ -125,3 +125,91 @@ The initial Android Bluetooth connection failed after pairing; closing
 and restarting the console restored operation. The underlying failure
 was not diagnosed. Further hardware arithmetic and reconnect regression
 testing remains future work.
+
+## AVR versus PIC18 — linked size audit, December 22, 2026
+
+Physical development builds, both -Os and Compact:
+
+| Target | Flash capacity (bytes) | Linked program (bytes) | Used | Remaining (bytes) |
+| --- | ---: | ---: | ---: | ---: |
+| ATmega328P (16 MHz, stack monitoring enabled) | 32768 | 16256 | 49.6% | 16512 |
+| PIC18F27Q43 (64 MHz oscillator, 16 MHz instruction clock) | 131072 | 43854 | 33.5% | 87218 |
+
+The PIC build is 2.70 times the size of the AVR build (27598 bytes
+larger). Both use software FP32; the difference is not attributable
+to double-precision arithmetic. The AVR's 16256-byte figure includes
+the stack-monitoring feature; the earlier build without it measured
+16172 bytes. The PIC scan of ELF flash sections independently confirms
+43854 bytes excluding debug information and configuration bytes.
+The -O3 programmer word count reported above is a separate metric.
+
+Selected function sizes from the AVR ELF symbol table (avr-nm) and
+XC8's CODE symbol address pairs (function start and __end_of marker):
+
+| Function | AVR bytes | PIC18 bytes |
+| --- | ---: | ---: |
+| pow / powf | 160 | 5422 |
+| asin / asinf | 54 | 592 |
+| atan / atanf | 94 | 1028 |
+| exp / expf | 116 | 1012 |
+| log / logf | 160 | 1060 |
+| sqrt / sqrtf | 140 | 614 |
+| tan / tanf | 74 | 576 |
+| strtod / strtof | 668 | 1776 |
+| calc_key | 1268 | 2266 |
+| paint | 1504 | 932 |
+
+The PIC also reports log10f (1346 bytes), efgtoa (1374 bytes),
+and pi_compute (562 bytes). These observations suggest a substantial
+cost for the PIC mathematics and numeric conversion implementations.
+The AVR uses shared floating-point helpers; the PIC can inline or
+specialize functions. Individual symbol extents are therefore not
+the full transitive cost of calling a function, and should not be
+summed as a precise library total. The calculator ports also differ
+in formatting implementation, platform code, RX buffer sizing and
+stack/static workspace placement. Neither build is intended as a
+controlled compiler-only experiment.
+
+AVR measurement (existing stack-monitoring build):
+
+```sh
+cd ~/Documents/WebSites/gethub/JAC/libraries/AVR &&
+make EXAMPLE=jcalc-avr COMPACT=1 &&
+make size EXAMPLE=jcalc-avr COMPACT=1 &&
+avr-nm --print-size --size-sort --radix=d --defined-only \
+.build/atmega328p-16000000UL-115200-64-64-stack-compact/jcalc-avr.elf |
+tail -60
+```
+
+PIC measurement:
+
+```sh
+cd ~/Documents/WebSites/gethub/JAC/libraries/PIC/.build/pic18f27q43-115200-1-Os &&
+python3 - <<'SCRIPT'
+symbols = {}
+with open("jcalc-pic.sym") as f:
+    for line in f:
+        p = line.split()
+        if len(p) >= 4 and p[3] == "CODE":
+            try:
+                symbols[p[0]] = int(p[1], 16)
+            except ValueError:
+                pass
+functions = []
+for name, end in symbols.items():
+    if name.startswith("__end_of_"):
+        func = name[len("__end_of"):]
+        if func in symbols and end > symbols[func]:
+            functions.append((end - symbols[func], func))
+for size, name in sorted(functions, reverse=True)[:60]:
+    print(f"{size:5d}   {name}")
+print("Matched functions:", len(functions))
+SCRIPT
+```
+
+For applications dominated by control logic rather than scientific
+mathematics, the same size ratio may not apply. The PIC still provides
+substantially more absolute free flash and more SRAM. A compact
+mathematics or conversion library could be investigated separately
+with numerical regression tests, but no firmware, algorithm or
+toolchain change is made for this audit.

@@ -667,3 +667,17 @@ SPP were physically demonstrated. The nominal 64 MHz oscillator yields
 a 16 MHz instruction clock; XC8 reports 32-bit double precision. The
 fastest measured 50-digit result was 237.293 ms (-O3). The remaining
 PIC targets and broader hardware regression testing are future work.
+
+### AVR versus PIC18 — linked program size
+
+Both native Compact calculator builds use software single-precision
+floating point and -Os. The ATmega328P build (including stack monitoring)
+uses 16,256 bytes of flash; the PIC18F27Q43 uses 43,854 bytes, or 2.70
+times as much for broadly equivalent functionality. They occupy 49.6%
+and 33.5% of their respective flash capacities. The individual
+function and library comparison is documented in the
+[PIC calculator README](libraries/PIC/examples/jcalc-pic/README.md#avr-versus-pic18--linked-size-audit-december-22-2026).
+The difference is toolchain/application dependent, not a universal
+flash-capacity conversion factor. Integer benchmark performance remains
+the primary metric; memory efficiency is a secondary comparison.
+

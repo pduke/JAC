@@ -421,3 +421,20 @@ The byte count written is not a linker memory-usage measurement.
 The first PIC platform is operational. The next PIC targets remain
 to be supported and benchmarked. PIO acceleration and additional
 hardware regression tests are future work.
+
+
+### AVR and PIC18 flash-size investigation — December 22, 2026
+
+The -Os Compact ATmega328P calculator with stack monitoring reports
+16256 bytes of program flash. The equivalent-functionality PIC18F27Q43
+calculator reports 43854 bytes, independently confirmed from its ELF
+flash sections: 2.70 times larger. Both use software FP32. Selected
+symbol sizes include pow/powf (160/5422 bytes), strtod/strtof
+(668/1776), calc_key (1268/2266), and paint (1504/932). These are
+individual symbol extents, not full library dependency costs.
+Shared helpers, inlining and port-specific differences limit the
+comparison. See the PIC calculator README for the complete measurement
+table and reproduction commands. No software changes are made.
+Memory efficiency is a secondary benchmark; the common integer pi
+calculation remains the primary performance comparison. Optional FP32
+STM32 builds are a future experiment, retaining FP64 baselines.
