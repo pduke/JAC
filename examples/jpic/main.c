@@ -6,6 +6,7 @@
 #include <stdio.h>
 #include <string.h>
 #include "icsp.h"
+#include "pic16-profile.h"
 #include "icsp-pic24.h"
 static const unsigned led_pins[]={27,26,22}; /* verified blue, red, green */
 void io_init(unsigned pin) {
@@ -24,7 +25,7 @@ void io_wait_us(uint32_t us) { busy_wait_us_32(us); }
 static uint32_t pic24_half_cycles;
 void io_wait_pic24_half(void) { busy_wait_at_least_cycles(pic24_half_cycles); }
 
-enum { PIC24_ACTIVITY_PIN=17 };
+enum { PIC24_ACTIVITY_PIN=20 };
 static bool pic24_activity;
 uint64_t io_pic24_now_us(void) { return time_us_64(); }
 void io_pic24_page_start(void) {
@@ -78,6 +79,42 @@ static void led_test(void) {
     led_set(LED_IDLE);
     puts("END");
 }
+/* Meter-friendly board-only diagnostic. Remove target with power off.
+ * No entry key or programming commands. Only one ICSP signal at a
+ * time is actively driven; MCLR is never driven high. */
+static bool pin_diagnostic_step(unsigned pin,const char *name,bool level) {
+    sleep_ms(10);
+    bool actual=io_get(pin);
+    printf("%s expected=%u readback=%u; measure now (10 seconds)\n",
+           name,(unsigned)level,(unsigned)actual);
+    fflush(stdout);
+    sleep_ms(10000);
+    return actual==level;
+}
+static void pin_diagnostic(void) {
+    led_set(LED_BUSY);
+    io_dir(ICSP_CLK,false);
+    io_dir(ICSP_DAT,false);
+    io_dir(ICSP_MCLR,false);
+    bool ok=pin_diagnostic_step(ICSP_MCLR,"MCLR released (Pico 20 / PIC 4)",true);
+    io_put(ICSP_MCLR,false); io_dir(ICSP_MCLR,true);
+    ok &= pin_diagnostic_step(ICSP_MCLR,"MCLR LOW (Pico 20 / PIC 4)",false);
+    io_dir(ICSP_MCLR,false);
+    io_put(ICSP_CLK,false); io_dir(ICSP_CLK,true);
+    ok &= pin_diagnostic_step(ICSP_CLK,"ICSPCLK LOW (Pico 24 / PIC 18)",false);
+    io_put(ICSP_CLK,true);
+    ok &= pin_diagnostic_step(ICSP_CLK,"ICSPCLK HIGH (Pico 24 / PIC 18)",true);
+    io_put(ICSP_CLK,false); io_dir(ICSP_CLK,false);
+    io_put(ICSP_DAT,false); io_dir(ICSP_DAT,true);
+    ok &= pin_diagnostic_step(ICSP_DAT,"ICSPDAT LOW (Pico 25 / PIC 19)",false);
+    io_put(ICSP_DAT,true);
+    ok &= pin_diagnostic_step(ICSP_DAT,"ICSPDAT HIGH (Pico 25 / PIC 19)",true);
+    io_put(ICSP_DAT,false); io_dir(ICSP_DAT,false);
+    io_dir(ICSP_MCLR,false);
+    puts(ok?"OK pin diagnostic":"ERROR pin readback mismatch");
+    led_set(ok?LED_SUCCESS:LED_ERROR);
+    puts("END");
+}
 static void identify(void) {
     led_set(LED_BUSY);
     icsp_identity first=icsp_probe(), second=icsp_probe();
@@ -91,6 +128,42 @@ static void identify(void) {
         puts("ERROR device not confirmed; check power, MCLR, ICSPCLK, ICSPDAT and LVP");
         led_set(LED_ERROR);
     }
+    puts("END");
+}
+static void identify_pic16(void) {
+    led_set(LED_BUSY);
+    icsp_identity first=icsp_pic16_probe(), second=icsp_pic16_probe();
+    printf("DEVICE_ID=0x%04X REVISION=0x%04X\n",(unsigned)first.device,(unsigned)first.revision);
+    printf("RECHECK=0x%04X REVISION=0x%04X\n",(unsigned)second.device,(unsigned)second.revision);
+    if (icsp_pic16_confirm(first,second)) {
+        puts("OK PIC16F18446");
+        led_set(LED_SUCCESS);
+    } else {
+        puts("ERROR PIC16 device not confirmed; check VDD, MCLR, ICSPCLK, ICSPDAT and LVP");
+        led_set(LED_ERROR);
+    }
+    puts("END");
+}
+static void inspect_pic16(void) {
+    led_set(LED_BUSY);
+    icsp_pic16_snapshot s;
+    bool ok=icsp_pic16_inspect(&s);
+    printf("DEVICE_ID=0x%04X REVISION=0x%04X\n",(unsigned)s.id.device,(unsigned)s.id.revision);
+    if (ok) {
+        static const char *const names[]={"ERSIZ (words)","WLSIZ (latches)",
+            "URSIZ (rows)","EESIZ (bytes)","PCNT (pins)"};
+        for (unsigned i=0;i<PIC16_CONFIG_COUNT;++i)
+            printf("CONFIG%u [0x%04X]=0x%04X\n",i+1,0x8007u+i,(unsigned)s.config[i]);
+        printf("LVP=%s CP=%s\n",(s.config[3]&0x2000u)?"ON":"OFF",
+            (s.config[4]&1u)?"OFF":"ON");
+        for (unsigned i=0;i<DCI_COUNT;++i)
+            printf("DCI %s=%u (0x%04X)\n",names[i],(unsigned)s.dci[i],(unsigned)s.dci[i]);
+        for (unsigned i=0;i<SAMPLE_WORDS;++i)
+            printf("FLASH[0x%04X]=0x%04X\n",i,(unsigned)s.flash[i]);
+        printf("FLASH[0x3FFF]=0x%04X\n",(unsigned)s.last_word);
+        puts("OK PIC16 inspection");
+    } else puts("ERROR PIC16 device not confirmed");
+    led_set(ok?LED_SUCCESS:LED_ERROR);
     puts("END");
 }
 static void identify_pic24(void) {
@@ -188,6 +261,25 @@ static void selftest(void) {
     }
     puts("END");
 }
+static void selftest_pic16(void) {
+    led_set(LED_BUSY);
+    puts("TEST PIC16 initially blank final row 0x3FE0-0x3FFF");
+    icsp_test_result r=icsp_pic16_flash_selftest();
+    if (r.status==ICSP_TEST_OK) {
+        puts("WRITE 0x3FE0=0x1555 AND 0x3FFF=0x2AAA; ROW VERIFIED");
+        puts("ERASE 0x3FE0-0x3FFF VERIFIED (32 words)");
+        puts("CONFIGURATION UNCHANGED");
+        puts("OK PIC16 flash selftest");
+    } else {
+        static const char *const reason[]={"OK","target/config/geometry mismatch (no write)",
+            "row not blank (no write)","write verification failed (no erase)",
+            "erase verification failed","configuration changed"};
+        printf("ERROR PIC16 %s; address=0x%04lX actual=0x%04X\n",
+            reason[r.status],(unsigned long)r.address,(unsigned)r.actual);
+    }
+    led_set(r.status==ICSP_TEST_OK?LED_SUCCESS:LED_ERROR);
+    puts("END");
+}
 static void selftest_pic24(void) {
     led_set(LED_BUSY);
     puts("TEST PIC24 initially blank page 0x00A400-0x00A7FE, 512 words");
@@ -262,6 +354,36 @@ static void commit24(bool erase) {
     }
     puts("END");
 }
+static bool rows16[PIC16_ROWS],loading16;
+static unsigned expected16,staged16;
+static bool stage_row16(const char *s) {
+    uint32_t addr;
+    if (!loading16 || strlen(s)!=4+1+4*PIC16_ROW_WORDS || s[4]!=' ' ||
+        !parse_hex(s,4,&addr) || (addr&31u) || addr>=PIC16_WORDS) return false;
+    unsigned row=addr/PIC16_ROW_WORDS;
+    if (rows16[row] || staged16>=expected16) return false;
+    for (unsigned i=0;i<PIC16_ROW_WORDS;++i) {
+        uint32_t value;
+        if (!parse_hex(s+5+i*4,4,&value) || value>0x3fff) return false;
+        image[addr+i]=(uint16_t)value;
+    }
+    rows16[row]=true; ++staged16;
+    return true;
+}
+static void commit16(bool erase) {
+    loading16=false;
+    if (staged16!=expected16) { led_set(LED_ERROR); puts("ERROR incomplete PIC16 image\nEND"); return; }
+    led_set(LED_BUSY);
+    if (erase) puts("ERASING PIC16 PFM ONLY; verifying written rows");
+    icsp_image_result r=icsp_pic16_write_image(image,rows16,erase);
+    if (r.status==IMAGE_OK) {
+        printf("WORDS WRITTEN=%u\n",r.words_written);
+        puts("PIC16 FLASH AND CONFIG VERIFIED\nOK PIC16 image");
+    } else printf("ERROR PIC16 image status=%u address=0x%04lX actual=0x%04X expected=0x%04X\n",
+        (unsigned)r.status,(unsigned long)r.address,(unsigned)r.actual,(unsigned)r.expected);
+    led_set(r.status==IMAGE_OK?LED_SUCCESS:LED_ERROR);
+    puts("END");
+}
 static bool stage_page(const char *s) {
     uint32_t addr;
     if (!loading || strlen(s)!=6+1+512 || s[6]!=' ' ||
@@ -312,10 +434,26 @@ int main(void) {
         int c=getchar_timeout_us(10000);
         if (c<0) continue;
         if (c=='\n' || c=='\r') {
-            if (overflow) { loading=false; loading24=false; led_set(LED_ERROR); puts("ERROR command too long\nEND"); }
+            if (overflow) { loading=false; loading24=false; loading16=false; led_set(LED_ERROR); puts("ERROR command too long\nEND"); }
             else if (len) {
                 command[len]=0;
-                if (loading24) {
+                if (loading16) {
+                    if (!strncmp(command,"row16 ",6) && stage_row16(command+6))
+                        puts("OK row16\nEND");
+                    else if (!strcmp(command,"commit16")) commit16(false);
+                    else if (!strcmp(command,"commit16-erase")) commit16(true);
+                    else { loading16=false; led_set(LED_ERROR); puts("ERROR invalid or interrupted PIC16 row transfer\nEND"); }
+                } else if (!strncmp(command,"load-pic16 ",11) && !loading && !loading24) {
+                    uint32_t n;
+                    if (strlen(command)!=15 || !parse_hex(command+11,4,&n) || !n || n>PIC16_ROWS) {
+                        led_set(LED_ERROR); puts("ERROR invalid PIC16 row count\nEND");
+                    } else {
+                        memset(rows16,0,sizeof rows16);
+                        expected16=n; staged16=0;
+                        loading16=true; led_set(LED_BUSY);
+                        puts("OK load-pic16\nEND");
+                    }
+                } else if (loading24) {
                     if (!strncmp(command,"row24 ",6) && stage_row24(command+6))
                         puts("OK row24\nEND");
                     else if (!strcmp(command,"commit24")) commit24(false);
@@ -342,12 +480,16 @@ int main(void) {
                 else if (loading) { loading=false; led_set(LED_ERROR); puts("ERROR interrupted image transfer\nEND"); }
                 else if (!strcmp(command,"id")) identify();
                 else if (!strcmp(command,"id-pic24")) identify_pic24();
+                else if (!strcmp(command,"id-pic16")) identify_pic16();
+                else if (!strcmp(command,"inspect-pic16")) inspect_pic16();
                 else if (!strcmp(command,"inspect-pic24")) inspect_pic24();
                 else if (!strcmp(command,"led")) led_test();
+                else if (!strcmp(command,"pins")) pin_diagnostic();
                 else if (!strcmp(command,"inspect")) inspect();
                 else if (!strcmp(command,"test-blank-page")) selftest();
+                else if (!strcmp(command,"test-pic16-blank-row")) selftest_pic16();
                 else if (!strcmp(command,"test-pic24-blank-page")) selftest_pic24();
-                else if (!strcmp(command,"help")) puts("jpic 18: id | id-pic24 | inspect-pic24 | test-pic24-blank-page | load-pic24 | row24 | commit24 | commit24-erase | led | inspect | test-blank-page | load-heartbeat | page | commit-heartbeat | commit-erase-pfm | commit-erase-pages | help\nEND");
+                else if (!strcmp(command,"help")) puts("jpic 26: id | id-pic16 | inspect-pic16 | test-pic16-blank-row | load-pic16 | row16 | commit16 | commit16-erase | id-pic24 | inspect-pic24 | test-pic24-blank-page | load-pic24 | row24 | commit24 | commit24-erase | led | pins | inspect | test-blank-page | load-heartbeat | page | commit-heartbeat | commit-erase-pfm | commit-erase-pages | help\nEND");
                 else { led_set(LED_ERROR); puts("ERROR unknown command\nEND"); }
             }
             len=0; overflow=false;

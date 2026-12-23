@@ -228,3 +228,12 @@ The PIC16 preview does not have a hardware benchmark.
 See the PIC24 hardware notes for wiring, build and programming.
 
 [PIC24 hardware notes](../../PIC24-PREVIEW.md)
+
+<!-- PIC-BENCHMARK-FINAL:BEGIN -->
+## Hardware benchmark results
+
+PIC18F27Q43 calculator, Info and 50-place π demonstrated through Android
+JAC. Fastest recorded result: 237.293 ms; explicit -O2: 245.692 ms.
+See [PIC benchmark results](../../../../docs/PIC-Benchmarks.md) for
+compiler-size and timing comparisons.
+<!-- PIC-BENCHMARK-FINAL:END -->

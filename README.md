@@ -403,8 +403,6 @@ excluding communications and screen rendering.
 | BM328 | 18.432 MHz | 153.67883 |
 | BM328 | 16 MHz | 177.035 |
 | Arduino Nano | 16 MHz | 178.100* |
-| PIC18F27Q43 (native, -O3) | 64 MHz oscillator / 16 MHz instruction clock | 237.293 |
-| PIC24FJ64GA002 (native, -O1) | 32 MHz nominal | 23.662 |
 | STM32F303K8 (native, -O3) | 64 MHz nominal | 4.130875 |
 | STM32F446RE (native, -O3) | 180 MHz nominal | 1.341422 |
 | Raspberry Pi Pico 2 W | 150 MHz | 1.481 |
@@ -416,6 +414,9 @@ excluding communications and screen rendering.
 | Raspberry Pi 5 | 2400 MHz | 0.049463 |
 | Garage Core i7-3770K | Dynamic / 3900 MHz limit | 0.073473 |
 | paul-i5 Core i5-12600K | Dynamic / 4900 MHz limit | 0.047931 |
+| PIC16F18446 (standalone, -Os) | 32 MHz nominal | 741.124 |
+| PIC18F27Q43 (native) | 64 MHz nominal | 237.293 |
+| PIC24FJ64GA002 (native, -O1) | 32 MHz nominal | 23.662 |
 
 \* Nano timing is an earlier recorded measurement, not a new measurement
 of the final Compact build. Pico and ESP32 entries use the CLI -O3 builds.
@@ -651,8 +652,7 @@ The programmer shows blue while programming and green on success.
 The tested explicit PFM-only erase/reprogramming mode preserves
 configuration, EEPROM and User ID. **jpicdude** is the native Linux C
 host utility (physically tested); Python probe.py and program.py remain
-development tools. Protected configuration editing, PIC16/PIC24 support,
-independent JAC Wi-Fi monitoring and additional PIC calculator ports follow.
+development tools. PIC16/PIC24 support is now hardware-tested; independent JAC Wi-Fi monitoring remains future work.
 Update 10 measured 0.432 s for image-page verification and 10.697 s with
 full flash verification on the 260-byte heartbeat image (individual runs).
 Update 11 reduces normal erase/programming to a single final image-page
@@ -712,3 +712,14 @@ image improved from 38.017 s to 6.667 s (about 5.7 times faster).
 See [jpic](examples/jpic/README.md) for the validated programming
 sequence and timing details, and [PIC24 build and wiring](libraries/PIC/PIC24-PREVIEW.md)
 for the device setup.
+
+<!-- PIC-BENCHMARK-FINAL:BEGIN -->
+## Native PIC benchmark results
+
+PIC16F18446, PIC18F27Q43 and PIC24FJ64GA002 are now hardware-tested
+using jpic/jpicdude and the Android JAC console. PIC16 runs the standalone
+integer benchmark; PIC18 and PIC24 run the full scientific calculator.
+See [PIC benchmarks, compiler footprints and programming results](docs/PIC-Benchmarks.md).
+The PIC18 table entry is the fastest observed run; its optimizer was not
+confirmed in the captured result. All three use the same integer algorithm.
+<!-- PIC-BENCHMARK-FINAL:END -->

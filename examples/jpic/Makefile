@@ -5,6 +5,8 @@ test: jpicdude
 	mkdir -p .build/host
 	$(CC) -std=c99 -Wall -Wextra -Werror -I. icsp.c tests/icsp-test.c -o .build/host/icsp-test
 	.build/host/icsp-test
+	$(CC) -std=c99 -Wall -Wextra -Werror -I. icsp.c tests/pic16-test.c -o .build/host/pic16-test
+	.build/host/pic16-test
 	$(CC) -std=c99 -Wall -Wextra -Werror -I. icsp.c tests/flash-test.c -o .build/host/flash-test
 	.build/host/flash-test
 
@@ -33,7 +35,7 @@ heartbeat:
 # Native Linux host utility (no Python or pyserial at runtime).
 .PHONY: jpicdude
 jpicdude: .build/host/jpicdude
-.build/host/jpicdude: jpicdude.c
+.build/host/jpicdude: jpicdude.c pic16-profile.h
 	mkdir -p .build/host
 	$(CC) -std=c99 -O2 -Wall -Wextra -Werror $< -o $@
 
@@ -49,3 +51,13 @@ heartbeat24:
 	cd $(PIC24_BUILD) && $(XC16) -mcpu=24FJ64GA002 -O1 -Wl,--script="$(PIC24_SCRIPT)",--report-mem,-Map=heartbeat.map -o heartbeat.elf ../../targets/pic24fj64ga002/heartbeat.c
 	cd $(PIC24_BUILD) && $(XC16_BIN2HEX) heartbeat.elf
 	test -s $(PIC24_BUILD)/heartbeat.hex
+
+# PIC16 independent hardware PWM heartbeat.
+PIC16_DFP ?= $(shell find /opt/microchip/packs/PIC16F1xxxx_DFP -mindepth 2 -maxdepth 2 -type d -name xc8 2>/dev/null | sort -V | tail -1)
+PIC16_BUILD := .build/pic16f18446
+.PHONY: heartbeat16
+heartbeat16:
+	@test -n "$(PIC16_DFP)" && test -d "$(PIC16_DFP)" || { echo "PIC16F1xxxx_DFP not found; set PIC16_DFP to its xc8 directory."; exit 1; }
+	mkdir -p $(PIC16_BUILD)
+	cd $(PIC16_BUILD) && $(XC8) -mdfp="$(PIC16_DFP)" -mcpu=16F18446 -Os -o heartbeat.elf ../../targets/pic16f18446/heartbeat.c
+	test -s $(PIC16_BUILD)/heartbeat.hex

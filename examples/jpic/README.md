@@ -698,3 +698,16 @@ A page is eight 192-byte rows (1536 bytes); a complete on/off cycle is
 two pages (3072 bytes for consecutive full pages). The observed upload
 showed approximately 16 flashes. RGB blue indicates busy, green success
 or pulsing idle, and red error. The existing PIC18 path is unchanged.
+
+<!-- PIC-BENCHMARK-FINAL:BEGIN -->
+## Three-target physical acceptance — December 23, 2026
+
+PIC18F27Q43, PIC24FJ64GA002 and PIC16F18446 identification,
+inspection, programming and verified application operation passed on
+physical hardware. Current Pico physical pins: MCLR 20 (GP15),
+ICSPCLK 24 (GP18), ICSPDAT 25 (GP19), optional PIC24 activity
+indicator 26 (GP20). Use current target-specific wiring notes.
+PIC16 uses bulk erase selector 0x80FE and one verification pass per
+programmed row. The standalone π image programmed and verified in
+1.628 s (4,176 words). See [PIC benchmark results](../../docs/PIC-Benchmarks.md).
+<!-- PIC-BENCHMARK-FINAL:END -->

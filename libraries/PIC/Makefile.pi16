@@ -1,0 +1,23 @@
+# JAC - Paul Duke - MIT. PIC16 standalone pi benchmark, separate from jcalc.
+XC8 ?= /opt/microchip/xc8/v4.00/bin/xc8-cc
+PIC16_DFP ?= $(shell find /opt/microchip/packs/PIC16F1xxxx_DFP -mindepth 2 -maxdepth 2 -type d -name xc8 2>/dev/null | sort -V | tail -1)
+OPT ?= -Os
+BAUD ?= 115200
+COMPACT ?= 1
+APP := examples/jpi-pic16
+COMMON := ../common
+CORE := $(COMMON)/jac-client-tx.c $(COMMON)/jac-client-rx.c $(COMMON)/jac-client-strings.c
+BUILD := .build/pic16f18446-pi-$(BAUD)-$(COMPACT)-$(patsubst -%,%,$(OPT))
+FLAGS := -DJAC_PIC_BAUD=$(BAUD) -DJAC_CLIENT_COMPACT=$(COMPACT) -DJAC_RX_SIZE=128
+.PHONY: all test
+all:
+	@test -n "$(PIC16_DFP)" && test -d "$(PIC16_DFP)" || { echo "PIC16F1xxxx_DFP not found; set PIC16_DFP to its xc8 directory."; exit 1; }
+	mkdir -p $(BUILD)
+	cd $(BUILD) && $(XC8) -mdfp="$(PIC16_DFP)" -mcpu=16F18446 $(OPT) -std=c99 -I$(abspath $(APP)) -I$(abspath $(COMMON)) $(FLAGS) -o jpi-pic16.elf $(abspath $(APP)/main.c $(APP)/platform.c $(CORE))
+	test -s $(BUILD)/jpi-pic16.hex
+test:
+	mkdir -p .build/test
+	$(CC) -std=c99 -Wall -Wextra -Werror -DJAC_HOST_TEST -DJAC_RX_SIZE=128 -DJAC_CLIENT_COMPACT=1 -I$(APP) -I$(COMMON) $(APP)/main.c $(APP)/test.c $(CORE) -o .build/test/jpi16-compact
+	.build/test/jpi16-compact
+	$(CC) -std=c99 -Wall -Wextra -Werror -DJAC_HOST_TEST -DJAC_RX_SIZE=128 -DJAC_CLIENT_COMPACT=0 -I$(APP) -I$(COMMON) $(APP)/main.c $(APP)/test.c $(CORE) -o .build/test/jpi16-verbose
+	.build/test/jpi16-verbose

@@ -3,6 +3,7 @@
  * additionally writes one word and erases a verified-blank final PFM page.
  */
 #include "icsp.h"
+#include "pic16-profile.h"
 #define ENTRY_KEY UINT32_C(0x4d434850)
 #define DEVICE_ADDR UINT32_C(0x3ffffe)
 #define REVISION_ADDR UINT32_C(0x3ffffc)
@@ -89,6 +90,209 @@ icsp_identity icsp_probe(void) {
     id.revision=read_word(REVISION_ADDR);
     leave();
     return id;
+}
+
+/* PIC16F184XX uses the same LVP entry key, Load PC and Read NVM
+ * commands as the PIC18-Q43 read path, but word addresses and 14-bit
+ * payloads. DS40001970A sections 1.3, 2.1.2/2.1.3.
+ * No programming, latch loads or erases are issued here. */
+/* PIC16-specific powered LVP entry (verified on silicon). Establish a clean
+ * reset-high interval and low clock/data before the falling MCLR edge.
+ * Only use with a known blank target (or series protection on ICSP).
+ * MCLR remains open drain; no programming or erase commands. */
+static void enter_pic16(void) {
+    io_dir(ICSP_CLK,false);
+    io_dir(ICSP_DAT,false);
+    io_dir(ICSP_MCLR,false);
+    io_wait_us(10000);
+    io_put(ICSP_CLK,false);
+    io_put(ICSP_DAT,false);
+    io_dir(ICSP_CLK,true);
+    io_dir(ICSP_DAT,true);
+    io_wait_us(10);
+    io_put(ICSP_MCLR,false);
+    io_dir(ICSP_MCLR,true);
+    io_wait_us(1000);
+    send_bits(ENTRY_KEY,32);
+    io_dir(ICSP_DAT,false);
+    io_wait_us(2000);
+}
+icsp_identity icsp_pic16_probe(void) {
+    enter_pic16();
+    icsp_identity id;
+    id.device=read_word(0x8006u)&0x3fffu;
+    id.revision=read_word(0x8005u)&0x3fffu;
+    leave();
+    return id;
+}
+bool icsp_pic16_confirm(icsp_identity first,icsp_identity second) {
+    return first.device==PIC16F18446_ID && second.device==first.device &&
+        first.revision==second.revision && (first.revision&0x3000u)==0x2000u;
+}
+
+bool icsp_pic16_inspect(icsp_pic16_snapshot *s) {
+    enter_pic16();
+    s->id.device=read_word(0x8006u)&0x3fffu;
+    s->id.revision=read_word(0x8005u)&0x3fffu;
+    bool valid=icsp_pic16_confirm(s->id,s->id);
+    if (valid) {
+        for (unsigned i=0;i<PIC16_CONFIG_COUNT;++i)
+            s->config[i]=read_word(0x8007u+i)&0x3fffu;
+        for (unsigned i=0;i<DCI_COUNT;++i)
+            s->dci[i]=read_word(0x8200u+i)&0x3fffu;
+        for (unsigned i=0;i<SAMPLE_WORDS;++i)
+            s->flash[i]=read_word(i)&0x3fffu;
+        s->last_word=read_word(0x3fffu)&0x3fffu;
+    }
+    leave();
+    return valid;
+}
+
+/* DS40001970A table 2-1, section 2.2 and electrical timing:
+ * program/erase row max 2.8ms. Use 3ms. Never cross a row boundary.
+ * Test explicitly checks all factory config and geometry before touching PFM. */
+icsp_test_result icsp_pic16_flash_selftest(void) {
+    static const uint16_t geometry[DCI_COUNT]={32,32,512,256,20};
+    const uint16_t base=0x3fe0u, last=0x3fffu;
+    icsp_test_result r={ICSP_TEST_TARGET,0,0};
+    enter_pic16();
+    icsp_identity id;
+    id.device=read_word(0x8006u)&0x3fffu;
+    id.revision=read_word(0x8005u)&0x3fffu;
+    if (!icsp_pic16_confirm(id,id)) goto done16;
+    for (unsigned i=0;i<PIC16_CONFIG_COUNT;++i) {
+        r.address=0x8007u+i; r.actual=read_word(r.address)&0x3fffu;
+        if (r.actual!=0x3fffu) goto done16;
+    }
+    for (unsigned i=0;i<DCI_COUNT;++i) {
+        r.address=0x8200u+i; r.actual=read_word(r.address)&0x3fffu;
+        if (r.actual!=geometry[i]) goto done16;
+    }
+    r.status=ICSP_TEST_NOT_BLANK;
+    for (uint16_t a=base;a<=last;++a) {
+        r.address=a; r.actual=read_word(a)&0x3fffu;
+        if (r.actual!=0x3fffu) goto done16;
+    }
+    /* Fill a full row; use two distinguishable words and all other blank. */
+    load_address(base);
+    for (unsigned i=0;i<32;++i) {
+        uint16_t value=i==0?0x1555u:i==31?0x2aaau:0x3fffu;
+        send_bits(i==31?0x00:0x02,8); io_wait_us(GAP_US);
+        send_bits((uint32_t)value<<1,24); io_wait_us(GAP_US);
+    }
+    send_bits(0xe0,8); io_wait_us(3000);
+    r.status=ICSP_TEST_WRITE_VERIFY;
+    for (uint16_t a=base;a<=last;++a) {
+        uint16_t expected=a==base?0x1555u:a==last?0x2aaau:0x3fffu;
+        r.address=a; r.actual=read_word(a)&0x3fffu;
+        if (r.actual!=expected) goto done16;
+    }
+    load_address(base);
+    send_bits(0xf0,8); io_wait_us(3000);
+    r.status=ICSP_TEST_ERASE_VERIFY;
+    for (uint16_t a=base;a<=last;++a) {
+        r.address=a; r.actual=read_word(a)&0x3fffu;
+        if (r.actual!=0x3fffu) goto done16;
+    }
+    r.status=ICSP_TEST_CONFIG_CHANGED;
+    for (unsigned i=0;i<PIC16_CONFIG_COUNT;++i) {
+        r.address=0x8007u+i; r.actual=read_word(r.address)&0x3fffu;
+        if (r.actual!=0x3fffu) goto done16;
+    }
+    r.status=ICSP_TEST_OK;
+done16:
+    leave();
+    return r;
+}
+
+static uint16_t pic16_read_next(void) {
+    send_bits(0xfe,8);
+    return (uint16_t)((receive24()>>1)&0x3fffu);
+}
+static void pic16_latch(uint16_t value,bool next) {
+    send_bits(next?0x02:0x00,8); io_wait_us(GAP_US);
+    send_bits((uint32_t)value<<1,24); io_wait_us(GAP_US);
+}
+icsp_image_result icsp_pic16_write_image(const uint16_t *words,const bool *rows,bool erase) {
+    icsp_image_result r={IMAGE_EMPTY,0,0,0,0};
+    bool write[PIC16_ROWS]={false};
+    uint16_t config_before[5];
+    static const uint16_t geometry[]={32,32,512,256,20};
+    if (!rows[0] || words[0]==0x3fff) return r;
+    for (unsigned row=0;row<PIC16_ROWS;++row) if (rows[row])
+        for (unsigned i=0;i<PIC16_ROW_WORDS;++i)
+            if (words[row*PIC16_ROW_WORDS+i]>0x3fff) return r;
+    enter_pic16();
+    icsp_identity id;
+    id.device=read_word(0x8006)&0x3fff; id.revision=read_word(0x8005)&0x3fff;
+    r.status=IMAGE_TARGET;
+    if (!icsp_pic16_confirm(id,id)) goto out16;
+    for (unsigned i=0;i<5;++i) {
+        r.address=0x8200u+i; r.actual=read_word(r.address)&0x3fff; r.expected=geometry[i];
+        if (r.actual!=r.expected) goto out16;
+    }
+    r.status=IMAGE_CONFIG;
+    for (unsigned i=0;i<5;++i) {
+        r.address=0x8007u+i; r.actual=config_before[i]=read_word(r.address)&0x3fff;
+        r.expected=pic16_profile[i];
+        if (r.actual!=r.expected && r.actual!=0x3fff) goto out16;
+    }
+    if (!erase) {
+        /* Preflight all image rows before making any change. */
+        r.status=IMAGE_CONFLICT;
+        for (unsigned row=0;row<PIC16_ROWS;++row) if (rows[row]) {
+            bool blank=true,same=true;
+            unsigned base=row*PIC16_ROW_WORDS;
+            load_address(base);
+            for (unsigned i=0;i<PIC16_ROW_WORDS;++i) {
+                uint16_t actual=pic16_read_next();
+                if (actual!=0x3fff) blank=false;
+                if (actual!=words[base+i]) {
+                    same=false; r.address=base+i; r.actual=actual; r.expected=words[base+i];
+                }
+            }
+            if (!same && !blank) goto out16;
+            write[row]=!same;
+        }
+    } else {
+        /* CP=OFF was checked above. DS40001970A Table 2-2:
+         * PC=0x80FE selects user PFM ONLY. PC=0 also erases config! */
+        load_address(0x80feu); send_bits(0x18,8); io_wait_us(9000);
+        for (unsigned row=0;row<PIC16_ROWS;++row) write[row]=rows[row];
+    }
+    r.status=IMAGE_VERIFY;
+    for (unsigned row=0;row<PIC16_ROWS;++row) if (write[row]) {
+        unsigned base=row*PIC16_ROW_WORDS;
+        load_address(base);
+        for (unsigned i=0;i<PIC16_ROW_WORDS;++i)
+            pic16_latch(words[base+i],i+1<PIC16_ROW_WORDS);
+        send_bits(0xe0,8); io_wait_us(3000);
+        load_address(base);
+        for (unsigned i=0;i<PIC16_ROW_WORDS;++i) {
+            r.address=base+i; r.actual=pic16_read_next(); r.expected=words[base+i];
+            if (r.actual!=r.expected) goto out16;
+            if (r.expected!=0x3fff) ++r.words_written;
+        }
+    }
+    /* Configuration last; only approved words may change, and only from erased. */
+    r.status=IMAGE_CONFIG;
+    for (unsigned i=0;i<5;++i) if (config_before[i]!=pic16_profile[i]) {
+        r.address=0x8007u+i; r.expected=pic16_profile[i];
+        load_address(r.address); pic16_latch(r.expected,false);
+        send_bits(0xe0,8); io_wait_us(6000);
+        r.actual=read_word(r.address)&0x3fff;
+        if (r.actual!=r.expected) goto out16;
+    }
+    /* In erase mode ensure untouched configuration really was preserved. */
+    if (erase) for (unsigned i=0;i<5;++i) if (config_before[i]==pic16_profile[i]) {
+        r.address=0x8007u+i; r.expected=pic16_profile[i];
+        r.actual=read_word(r.address)&0x3fff;
+        if (r.actual!=r.expected) goto out16;
+    }
+    r.status=IMAGE_OK;
+out16:
+    leave();
+    return r;
 }
 
 /* All addresses are fixed; no arbitrary command or address input. */

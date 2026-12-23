@@ -48,3 +48,12 @@ Initial link: 47,796 program bytes / 1,088 data bytes; final linked size
 has not been captured. 254 rows were staged during the verified upload.
 At the tested 125 ns minimum ICSP half-period, the complete upload took
 6.667 seconds. Full key and reconnect regression remains pending.
+
+<!-- PIC-BENCHMARK-FINAL:BEGIN -->
+## Physical acceptance
+
+XC16 2.10 free -O1 build, device-specific linker script: 47,796 program
+bytes and 1,088 data bytes (linker report). Android scientific calculator,
+Info and 50-digit π demonstrated: 23,662 µs at nominal 32 MHz.
+See [PIC benchmark results](../../docs/PIC-Benchmarks.md).
+<!-- PIC-BENCHMARK-FINAL:END -->

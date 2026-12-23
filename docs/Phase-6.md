@@ -511,3 +511,17 @@ A page is eight 192-byte rows (1536 bytes); a complete on/off cycle is
 two pages (3072 bytes for consecutive full pages). The observed upload
 showed approximately 16 flashes. RGB blue indicates busy, green success
 or pulsing idle, and red error. The existing PIC18 path is unchanged.
+
+<!-- PIC-BENCHMARK-FINAL:BEGIN -->
+## Native PIC benchmark milestone — December 23, 2026
+
+All three PIC targets have completed physical low-voltage programming
+and the 50-place integer spigot benchmark. The PIC16 standalone image
+programmed in 1.628 s (131 rows, 4,176 nonblank words), with successful
+flash/configuration verification, and calculated in 741.124 ms at 32 MHz.
+The full PIC18 calculator achieved 237.293 ms at 64 MHz; the full PIC24
+calculator achieved 23.662 ms at 32 MHz. No paid compiler or commercial
+programmer was required. Details, build notes, size comparisons and
+measurement limitations: [PIC benchmark results](PIC-Benchmarks.md).
+Benchmark milestone complete; packaging remains separate.
+<!-- PIC-BENCHMARK-FINAL:END -->

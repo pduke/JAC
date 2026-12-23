@@ -88,7 +88,7 @@ with tempfile.TemporaryDirectory() as tmp:
     reject(("\n".join(records)+"\x00\n").encode())
     r=subprocess.run([str(EXE),"-P","/definitely/no/port","--erase"],capture_output=True)
     assert r.returncode==2
-    r=subprocess.run([str(EXE),"-p","pic16f18446","-P","/definitely/no/port"],capture_output=True)
+    r=subprocess.run([str(EXE),"-p","unknown","-P","/definitely/no/port"],capture_output=True)
     assert r.returncode==2
 print("jpicdude: native serial framing, sparse HEX, explicit erase, failure and input guards passed")
 
@@ -124,3 +124,44 @@ with tempfile.TemporaryDirectory() as tmp:
     r=subprocess.run([str(EXE),"-p","pic24fj64ga002","-P","/definitely/no/port",*args,"--erase","--full-verify"],capture_output=True)
     assert r.returncode==2
 print("jpicdude PIC24: strict HEX, row packing, configuration and explicit erase guards passed")
+
+run_mock([], [("id-pic16","DEVICE_ID=0x30D4 REVISION=0x2001\nRECHECK=0x30D4 REVISION=0x2001\nOK PIC16F18446\nEND\n")], part="pic16f18446")
+run_mock(["--id"], [("id-pic16","ERROR PIC16 device not confirmed\nEND\n")], False, part="pic16f18446")
+run_mock(["--led"], [("led","LED all\nEND\n")], part="pic16f18446")
+run_mock(["--inspect"], [("inspect-pic16","DEVICE_ID=0x30D4 REVISION=0x2002\nOK PIC16 inspection\nEND\n")], part="pic16f18446")
+run_mock(["--inspect"], [("inspect-pic16","ERROR PIC16 device not confirmed\nEND\n")], False, part="pic16f18446")
+run_mock(["--selftest"], [("test-pic16-blank-row","OK PIC16 flash selftest\nEND\n")], part="pic16f18446")
+run_mock(["--selftest"], [("test-pic16-blank-row","ERROR PIC16 row not blank\nEND\n")], False, part="pic16f18446")
+for args in (["--erase"],["-w","missing.hex","--erase","--full-verify"]):
+    r=subprocess.run([str(EXE),"-p","pic16f18446","-P","/definitely/no/port",*args],capture_output=True)
+    assert r.returncode==2 and b"/definitely/no/port" not in r.stderr, r.stderr
+print("jpicdude PIC16: ID dispatch and unsupported-operation gates passed")
+
+run_mock(["--pins"], [("pins","MCLR released (Pico 20 / PIC 4) expected=1 readback=1\nOK pin diagnostic\nEND\n")], part="pic16f18446")
+run_mock(["--pins"], [("pins","ERROR pin readback mismatch\nEND\n")], False, part="pic16f18446")
+
+for part in ("pic16f18446","pic18f27q43","pic24fj64ga002"):
+    r=subprocess.run([str(EXE),"-p",part,"-P","/definitely/no/port","--trace"],capture_output=True)
+    assert r.returncode==2 and b"/definitely/no/port" not in r.stderr
+print("jpicdude: temporary trace option removed")
+
+with tempfile.TemporaryDirectory() as tmp:
+    f=Path(tmp)/"pic16.hex"
+    recs=[rec(0,0,bytes.fromhex("01283412")),rec(0x40,0,bytes.fromhex("5515")),
+          rec(0,4,b"\x00\x01"),rec(0x000e,0,bytes.fromhex("ec3fff3f9f3fff3fff3f")),rec(0,1)]
+    f.write_text("\n".join(recs)+"\n")
+    args=["-w",str(f)]
+    staged=[("load-pic16 0002","OK load-pic16\nEND\n"),
+            ("row16 0000 28011234"+"3fff"*30,"OK row16\nEND\n"),
+            ("row16 0020 1555"+"3fff"*31,"OK row16\nEND\n")]
+    for erase in (False,True):
+        run_mock(args+(["--erase"] if erase else []),staged+[
+            ("commit16-erase" if erase else "commit16","OK PIC16 image\nEND\n")],part="pic16f18446")
+    run_mock(args,staged[:1]+[(staged[1][0],"ERROR row16\nEND\n")],False,part="pic16f18446")
+    for bad in (recs[:-1],recs[:3]+[rec(0xe,0,bytes.fromhex("ec3fff3f9f3fff1fff3f"))]+recs[4:],
+                [rec(0,0,b"\x01")]+recs[1:], [rec(0,0,b"\x01\xff")]+recs[1:],
+                [recs[0]]+recs, recs[:1]+[rec(0x8000,0,b"\x00\x00")]+recs[2:]):
+        f.write_text("\n".join(bad)+"\n")
+        r=subprocess.run([str(EXE),"-p","pic16f18446","-P","/definitely/no/port",*args],capture_output=True)
+        assert r.returncode==1 and str(f).encode() in r.stderr and b"/definitely/no/port" not in r.stderr,r.stderr
+print("jpicdude PIC16: HEX word packing, configuration guards, row count and erase dispatch passed")

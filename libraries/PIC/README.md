@@ -31,3 +31,11 @@ The PIC16 preview does not have a hardware benchmark.
 See the PIC24 hardware notes for wiring, build and programming.
 
 [PIC24 hardware notes](PIC24-PREVIEW.md)
+
+<!-- PIC-BENCHMARK-FINAL:BEGIN -->
+## Physical benchmark status
+
+PIC18 and PIC24 full calculators and PIC16 standalone integer π are
+hardware-tested using Bluetooth Classic SPP at 115200 baud. See
+[benchmark and memory results](../../docs/PIC-Benchmarks.md).
+<!-- PIC-BENCHMARK-FINAL:END -->
