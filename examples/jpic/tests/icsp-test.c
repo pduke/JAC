@@ -32,6 +32,7 @@ static uint32_t address(void) {
     assert(i==SAMPLE_WORDS);
     return 0x1fffe;
 }
+void io_program_progress(void) { assert(0); }
 void io_init(unsigned pin) { dir[pin]=false; val[pin]=false; }
 void io_dir(unsigned pin,bool out) {
     if (pin==ICSP_MCLR && !out) assert(!dir[ICSP_CLK] && !dir[ICSP_DAT]);

@@ -705,9 +705,16 @@ or pulsing idle, and red error. The existing PIC18 path is unchanged.
 PIC18F27Q43, PIC24FJ64GA002 and PIC16F18446 identification,
 inspection, programming and verified application operation passed on
 physical hardware. Current Pico physical pins: MCLR 20 (GP15),
-ICSPCLK 24 (GP18), ICSPDAT 25 (GP19), optional PIC24 activity
-indicator 26 (GP20). Use current target-specific wiring notes.
+ICSPCLK 24 (GP18), ICSPDAT 25 (GP19). GP20 (physical pin 26) is now available. Use current target-specific wiring notes.
 PIC16 uses bulk erase selector 0x80FE and one verification pass per
 programmed row. The standalone π image programmed and verified in
 1.628 s (4,176 words). See [PIC benchmark results](../../docs/PIC-Benchmarks.md).
 <!-- PIC-BENCHMARK-FINAL:END -->
+
+## Update 27 — Integrated RGB activity indicator
+
+Programming activity now toggles the green LED between 0% and 50%
+PWM while blue remains illuminated. Supported by all three PIC
+families. The separate activity LED is eliminated, freeing GP20.
+Host regressions and physical PIC16 validation passed.
+See [RGB activity indicator](RGB-ACTIVITY.md).

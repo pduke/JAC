@@ -349,7 +349,7 @@ static pic24_image_result image_operation(const uint32_t *words,const bool *rows
     for (unsigned p=0;p<PIC24_IMAGE_ROWS;++p) if (pending[p]) {
         if (p/8u!=previous_page) {
             previous_page=p/8u;
-            io_pic24_page_start();
+            io_program_progress();
         }
         const uint32_t *row=words+p*PIC24_ROW_WORDS;
         r.address=p*128u;

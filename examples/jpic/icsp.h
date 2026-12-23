@@ -68,4 +68,6 @@ void io_dir(unsigned pin, bool output);
 void io_put(unsigned pin, bool value);
 bool io_get(unsigned pin);
 void io_wait_us(uint32_t us);
+/* Board status indication at the start of a programming group, no delay. */
+void io_program_progress(void);
 #endif

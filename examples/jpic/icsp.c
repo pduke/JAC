@@ -261,7 +261,9 @@ icsp_image_result icsp_pic16_write_image(const uint16_t *words,const bool *rows,
         for (unsigned row=0;row<PIC16_ROWS;++row) write[row]=rows[row];
     }
     r.status=IMAGE_VERIFY;
+    unsigned programmed_rows=0;
     for (unsigned row=0;row<PIC16_ROWS;++row) if (write[row]) {
+        if ((programmed_rows++ & 7u)==0) io_program_progress();
         unsigned base=row*PIC16_ROW_WORDS;
         load_address(base);
         for (unsigned i=0;i<PIC16_ROW_WORDS;++i)
@@ -441,7 +443,8 @@ icsp_image_result icsp_write_image(const uint16_t *words,const bool *pages) {
             if (!image_check_word(i*2u,words[i],true,&r)) goto done;
         }
     r.status=IMAGE_VERIFY;
-    for (unsigned p=0;p<PIC_PAGES;++p) if (pages[p])
+    for (unsigned p=0;p<PIC_PAGES;++p) if (pages[p]) {
+        bool started=false;
         for (unsigned w=0;w<PAGE_WORDS;++w) {
             unsigned i=p*PAGE_WORDS+w;
             uint16_t expected=words[i];
@@ -451,10 +454,12 @@ icsp_image_result icsp_write_image(const uint16_t *words,const bool *pages) {
             if (actual!=0xffff) {
                 r.address=i*2u; r.actual=actual; r.expected=expected; goto done;
             }
+            if (!started) { io_program_progress(); started=true; }
             program_word(i*2u,expected,200);
             ++r.words_written;
             if (!image_check_word(i*2u,expected,false,&r)) goto done;
         }
+    }
     for (unsigned p=0;p<PIC_PAGES;++p) if (pages[p])
         for (unsigned w=0;w<PAGE_WORDS;++w) {
             unsigned i=p*PAGE_WORDS+w;
@@ -525,15 +530,18 @@ icsp_image_result icsp_replace_image(const uint16_t *words,const bool *pages,boo
     r.status=IMAGE_CONFIG;
     if (!image_target(true,&r)) goto done;
     r.status=IMAGE_VERIFY;
-    for (unsigned p=0;p<PIC_PAGES;++p) if (pages[p])
+    for (unsigned p=0;p<PIC_PAGES;++p) if (pages[p]) {
+        bool started=false;
         for (unsigned w=0;w<PAGE_WORDS;++w) {
             unsigned i=p*PAGE_WORDS+w;
             uint16_t expected=words[i];
             if (expected==0xffff) continue;
+            if (!started) { io_program_progress(); started=true; }
             program_word(i*2u,expected,200);
             ++r.words_written;
             if (full && !image_check_word(i*2u,expected,false,&r)) goto done;
         }
+    }
     if (!verify_flash(words,pages,false,full,&r)) goto done;
     r.status=IMAGE_CONFIG;
     if (!image_target(true,&r)) goto done;

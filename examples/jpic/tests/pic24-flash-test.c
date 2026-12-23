@@ -97,7 +97,7 @@ void io_wait_us(uint32_t us) {
     if(us!=2) mock_us+=us; /* ignore serial clock waits in deadline fixture */
 }
 uint64_t io_pic24_now_us(void) { return mock_us; }
-void io_pic24_page_start(void) { ++progress; }
+void io_program_progress(void) { ++progress; }
 static void start(void) {
     memset(pin,0,sizeof pin);memset(out,0,sizeof out);
     len=pos=nread=nreply=starts=progress=0;mock_us=0;

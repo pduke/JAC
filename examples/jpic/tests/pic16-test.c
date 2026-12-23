@@ -5,9 +5,11 @@
 #include <stdio.h>
 #include <string.h>
 static bool level[32], direction[32];
-static unsigned expected[32+64*150], length, pos, reads;
-static uint16_t responses[150];
-static unsigned response_count, waits, wait_pos[8], wait_us[8], wait_count;
+static unsigned expected[32+64*800], length, pos, reads;
+static uint16_t responses[800];
+static unsigned response_count, waits, wait_pos[32], wait_us[32], wait_count;
+static unsigned progress, progress_pos[32];
+void io_program_progress(void) { assert(progress<32); progress_pos[progress++]=pos; }
 static uint16_t device=0x30d4, revision=0x2001;
 static void bits(uint32_t w,unsigned n) {
     while(n--) expected[length++]=(w>>n)&1u;
@@ -80,7 +82,7 @@ static void inspect_trial(bool valid) {
     }
 }
 static void flash_trial(icsp_test_status status) {
-    length=pos=reads=response_count=waits=wait_count=0;
+    length=pos=reads=response_count=waits=wait_count=progress=0;
     bits(0x4d434850,32); read_at(0x8006,status==ICSP_TEST_TARGET?0:device); read_at(0x8005,revision);
     static const uint16_t dci[]={32,32,512,256,20};
     if (status!=ICSP_TEST_TARGET) {
@@ -124,13 +126,14 @@ static void flash_trial(icsp_test_status status) {
 static void expect_wait(unsigned us) {
     wait_us[wait_count]=us; wait_pos[wait_count++]=length;
 }
-static void next_row(const uint16_t *data) {
-    bits(0x80,8); bits(0,24);
+static void next_row_at(unsigned base,const uint16_t *data) {
+    bits(0x80,8); bits(base<<1,24);
     for (unsigned i=0;i<32;++i) {
         bits(0xfe,8); responses[response_count++]=data[i];
         for (unsigned j=0;j<24;++j) expected[length++]=2;
     }
 }
+static void next_row(const uint16_t *data) { next_row_at(0,data); }
 static void image_trial(bool erase,bool replay,bool conflict,bool failverify) {
     static uint16_t image[PIC16_WORDS];
     static bool rows[PIC16_ROWS];
@@ -140,7 +143,7 @@ static void image_trial(bool erase,bool replay,bool conflict,bool failverify) {
     rows[0]=true;
     for (unsigned i=0;i<32;++i) old[i]=replay?image[i]:blank[i];
     if (conflict) old[0]=0x2802;
-    length=pos=reads=response_count=waits=wait_count=0;
+    length=pos=reads=response_count=waits=wait_count=progress=0;
     bits(0x4d434850,32); read_at(0x8006,device); read_at(0x8005,revision);
     static const uint16_t dci[]={32,32,512,256,20};
     for (unsigned i=0;i<5;++i) read_at(0x8200+i,dci[i]);
@@ -167,10 +170,39 @@ static void image_trial(bool erase,bool replay,bool conflict,bool failverify) {
         }
     }
     icsp_image_result r=icsp_pic16_write_image(image,rows,erase);
+    assert(progress==((erase || !replay) && !conflict?1u:0u));
     assert(r.status==(conflict?IMAGE_CONFLICT:failverify?IMAGE_VERIFY:IMAGE_OK));
     if (!conflict && !failverify) assert(r.words_written==((replay && !erase)?0:2));
     assert(pos==length && reads==24*response_count && waits==wait_count);
     assert(!direction[ICSP_CLK] && !direction[ICSP_DAT] && !direction[ICSP_MCLR]);
+}
+/* Nine sparse rows: two progress events, exactly at rows 1 and 9. */
+static void progress_trial(void) {
+    static uint16_t image[PIC16_WORDS];
+    static bool rows[PIC16_ROWS];
+    unsigned first=0,ninth=0;
+    length=pos=reads=response_count=waits=wait_count=progress=0;
+    bits(0x4d434850,32); read_at(0x8006,device); read_at(0x8005,revision);
+    static const uint16_t dci[]={32,32,512,256,20};
+    for (unsigned i=0;i<5;++i) read_at(0x8200+i,dci[i]);
+    for (unsigned i=0;i<5;++i) read_at(0x8007+i,pic16_profile[i]);
+    bits(0x80,8); bits(0x80feu<<1,24); bits(0x18,8); expect_wait(9000);
+    for (unsigned j=0;j<9;++j) {
+        unsigned row=j*2,base=row*32;
+        rows[row]=true;
+        for (unsigned i=0;i<32;++i) image[base+i]=i==0?0x2801:0x3fff;
+        if (j==0) first=length;
+        if (j==8) ninth=length;
+        bits(0x80,8); bits(base<<1,24);
+        for (unsigned i=0;i<32;++i) { bits(i==31?0:2,8); bits((uint32_t)image[base+i]<<1,24); }
+        bits(0xe0,8); expect_wait(3000);
+        next_row_at(base,image+base);
+    }
+    for (unsigned i=0;i<5;++i) read_at(0x8007+i,pic16_profile[i]);
+    icsp_image_result r=icsp_pic16_write_image(image,rows,true);
+    assert(r.status==IMAGE_OK && r.words_written==9);
+    assert(progress==2 && progress_pos[0]==first && progress_pos[1]==ninth);
+    assert(pos==length && reads==24*response_count && waits==wait_count);
 }
 int main(void) {
     icsp_init();
@@ -195,6 +227,8 @@ int main(void) {
     image_trial(true,false,false,false);
     image_trial(true,true,false,false); /* existing approved config survives bulk erase */
     image_trial(true,false,false,true);
+    progress_trial();
+    puts("PIC16 progress: nine sparse programmed rows, two group starts passed");
     puts("PIC16 image: guarded preflight/replay, bulk erase, single row verify and config writes passed");
     puts("PIC16 flash: 32 latch stream, row erase, 3ms waits, readback and failure gates passed");
     puts("PIC16 inspection: exact read-only stream, config/DCI/flash, single identity and invalid target gate passed");

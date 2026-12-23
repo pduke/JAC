@@ -145,4 +145,4 @@ int main(void) {
 void io_wait_pic24_half(void) { io_wait_us(2); }
 
 uint64_t io_pic24_now_us(void) { return 0; }
-void io_pic24_page_start(void) { assert(0); }
+void io_program_progress(void) { assert(0); }

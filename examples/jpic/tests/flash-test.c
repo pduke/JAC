@@ -21,6 +21,7 @@ static uint16_t answer(void) {
     assert(pc>=PAGE && pc<=LAST && !(pc&1));
     return page[(pc-PAGE)/2];
 }
+void io_program_progress(void) { assert(0); }
 void io_init(unsigned p) { dir[p]=val[p]=false; }
 void io_dir(unsigned p,bool output) {
     if (p==ICSP_MCLR && !output) assert(!dir[ICSP_CLK] && !dir[ICSP_DAT]);

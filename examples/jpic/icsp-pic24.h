@@ -6,7 +6,6 @@ enum { PIC24FJ64GA002_ID=0x0447 };
 /* PIC24 serial half-period; Pico implementation uses CPU cycles. */
 void io_wait_pic24_half(void);
 uint64_t io_pic24_now_us(void);
-void io_pic24_page_start(void);
 icsp_identity icsp_pic24_probe(void);
 bool icsp_pic24_confirm(icsp_identity first, icsp_identity second);
 enum { PIC24_SAMPLE_WORDS=16, PIC24_CW2=0xabfc, PIC24_CW1=0xabfe,

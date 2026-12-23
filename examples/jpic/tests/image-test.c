@@ -12,7 +12,8 @@ static uint16_t page[PIC_PAGES*PAGE_WORDS], image[PIC_PAGES*PAGE_WORDS];
 static bool pages[PIC_PAGES];
 static uint8_t config[10];
 static bool wrong_id,bad_config,write_fail,erase_fail, advance, config_after_erase;
-static unsigned sequential_reads, direct_flash_reads;
+static unsigned sequential_reads, direct_flash_reads, progress;
+void io_program_progress(void) { ++progress; }
 static uint16_t answer(void) {
     if (pc==0x3ffffe) return wrong_id?0x74a0:0x7480;
     if (pc==0x3ffffc) return 0xa043;
@@ -101,7 +102,7 @@ static void reset(void) {
     pages[0]=pages[38]=pages[511]=true;
     image[0]=0xeffe; image[1]=0xf0ff; image[38*128]=0x1234; image[PIC_PAGES*PAGE_WORDS-1]=0xf013;
     wrong_id=bad_config=write_fail=erase_fail=advance=config_after_erase=false;
-    sequential_reads=direct_flash_reads=0;
+    sequential_reads=direct_flash_reads=progress=0;
 }
 static void run(icsp_image_status status,unsigned w) {
     icsp_image_result r=icsp_write_image(image,pages);
@@ -120,18 +121,18 @@ static void replace(icsp_image_status status,unsigned w,unsigned e) {
     replace_mode(status,w,e,true);
 }
 int main(void) {
-    reset(); run(IMAGE_OK,6);
+    reset(); run(IMAGE_OK,6); assert(progress==3);
     assert(page[0]==0xeffe && page[38*128]==0x1234 && config[0]==0x8c && config[4]==0x9f);
-    phase=KEY; writes=0; run(IMAGE_OK,0);
+    phase=KEY; writes=progress=0; run(IMAGE_OK,0); assert(progress==0);
     reset(); wrong_id=true; run(IMAGE_TARGET,0);
     reset(); bad_config=true; run(IMAGE_TARGET,0);
-    reset(); page[38*128+1]=0x1234; run(IMAGE_CONFLICT,0);
+    reset(); page[38*128+1]=0x1234; run(IMAGE_CONFLICT,0); assert(progress==0);
     reset(); config[3]=0xdf; run(IMAGE_TARGET,0);
-    reset(); write_fail=true; run(IMAGE_VERIFY,1);
+    reset(); write_fail=true; run(IMAGE_VERIFY,1); assert(progress==1);
     reset(); pages[0]=false; run(IMAGE_EMPTY,0);
     puts("jpic: image preflight, sparse flash, config byte writes, replay, conflict and verification passed");
     reset(); configured(); page[0]=0x1111; page[999]=0x2345;
-    replace(IMAGE_OK,4,1);
+    replace(IMAGE_OK,4,1); assert(progress==3);
     assert(page[0]==0xeffe && page[999]==0xffff && page[38*128]==0x1234);
     assert(sequential_reads==2u*PIC_PAGES*PAGE_WORDS && direct_flash_reads==4);
     assert(config[0]==0x8c && config[4]==0x9f);
@@ -145,7 +146,7 @@ int main(void) {
     reset(); configured(); write_fail=true; replace(IMAGE_VERIFY,1,1);
     puts("jpic: PFM-only bulk erase framing, entire flash read/verify, stale page removal and failure guards passed");
     reset(); configured(); page[999]=0x1234; replace_mode(IMAGE_OK,4,1,false);
-    assert(sequential_reads==3u*PAGE_WORDS && direct_flash_reads==0 && page[999]==0xffff);
+    assert(sequential_reads==3u*PAGE_WORDS && direct_flash_reads==0 && page[999]==0xffff && progress==3);
     reset(); configured(); erase_fail=true; page[38*128+5]=0x1234;
     replace_mode(IMAGE_VERIFY,4,1,false);
     reset(); configured(); write_fail=true; replace_mode(IMAGE_VERIFY,4,1,false);

@@ -25,14 +25,13 @@ void io_wait_us(uint32_t us) { busy_wait_us_32(us); }
 static uint32_t pic24_half_cycles;
 void io_wait_pic24_half(void) { busy_wait_at_least_cycles(pic24_half_cycles); }
 
-enum { PIC24_ACTIVITY_PIN=20 };
-static bool pic24_activity;
 uint64_t io_pic24_now_us(void) { return time_us_64(); }
-void io_pic24_page_start(void) {
-    pic24_activity=!pic24_activity;
-    gpio_put(PIC24_ACTIVITY_PIN,pic24_activity); /* active high, no delay */
-}
 static led_status indicator;
+void io_program_progress(void) {
+    /* Blue remains on. Common-anode PWM is inverted. No delay or timer read. */
+    if (indicator.mode==LED_BUSY)
+        pwm_set_gpio_level(led_pins[2],256u-led_status_progress(&indicator));
+}
 static uint64_t now_ms(void) { return time_us_64()/1000u; }
 static void led_apply(led_output out) {
     gpio_put(led_pins[0],!out.blue);
@@ -336,11 +335,8 @@ static bool stage_row24(const char *s) {
 static void commit24(bool erase) {
     loading24=false;
     led_set(LED_BUSY);
-    pic24_activity=false;
-    gpio_put(PIC24_ACTIVITY_PIN,false);
     if (erase) puts("ERASING PIC24 USER FLASH ONLY; calibration space preserved");
     pic24_image_result r=erase?icsp_pic24_replace_image(image24,rows24):icsp_pic24_write_image(image24,rows24);
-    gpio_put(PIC24_ACTIVITY_PIN,false);
     if (r.status==PIC24_IMAGE_OK) {
         printf("ROWS WRITTEN=%u\n",r.rows_written);
         printf("ERASE=%lu us | ROW NVM TOTAL=%lu us | ROW VERIFY=%lu us\n",
@@ -421,9 +417,6 @@ int main(void) {
     /* Round up for arbitrary configured clk_sys and allow two-cycle guard.
        At nominal 150 MHz, 250 ns = 38 cycles, plus guard. */
     pic24_half_cycles=(uint32_t)(((uint64_t)clock_get_hz(clk_sys)*JPIC_PIC24_HALF_NS+999999999u)/1000000000u)+2u;
-    gpio_init(PIC24_ACTIVITY_PIN);
-    gpio_put(PIC24_ACTIVITY_PIN,false);
-    gpio_set_dir(PIC24_ACTIVITY_PIN,GPIO_OUT);
     led_init();
     stdio_init_all();
     char command[540];
@@ -489,7 +482,7 @@ int main(void) {
                 else if (!strcmp(command,"test-blank-page")) selftest();
                 else if (!strcmp(command,"test-pic16-blank-row")) selftest_pic16();
                 else if (!strcmp(command,"test-pic24-blank-page")) selftest_pic24();
-                else if (!strcmp(command,"help")) puts("jpic 26: id | id-pic16 | inspect-pic16 | test-pic16-blank-row | load-pic16 | row16 | commit16 | commit16-erase | id-pic24 | inspect-pic24 | test-pic24-blank-page | load-pic24 | row24 | commit24 | commit24-erase | led | pins | inspect | test-blank-page | load-heartbeat | page | commit-heartbeat | commit-erase-pfm | commit-erase-pages | help\nEND");
+                else if (!strcmp(command,"help")) puts("jpic 27: id | id-pic16 | inspect-pic16 | test-pic16-blank-row | load-pic16 | row16 | commit16 | commit16-erase | id-pic24 | inspect-pic24 | test-pic24-blank-page | load-pic24 | row24 | commit24 | commit24-erase | led | pins | inspect | test-blank-page | load-heartbeat | page | commit-heartbeat | commit-erase-pfm | commit-erase-pages | help\nEND");
                 else { led_set(LED_ERROR); puts("ERROR unknown command\nEND"); }
             }
             len=0; overflow=false;
