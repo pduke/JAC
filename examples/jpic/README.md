@@ -436,9 +436,8 @@ rebuild to restore previous timing without code changes.
 
 All six host regression suites passed, including sparse page
 read counts, full-scan behavior, write/erase failure guards and
-native host protocol selection. Physical timing acceptance passed: 0.432 s (normal) and 10.697 s
-(full verification) for the 260-byte heartbeat. PIO is a future
-optimization, not implemented.
+native host protocol selection. Native build and physical timing
+acceptance are pending. PIO is a future optimization, not implemented.
 
 ## Update 11 — minimal fast programming
 
@@ -461,19 +460,241 @@ there is no automatic retry. This is intentional for routine development.
 The host regression suite confirms exactly 384 sequential PFM reads
 and zero direct PFM word reads for a three-page image, versus
 131072 sequential reads plus individual word checks in diagnostic mode.
-Update both the Pico firmware and native jpicdude (0.3).
+Update both the Pico firmware and native jpicdude (0.3). Hardware
+build and timing acceptance are pending.
 
-### Physical acceptance — December 22, 2026
+## Update 12 — PIC24FJ64GA002 read-only identification
 
-The -O3 jcalc-pic image programmed successfully with normal --erase:
+Explicitly select the PIC24 on the native Linux host:
 
-- 208 staged flash pages.
-- 26336 words written (52672 bytes).
-- Final image-page verification passed; configuration unchanged.
-- Observed total elapsed time: 13.853 s.
+    .build/host/jpicdude -p pic24fj64ga002 -P /dev/ttyACM0 --id
 
-This timing covers the complete host upload, erase, write and verify
-operation. EEPROM and User ID were excluded from the erase selection.
-No read-back of unstaged flash pages was performed. The baseline
-heartbeat timings above use a different image and cannot establish
-the speedup for the calculator image. PIO acceleration remains future work.
+The default remains PIC18F27Q43. PIC24 uses a separate ICSP module and
+"id-pic24" firmware command; the PIC18 algorithms are unchanged. PIC24
+write, erase, selftest and inspect are intentionally rejected by the host
+before opening the port. Do not issue PIC18 commands with a PIC24 attached.
+
+Physical wiring (Pico 2 W physical pin -> 28-pin SPDIP PIC24):
+
+- 26 (GP20) -> 1 MCLR, 10 kΩ pull-up to 3.3 V (no reset capacitor).
+- 25 (GP19) -> 4 PGED1, through 330 Ω.
+- 24 (GP18) -> 5 PGEC1.
+- 36 (3V3 OUT) -> 13 and 28 VDD.
+- Common GND -> 8, 27 VSS and 19 DISVREG.
+- 20 VCAP -> 10 µF low-ESR capacitor to GND, NOT VDD or direct GND.
+- 100 nF bypass at each VDD/VSS pair.
+- Verify 3.3 V on both VDD pins and approximately 2.5 V at VCAP.
+- No Bluetooth module required for the probe.
+
+References: Microchip DS39881E (pinout, section 2.4) and DS39768D
+(sections 3.2, 3.3, 3.9, 3.12, 6.1 and 7).
+https://ww1.microchip.com/downloads/en/DeviceDoc/39768d.pdf
+
+The basic ICSP path enters with key 0x4D434851, clocks 24-bit CPU
+instructions and reads VISI with REGOUT. Only fixed read instructions
+are used; no NVM writes or erases. It reads DEVID at 0xFF0000 and
+DEVREV at 0xFF0002 in two independent programming sessions. The expected
+DEVID is 0x0447; the revision is reported unmodified and compared.
+Green on successful identification; red on mismatch. The PIC18 probe
+and RGB indicator behavior are unchanged.
+
+Host mock tests exercise bit order, startup clock count, data
+turnaround, MCLR delays, ID/revision comparison, and dispatch/operation
+guards. Actual Pico firmware build and electrical validation are
+pending on the development bench.
+
+## Update 13 — PIC24 read-only inspection
+
+Bench confirmation of Update 12: PIC24FJ64GA002 DEVID 0x0447, DEVREV
+0x3046, identical independent readback (Paul Duke, Dec 22, 2026).
+
+Update 13 enables the PIC24 --inspect option:
+
+    .build/host/jpicdude -p pic24fj64ga002 -P /dev/ttyACM0 --inspect
+
+Read and compare two independent samples of the device ID, revision,
+CW1 (0x00ABFE), CW2 (0x00ABFC), first sixteen 24-bit instruction words
+(0x000000 through 0x00001E), and final code word (0x00ABFA).
+Addresses are PIC24 program-counter units, not byte offsets in an
+Intel HEX file. Configuration words are reported raw. This is a sample
+inspection, not a full blank check. The PIC24 code uses table-read
+instructions only, with no nonvolatile writes. No programming or erase
+operations are enabled for PIC24. The PIC18 path remains unchanged.
+
+Tests use distinct high/low byte patterns to check 24-bit reconstruction,
+exact wire commands, identification gate, repeated snapshot mismatch,
+and native host serial dispatch. Host tests passed; actual firmware
+build and PIC24 inspection on hardware are pending. Reference:
+DS39768D Table 2-2 / 3-8 / 3-9.
+
+## Update 14 — PIC24 guarded write/erase diagnostic
+
+Update 13 confirmed on hardware: DEVID 0447, DEVREV 3046,
+CW1 7FFF, CW2 FFFF, all 17 sampled program words FFFFFF.
+
+    .build/host/jpicdude -p pic24fj64ga002 -P /dev/ttyACM0 --selftest
+
+This is an explicitly destructive diagnostic limited to the fixed
+initially blank penultimate page (PC addresses 0x00A400–0x00A7FE,
+512 instruction words), below the configuration page. Use only on
+the development chip. It does not perform a chip erase.
+
+- Confirm identity and revision twice; require factory CW1=7FFF,
+  CW2=FFFF. Require every word in the chosen page blank.
+- Load one 64-instruction row, with A55AC3 at 0x00A400 and all other
+  words FFFFFF; issue row program, poll WR with a bounded timeout.
+- Verify the whole page; stop without erasing on any write failure.
+- Select page erase (NVMCON 4042), poll status, and verify the entire page.
+- Re-enter and confirm identity and both configuration words unchanged.
+
+Address units are PIC24 PC addresses, not HEX file offsets. This
+diagnostic performs full page checks deliberately; no full chip check.
+Reference: DS39768D section 3.4 and Tables 3-2, 3-4, 3-5, 3-8.
+The existing PIC18 behavior is unchanged. PIC24 HEX uploads and
+configuration programming remain disabled. If a diagnostic fails,
+do not retry blindly; report the exact error. Host wire stream tests,
+timeout/failure gates and old PIC18 regressions pass. Native Pico
+firmware build and physical write/erase validation remain pending.
+
+## Update 15 — PIC24 PWM heartbeat and guarded first image
+
+Target: 28-pin PIC24FJ64GA002, LED on physical pin 18 (RB9/RP9)
+with 330 ohm series resistor to the ground at pin 19's breadboard row.
+Timer2/OC1 hardware PWM (nominal 1 kHz carrier, ~1.6 s breathing cycle).
+The target uses its internal FRCPLL (32 MHz Fosc, 16 MHz Fcy). Exact
+approved configuration CW1=3F7F (JTAG/WDT disabled, PGx1 selected,
+protection disabled), CW2=79FF (FRCPLL, no primary oscillator, IESO off).
+PPS selects OC1 for RP9. Sources use the installed free XC16 2.10
+and its device-specific linker script, -O1.
+
+    make test && make heartbeat24
+    cmake --build .build/pico2_w -j4
+
+Reflash the Pico with BOOTSEL as usual. Confirm the Update 14 hardware
+selftest before the first image write, **only on the still-factory chip**:
+
+    .build/host/jpicdude -p pic24fj64ga002 -P /dev/ttyACM0 --selftest &&
+    .build/host/jpicdude -p pic24fj64ga002 -P /dev/ttyACM0 -w .build/pic24fj64ga002/heartbeat.hex
+
+If either command fails, stop, report the output and do not erase.
+The second command intentionally changes CW1/CW2. The selftest requires
+factory config, and must not be rerun after successful image installation.
+The PIC24 first-image loader reads XC16 INHX32 (PC addresses doubled,
+three bytes plus zero phantom byte per instruction). It checks record
+checksum/length, duplicates, complete instructions, reset vector, address
+bounds and exactly the approved profile. The code row containing
+configuration words is reserved; 343 code rows are available for this
+development loader. No arbitrary config, chip erase, or PIC24 --erase
+support. The programmer preflights every staged row before any write,
+skips identical rows, writes only wholly blank rows, verifies each
+written row immediately, and writes the two fixed config words last.
+It re-enters ICSP to check ID and config. It does not verify or erase
+unmentioned rows. Replay of the same image skips all identical rows.
+If a row is partially programmed or a configuration differs, it
+rejects the upload rather than discarding existing data.
+
+Host test results: PIC18 suite, PIC24 ID/inspection/selftest stream
+and gates, PIC24 HEX parsing/PTY upload, row/config write sequence,
+readback, replay and mismatch tests all pass. XC16 target compilation,
+Pico SDK compilation and physical NVM operations are pending on the i5.
+The Update 14 diagnostic has not yet been reported by the operator.
+See DS39768D (ICSP) and DS39881E (CW1/CW2, timer and PPS).
+
+### Update 16 — explicit PIC24 user-flash replacement
+
+`-p pic24fj64ga002 -w image.hex --erase` stages and validates the image
+before touching the device, confirms identity twice, selects only user flash
+with TBLPAG=0 and performs the bulk erase (DS39768D Table 3-4).
+It waits 450 ms and checks NVM status, re-enters ICSP, confirms ID and
+factory CW1/CW2, programs the staged rows and verifies each once. The
+approved configuration is written last and checked after reset. Separate
+factory calibration space is not selected. Unstaged rows are not read
+back; full-verify remains PIC18-only. The guarded no-erase operation is
+unchanged. This also provides a candidate recovery path for bad configuration
+words, subject to hardware validation. Do not run the blank-page self-test
+on application images; it remains factory-config-only. No change to
+PIC18 or the existing pulsing idle LED.
+
+### Update 17 — faster PIC24 bit timing
+
+The original 2 microsecond half-period placed a ceiling of 250 kHz on
+PIC24 ICSP. The Pico now uses a cycle-counted minimum half-period
+of 250 ns (nominal ceiling 2 MHz, before GPIO/software overhead).
+DS39768D section 7 permits 10 MHz, with 40 ns minimum high/low time.
+Only the PIC24 serial bit timing changes; reset, NVM wait/poll, all
+guards and row verification remain unchanged. PIC18 bit timing is
+unchanged. Reconfigure CMake with `-DJPIC_PIC24_HALF_NS=2000` for a
+conservative fallback if breadboard signal quality is an issue.
+The exact bitstream host tests still pass; actual speed and reliability
+must be measured on the target. No PIO changes in this update.
+
+### Update 18 — completion polling, single-pass programming, activity LED
+
+PIC24 normal --erase now reads ID once, erases user flash, re-enters
+ICSP to reload protection state without reading ID a second time,
+writes each requested row and reads it back once, writes the two approved
+configuration words and verifies them once. No pre-erase configuration
+read or full-device blank verification. No-erase still checks the
+existing configuration and preflights rows before writing to avoid
+overwriting occupied rows; identical rows are skipped without rereading.
+Read-only diagnostics and blank-page selftest retain their own checks.
+
+NVM completion now follows DS39768D Table 3-4 and similar polling
+sequences: 1 us low before the first poll (P10 is 400 ns), then polls until
+WR clears. Busy poll spacing is 2 ms for bulk erase, 1 ms for page
+erase, 100 us for row/config writes. Timeouts: 1.2 s, 200 ms, 20 ms
+respectively. These aren't unconditional erase/program waits.
+The datasheet flow diagram also lists 400 ms for chip erase; validation
+of early polling on real silicon is pending. The controller status and
+single verification pass remain mandatory.
+
+Pico GP17 (physical 22) is an optional active-high progress LED with
+330 ohms in series to LED anode, cathode to GND (physical 23). It toggles
+at each new PIC24 erase-page's first programmed row, no delay, and turns
+off at success/error. Existing RGB indicator stays blue during operation.
+Timing report includes elapsed erase, total row NVM completion time
+(excluding latch loading), and row verify time in microseconds. Host
+regressions include busy-to-ready, timeout and page-start counts.
+
+<!-- PIC24 hardware acceptance 2026-12-22 -->
+## PIC24 physical acceptance and programming performance — December 22, 2026
+
+Device identification and inspection succeeded on the PIC24FJ64GA002
+(ID 0x0447, revision 0x3046). The separate bare-metal heartbeat ran,
+and the calculator was subsequently programmed, verified and operated
+via Android JAC over Bluetooth. The latest tested settings are
+CW1=0x3F7F and CW2=0x79FF.
+
+Normal PIC24 `--erase` uses a single user-flash bulk erase (TBLPAG=0),
+preserving the separate factory calibration space. It confirms ID once,
+polls NVM completion with bounded timeouts, re-enters ICSP to reload
+protection state, writes the staged rows and reads each back once, and
+verifies the approved configuration once. There is no full-device blank
+scan or second verification pass. Unstaged program rows are erased but
+not read back. Guarded no-erase mode still preflights occupied rows;
+read-only inspection and factory-only selftest remain separate diagnostics.
+The earlier pending hardware-validation notes describe development history.
+
+Measured full calculator uploads, 254 rows (individual runs):
+
+| ICSP setting / workflow | Total (s) | Erase (ms) | Row NVM waits (ms) | Row verify (ms) |
+| --- | ---: | ---: | ---: | ---: |
+| Original, 2 us half-period | 38.017 | — | — | — |
+| Single pass, 250 ns minimum half-period | 8.636 | 214.222 | 456.222 | 3760.754 |
+| Single pass, 125 ns minimum half-period | 6.667 | 213.728 | 476.248 | 2659.961 |
+
+The row NVM timing excludes latch loading. The reduction in elapsed
+upload time is 82.5%. The tested 125 ns setting is now the fresh-build
+CMake default: nominal 4 MHz bit-clock ceiling before software overhead,
+not a measured physical clock. Existing build caches retain their values;
+use `-DJPIC_PIC24_HALF_NS=125` explicitly when configuring such a build.
+Fallbacks are 250 or 2000 ns if signal quality requires them. No PIO
+implementation was needed for this improvement.
+
+Optional progress LED: Pico GP17 (physical pin 22), 330 ohms in series
+to anode and cathode to GND (physical pin 23). It toggles once at the
+first staged row of each PIC24 erase page, with no artificial delay.
+A page is eight 192-byte rows (1536 bytes); a complete on/off cycle is
+two pages (3072 bytes for consecutive full pages). The observed upload
+showed approximately 16 flashes. RGB blue indicates busy, green success
+or pulsing idle, and red error. The existing PIC18 path is unchanged.

@@ -1,6 +1,6 @@
 /* JAC - JSON Automation Console
  * File: main.c
- * Description: Bare-metal PIC18 scientific calculator UI and platform services.
+ * Description: Bare-metal PIC scientific calculator UI and platform services.
  * Author: Paul Duke
  * Created: 2026-12-22
  * SPDX-License-Identifier: MIT
@@ -14,6 +14,11 @@
 #include <float.h>
 #include <string.h>
 #define CALC_NAME PLATFORM_NAME
+#if defined(JAC_PIC24) && DBL_MANT_DIG > 24
+#define CALC_FP "Software FP64"
+#else
+#define CALC_FP "Software FP32"
+#endif
 #define DISPLAY 1
 #define TIMING 2
 #define KEY_BASE 100
@@ -74,14 +79,14 @@ static void paint_info(void) {
     jac_blank(); send();
     info_value(CALC_NAME " Hardware information");
     info_value(PLATFORM_MEMORY);
-    info_value("8-bit PIC18 | Software FP32");
+    info_value(PLATFORM_CPU_BITS " " PLATFORM_ARCH " | " CALC_FP);
     char buf[64];
     info_value("Configured CPU clock");
     snprintf(buf,sizeof buf,"%lu MHz",(unsigned long)(F_CPU/1000000UL)); info_value(buf);
     info_value("Double: bits / guaranteed decimal digits");
     snprintf(buf,sizeof buf,"%u / %d",(unsigned)(sizeof(double)*8),DBL_DIG); info_value(buf);
     info_value("Transport: external Bluetooth SPP / UART");
-    snprintf(buf,sizeof buf,"UART1 | %lu baud",(unsigned long)JAC_PIC_BAUD); info_value(buf);
+    snprintf(buf,sizeof buf,PLATFORM_UART " | %lu baud",(unsigned long)JAC_PIC_BAUD); info_value(buf);
     info_value(PLATFORM_TIMER);
     info_value("JAC 1.0 | PIC Calculator Update " PLATFORM_UPDATE);
     SCI(K_INFO,"Back to calculator"); line();
@@ -136,7 +141,7 @@ static void paint(void) {
     NUM(1,"1"); NUM(2,"2"); NUM(3,"3"); OP(K_SUB,"\xe2\x88\x92"); keyline();
     NUM(K_SIGN,"\xc2\xb1"); NUM(0,"0"); NUM(K_DOT,"."); OP(K_ADD,"+"); keyline();
     SCI(K_EE,"EE"); button(K_EQ,"=","28764A"); SCI(K_INFO,"Info"); SCI(K_BENCH,"Easy as \xcf\x80"); keyline();
-    info_value("Native PIC18 | Software FP32");
+    info_value("Native " PLATFORM_ARCH " | " CALC_FP);
     char info[64];
     snprintf(info,sizeof info,"%lu MHz | UART %lu baud",(unsigned long)(F_CPU/1000000UL),(unsigned long)JAC_PIC_BAUD);
     info_value(info);

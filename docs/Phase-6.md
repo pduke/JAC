@@ -438,3 +438,76 @@ table and reproduction commands. No software changes are made.
 Memory efficiency is a secondary benchmark; the common integer pi
 calculation remains the primary performance comparison. Optional FP32
 STM32 builds are a future experiment, retaining FP64 baselines.
+
+<!-- PIC24 hardware acceptance 2026-12-22 -->
+## PIC24FJ64GA002 — physical benchmark, December 22, 2026
+
+The native 16-bit PIC24 calculator is running on the 28-pin DIP device,
+programmed by our Pico 2 W jpic and native Linux jpicdude. The Android JAC
+console demonstrated the calculator, Info and Easy as π over HC-05
+Bluetooth SPP (UART1, 115200 baud). The 50-decimal-place integer spigot
+reported **23.662 ms** with the same 382-byte benchmark workspace.
+The device runs at nominal 32 MHz oscillator / 16 MHz instruction clock,
+with 32-bit software floating point. The build uses XC16 v2.10 free
+edition at -O1 with the device-specific linker script. No paid compiler
+license was used. This measurement is an individual run, not an average.
+The benchmark tests integer arithmetic, not floating-point throughput.
+
+The first successful link reported 47,796 program bytes and 1,088 data
+bytes; these are preliminary build figures, not a confirmed final size
+for the UART-corrected firmware. The tested programmer staged 254 rows.
+At 192 bytes per row this covers 48,768 bytes including any row padding,
+not necessarily occupied code bytes.
+
+Physical PIC pin 15 (RB6/RP6) is UART RX from HC-05 TXD and pin 16
+(RB7/RP7) is UART TX to HC-05 RXD. The calculator does not use the
+separate heartbeat LED. Full calculator key and reconnect regression
+on this target has not been reported.
+
+The programmer's measured erase/program/verify time on the calculator
+image improved from 38.017 s to 6.667 s (about 5.7 times faster).
+See [jpic](../examples/jpic/README.md) for the validated programming
+sequence and timing details, and [PIC24 build and wiring](../libraries/PIC/PIC24-PREVIEW.md)
+for the device setup.
+
+## PIC24 physical acceptance and programming performance — December 22, 2026
+
+Device identification and inspection succeeded on the PIC24FJ64GA002
+(ID 0x0447, revision 0x3046). The separate bare-metal heartbeat ran,
+and the calculator was subsequently programmed, verified and operated
+via Android JAC over Bluetooth. The latest tested settings are
+CW1=0x3F7F and CW2=0x79FF.
+
+Normal PIC24 `--erase` uses a single user-flash bulk erase (TBLPAG=0),
+preserving the separate factory calibration space. It confirms ID once,
+polls NVM completion with bounded timeouts, re-enters ICSP to reload
+protection state, writes the staged rows and reads each back once, and
+verifies the approved configuration once. There is no full-device blank
+scan or second verification pass. Unstaged program rows are erased but
+not read back. Guarded no-erase mode still preflights occupied rows;
+read-only inspection and factory-only selftest remain separate diagnostics.
+The earlier pending hardware-validation notes describe development history.
+
+Measured full calculator uploads, 254 rows (individual runs):
+
+| ICSP setting / workflow | Total (s) | Erase (ms) | Row NVM waits (ms) | Row verify (ms) |
+| --- | ---: | ---: | ---: | ---: |
+| Original, 2 us half-period | 38.017 | — | — | — |
+| Single pass, 250 ns minimum half-period | 8.636 | 214.222 | 456.222 | 3760.754 |
+| Single pass, 125 ns minimum half-period | 6.667 | 213.728 | 476.248 | 2659.961 |
+
+The row NVM timing excludes latch loading. The reduction in elapsed
+upload time is 82.5%. The tested 125 ns setting is now the fresh-build
+CMake default: nominal 4 MHz bit-clock ceiling before software overhead,
+not a measured physical clock. Existing build caches retain their values;
+use `-DJPIC_PIC24_HALF_NS=125` explicitly when configuring such a build.
+Fallbacks are 250 or 2000 ns if signal quality requires them. No PIO
+implementation was needed for this improvement.
+
+Optional progress LED: Pico GP17 (physical pin 22), 330 ohms in series
+to anode and cathode to GND (physical pin 23). It toggles once at the
+first staged row of each PIC24 erase page, with no artificial delay.
+A page is eight 192-byte rows (1536 bytes); a complete on/off cycle is
+two pages (3072 bytes for consecutive full pages). The observed upload
+showed approximately 16 flashes. RGB blue indicates busy, green success
+or pulsing idle, and red error. The existing PIC18 path is unchanged.

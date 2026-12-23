@@ -404,6 +404,7 @@ excluding communications and screen rendering.
 | BM328 | 16 MHz | 177.035 |
 | Arduino Nano | 16 MHz | 178.100* |
 | PIC18F27Q43 (native, -O3) | 64 MHz oscillator / 16 MHz instruction clock | 237.293 |
+| PIC24FJ64GA002 (native, -O1) | 32 MHz nominal | 23.662 |
 | STM32F303K8 (native, -O3) | 64 MHz nominal | 4.130875 |
 | STM32F446RE (native, -O3) | 180 MHz nominal | 1.341422 |
 | Raspberry Pi Pico 2 W | 150 MHz | 1.481 |
@@ -681,3 +682,33 @@ The difference is toolchain/application dependent, not a universal
 flash-capacity conversion factor. Integer benchmark performance remains
 the primary metric; memory efficiency is a secondary comparison.
 
+<!-- PIC24 hardware acceptance 2026-12-22 -->
+## PIC24FJ64GA002 — physical benchmark, December 22, 2026
+
+The native 16-bit PIC24 calculator is running on the 28-pin DIP device,
+programmed by our Pico 2 W jpic and native Linux jpicdude. The Android JAC
+console demonstrated the calculator, Info and Easy as π over HC-05
+Bluetooth SPP (UART1, 115200 baud). The 50-decimal-place integer spigot
+reported **23.662 ms** with the same 382-byte benchmark workspace.
+The device runs at nominal 32 MHz oscillator / 16 MHz instruction clock,
+with 32-bit software floating point. The build uses XC16 v2.10 free
+edition at -O1 with the device-specific linker script. No paid compiler
+license was used. This measurement is an individual run, not an average.
+The benchmark tests integer arithmetic, not floating-point throughput.
+
+The first successful link reported 47,796 program bytes and 1,088 data
+bytes; these are preliminary build figures, not a confirmed final size
+for the UART-corrected firmware. The tested programmer staged 254 rows.
+At 192 bytes per row this covers 48,768 bytes including any row padding,
+not necessarily occupied code bytes.
+
+Physical PIC pin 15 (RB6/RP6) is UART RX from HC-05 TXD and pin 16
+(RB7/RP7) is UART TX to HC-05 RXD. The calculator does not use the
+separate heartbeat LED. Full calculator key and reconnect regression
+on this target has not been reported.
+
+The programmer's measured erase/program/verify time on the calculator
+image improved from 38.017 s to 6.667 s (about 5.7 times faster).
+See [jpic](examples/jpic/README.md) for the validated programming
+sequence and timing details, and [PIC24 build and wiring](libraries/PIC/PIC24-PREVIEW.md)
+for the device setup.

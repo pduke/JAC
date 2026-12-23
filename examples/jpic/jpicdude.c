@@ -1,4 +1,4 @@
-/* JAC - Paul Duke - MIT. Native Linux host utility, jpic protocol 10. */
+/* JAC - Paul Duke - MIT. Native Linux host utility, jpic protocol 15. */
 #define _POSIX_C_SOURCE 200809L
 #include <errno.h>
 #include <fcntl.h>
@@ -93,6 +93,90 @@ done:
     return ok;
 }
 
+/* XC16 INHX32: PC address doubled, 3 data bytes + one zero phantom.
+ * Last physical row reserved for configuration (approved fixed values only).
+ */
+enum { ROW24_COUNT=343, ROW24_WORDS=64, CODE24_BYTES=ROW24_COUNT*256,
+       HEX24_LIMIT=0x15800, CW2_HEX=0x157f8, CW1_HEX=0x157fc };
+static uint8_t hex24[HEX24_LIMIT];
+static bool seen24[HEX24_LIMIT],rows24[ROW24_COUNT];
+static bool hex_image24(const char *path,unsigned *count) {
+    FILE *file=fopen(path,"r");
+    if (!file) { perror(path); return false; }
+    memset(hex24,0xff,sizeof hex24);
+    unsigned line_no=0;
+    uint32_t upper=0;
+    bool eof=false,ok=false;
+    char *line=NULL;
+    size_t capacity=0;
+    ssize_t got;
+    const char *error="invalid PIC24 HEX record";
+    while ((got=getline(&line,&capacity,file))>=0) {
+        ++line_no;
+        size_t len=(size_t)got;
+        if (len>529 || memchr(line,0,len)) goto done;
+        while (len && (line[len-1]=='\r' || line[len-1]=='\n' || line[len-1]==' ' || line[len-1]=='\t')) line[--len]=0;
+        const char *s=line;
+        while (*s==' ' || *s=='\t') { ++s; --len; }
+        if (!len) continue;
+        if (eof || *s!=':' || len<11 || !(len&1u) || len>521) goto done;
+        uint8_t raw[260];
+        unsigned bytes=(unsigned)(len-1)/2,sum=0;
+        for (unsigned i=0;i<bytes;++i) {
+            int a=nibble(s[1+2*i]), b=nibble(s[2+2*i]);
+            if (a<0 || b<0) goto done;
+            raw[i]=(uint8_t)(a*16+b); sum+=raw[i];
+        }
+        unsigned size=raw[0],addr=(unsigned)raw[1]*256u+raw[2],kind=raw[3];
+        if (bytes!=size+5 || (sum&255u)) { error="length or checksum"; goto done; }
+        if (kind==4 && size==2 && addr==0)
+            upper=((uint32_t)raw[4]*256u+raw[5])<<16;
+        else if (kind==1 && size==0 && addr==0) eof=true;
+        else if (kind==0 && size && addr+size<=0x10000u) {
+            for (unsigned i=0;i<size;++i) {
+                uint32_t a=upper+addr+i;
+                if (a>=HEX24_LIMIT || (a>=CODE24_BYTES && a<CW2_HEX) || seen24[a]) {
+                    error="duplicate, reserved final row or unsupported PIC24 address"; goto done;
+                }
+                if ((a&3u)==3u && raw[4+i]!=0) { error="nonzero phantom byte"; goto done; }
+                seen24[a]=true;
+                hex24[a]=raw[4+i];
+            }
+        } else { error="unsupported record"; goto done; }
+    }
+    if (ferror(file) || !eof) { error="read error or missing EOF"; goto done; }
+    for (unsigned a=0;a<CODE24_BYTES;a+=4) {
+        bool any=seen24[a]||seen24[a+1]||seen24[a+2]||seen24[a+3];
+        if (!any) continue;
+        if (!(seen24[a]&&seen24[a+1]&&seen24[a+2]&&seen24[a+3])) {
+            error="incomplete PIC24 instruction word"; goto done;
+        }
+        if (hex24[a]!=255 || hex24[a+1]!=255 || hex24[a+2]!=255) rows24[a/256u]=true;
+    }
+    if (!(seen24[0]&&seen24[4]) ||
+        (hex24[0]==255 && hex24[1]==255 && hex24[2]==255) ||
+        (hex24[4]==255 && hex24[5]==255 && hex24[6]==255)) {
+        error="missing reset vector"; goto done;
+    }
+    /* Only effective low 16 bits are programmable. Permit compiler's
+       padding byte 0 or FF in the unimplemented high byte. */
+    if (!seen24[CW1_HEX] || !seen24[CW1_HEX+1] ||
+        !seen24[CW2_HEX] || !seen24[CW2_HEX+1] ||
+        hex24[CW1_HEX]!=0x7f || hex24[CW1_HEX+1]!=0x3f ||
+        hex24[CW2_HEX]!=0xff || hex24[CW2_HEX+1]!=0x79 ||
+        (hex24[CW1_HEX+2]!=0 && hex24[CW1_HEX+2]!=255) ||
+        (hex24[CW2_HEX+2]!=0 && hex24[CW2_HEX+2]!=255)) {
+        error="missing or unsupported PIC24 configuration"; goto done;
+    }
+    *count=0;
+    for (unsigned i=0;i<ROW24_COUNT;++i) if (rows24[i]) ++*count;
+    ok=*count!=0;
+done:
+    if (!ok) fprintf(stderr,"%s:%u: %s\n",path,line_no,error);
+    free(line);
+    fclose(file);
+    return ok;
+}
 static int64_t now_ms(void) {
     struct timespec ts;
     if (clock_gettime(CLOCK_MONOTONIC,&ts)<0) { perror("clock_gettime"); exit(1); }
@@ -161,7 +245,7 @@ static bool request(int fd,const char *cmd,const char *expected,unsigned seconds
                 if (!good) fprintf(stderr,"ERROR missing success response\n");
                 return good;
             }
-            if (strcmp(line,"OK page")) { puts(line); fflush(stdout); }
+            if (strcmp(line,"OK page") && strcmp(line,"OK row24")) { puts(line); fflush(stdout); }
             if (!strncmp(line,"ERROR",5)) return false;
             if (!strcmp(line,expected)) good=true;
             n=0;
@@ -193,16 +277,38 @@ static bool upload(int fd,unsigned count,bool erase,bool full) {
     else if (timeout<60) timeout=60;
     return request(fd,erase?(full?"commit-erase-pfm":"commit-erase-pages"):"commit-heartbeat","OK image",timeout);
 }
+static bool upload24(int fd,unsigned count,bool erase) {
+    if (!request(fd,"load-pic24","OK load-pic24",10)) return false;
+    const char digits[]="0123456789abcdef";
+    for (unsigned p=0;p<ROW24_COUNT;++p) if (rows24[p]) {
+        char cmd[400];
+        int len=snprintf(cmd,sizeof cmd,"row24 %06X ",p*128u);
+        if (len!=13) return false;
+        for (unsigned i=0;i<ROW24_WORDS;++i) {
+            const uint8_t *word=hex24+p*256u+i*4u;
+            for (unsigned b=0;b<3;++b) {
+                uint8_t v=word[2-b];
+                cmd[len+6*i+2*b]=digits[v>>4];
+                cmd[len+6*i+2*b+1]=digits[v&15];
+            }
+        }
+        cmd[len+6*ROW24_WORDS]=0;
+        if (!request(fd,cmd,"OK row24",10)) return false;
+    }
+    puts(erase?"PIC24 image staged; replacing user flash, preserving calibration space":"PIC24 image staged; guarded blank-row programming (no erase), approved configuration last");
+    fflush(stdout);
+    return request(fd,erase?"commit24-erase":"commit24","OK PIC24 image",60+count*4);
+}
 static void usage(FILE *out) {
-    fprintf(out,"jpicdude 0.3 - JAC native PIC programming utility\n"
-        "Usage: jpicdude [-p pic18f27q43] -P port [operation]\n"
-        "  --id             identify (default)\n"
+    fprintf(out,"jpicdude 0.8 - JAC native PIC programming utility\n"
+        "Usage: jpicdude [-p pic18f27q43|pic24fj64ga002] -P port [operation]\n"
+        "  --id             identify (default; PIC24 no-erase image upload supported)\n"
         "  --inspect        inspect configuration, geometry and flash samples\n"
         "  --led            test programmer RGB LED\n"
-        "  --selftest       destructive blank final-page test (factory config only)\n"
+        "  --selftest       destructive blank-page diagnostic (factory config only)\n"
         "  -w file.hex      guarded program/verify without erase\n"
-        "  --erase          with -w: explicitly erase ALL PFM before programming\n"
-        "                   (requires existing approved config; preserves EEPROM/ID/config)\n"
+        "  --erase          with -w: explicitly erase user flash before programming\n"
+        "                   PIC18 preserves EEPROM/ID/config; PIC24 preserves factory calibration\n"
         "  --full-verify    with --erase: diagnostic blank, word and full flash verification\n"
         "  --version        show version\n");
 }
@@ -220,7 +326,7 @@ int main(int argc,char **argv) {
     while ((opt=getopt_long(argc,argv,"p:P:w:h",opts,NULL))!=-1) {
         switch (opt) {
         case 'h': usage(stdout); return 0;
-        case 1005: puts("jpicdude 0.3 (JAC 1.0 development)"); return 0;
+        case 1005: puts("jpicdude 0.8 (JAC 1.0 development)"); return 0;
         case 'p': part=optarg; break;
         case 'P': port=optarg; break;
         case 1004: erase=true; break;
@@ -234,22 +340,28 @@ int main(int argc,char **argv) {
         default: goto invalid;
         }
     }
-    if (optind!=argc || !port || strcmp(part,"pic18f27q43") || (erase && mode!=WRITE) || (full && !erase)) goto invalid;
+    bool pic24=!strcmp(part,"pic24fj64ga002");
+    if (optind!=argc || !port || (!pic24 && strcmp(part,"pic18f27q43")) ||
+        (pic24 && full) || (erase && mode!=WRITE) ||
+        (full && !erase)) goto invalid;
     unsigned count=0;
     if (mode==WRITE) {
-        if (!hex_image(file,&count)) return 1;
-        printf("Validated %u flash pages, fixed safe configuration\n",count);
+        if (!(pic24?hex_image24(file,&count):hex_image(file,&count))) return 1;
+        printf(pic24?"Validated %u PIC24 flash rows, fixed safe configuration\n":"Validated %u flash pages, fixed safe configuration\n",count);
         fflush(stdout);
     }
     int fd=serial_open(port);
     if (fd<0) return 1;
     bool ok;
     switch (mode) {
-    case WRITE: ok=upload(fd,count,erase,full); break;
-    case INSPECT: ok=request(fd,"inspect","OK inspection",10); break;
+    case WRITE: ok=pic24?upload24(fd,count,erase):upload(fd,count,erase,full); break;
+    case INSPECT: ok=pic24?request(fd,"inspect-pic24","OK PIC24 inspection",10):
+                            request(fd,"inspect","OK inspection",10); break;
     case LED: ok=request(fd,"led","LED all",10); break;
-    case SELFTEST: ok=request(fd,"test-blank-page","OK flash selftest",20); break;
-    default: ok=request(fd,"id","OK PIC18F27Q43",10); break;
+    case SELFTEST: ok=pic24?request(fd,"test-pic24-blank-page","OK PIC24 flash selftest",30):
+                             request(fd,"test-blank-page","OK flash selftest",20); break;
+    default: ok=pic24?request(fd,"id-pic24","OK PIC24FJ64GA002",10):
+                      request(fd,"id","OK PIC18F27Q43",10); break;
     }
     close(fd);
     return ok?0:1;
