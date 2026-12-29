@@ -30,6 +30,8 @@ import android.widget.FrameLayout;
 import android.widget.HorizontalScrollView;
 import android.widget.LinearLayout;
 import android.widget.TextView;
+import java.util.ArrayList;
+import java.util.List;
 import java.util.HashMap;
 import java.util.Map;
 
@@ -43,10 +45,16 @@ public final class ScreenRenderer {
     private final PressHandler handler;
     private final Map<Long, Control> controls=new HashMap<>();
     private long layout=-1;
+    private AppTheme theme=AppTheme.NORMAL;
+    private final Drawable defaultPageBackground;
+    private final List<View> dividers=new ArrayList<>();
     private static final class Control {
         final View view;
-        final Drawable defaultBackground;
-        final ColorStateList defaultText;
+        final Drawable defaultBackground, defaultCursor;
+        final ColorStateList defaultText, defaultBackgroundTint, defaultButtonTint,
+            defaultThumbTint, defaultTrackTint, defaultProgressTint, defaultProgressBackgroundTint,
+            defaultHint;
+        final int defaultHighlight;
         ScreenModel.Item item;
         boolean applying, disposed, dragging;
         String localValue="";
@@ -55,15 +63,41 @@ public final class ScreenRenderer {
         Control(View view) {
             this.view=view; defaultBackground=view.getBackground();
             defaultText=view instanceof TextView?((TextView)view).getTextColors():null;
+            defaultBackgroundTint=view.getBackgroundTintList();
+            defaultButtonTint=view instanceof CompoundButton?((CompoundButton)view).getButtonTintList():null;
+            defaultThumbTint=view instanceof Switch?((Switch)view).getThumbTintList():
+                view instanceof SeekBar?((SeekBar)view).getThumbTintList():null;
+            defaultTrackTint=view instanceof Switch?((Switch)view).getTrackTintList():null;
+            defaultProgressTint=view instanceof SeekBar?((SeekBar)view).getProgressTintList():null;
+            defaultProgressBackgroundTint=view instanceof SeekBar?((SeekBar)view).getProgressBackgroundTintList():null;
+            defaultHint=view instanceof EditText?((EditText)view).getHintTextColors():null;
+            defaultHighlight=view instanceof EditText?((EditText)view).getHighlightColor():0;
+            defaultCursor=view instanceof EditText && android.os.Build.VERSION.SDK_INT>=29?
+                ((EditText)view).getTextCursorDrawable():null;
         }
     }
 
     public ScreenRenderer(LinearLayout page, PressHandler handler) {
         this.page=page; context=page.getContext(); this.handler=handler;
+        defaultPageBackground=page.getBackground();
+    }
+    public void setTheme(AppTheme next) {
+        if (next==null) next=AppTheme.NORMAL;
+        if (theme==next) return;
+        theme=next;
+        if (theme==AppTheme.NORMAL) page.setBackground(defaultPageBackground);
+        else page.setBackgroundColor(theme.background);
+        for (View divider:dividers) divider.setBackgroundColor(dividerColor());
+        // Change only appearance: keep View identity, focus, editor contents,
+        // slider gesture, model token/epoch, and connection untouched.
+        for (Control c:controls.values()) if (c.item!=null) applyAppearance(c,c.item);
+    }
+    private int dividerColor() {
+        return theme==AppTheme.NORMAL?Color.DKGRAY:theme.border;
     }
     public void clear() {
         for (Control c:controls.values()) { c.disposed=true; cancelSeek(c); }
-        page.removeAllViews(); controls.clear(); layout=-1;
+        page.removeAllViews(); controls.clear(); dividers.clear(); layout=-1;
     }
     public void render(ScreenModel.Snapshot screen) {
         if (layout!=screen.structure) {
@@ -155,7 +189,8 @@ public final class ScreenRenderer {
         FrameLayout area=new FrameLayout(context);
         if (item.kind==ScreenModel.Kind.LINE && h>0) {
             View divider=new View(context);
-            divider.setBackgroundColor(Color.DKGRAY);
+            divider.setBackgroundColor(dividerColor());
+            dividers.add(divider);
             area.addView(divider,new FrameLayout.LayoutParams(-1,named?dp(1):h,Gravity.CENTER_VERTICAL));
         }
         page.addView(area,new LinearLayout.LayoutParams(-1,h));
@@ -291,35 +326,87 @@ public final class ScreenRenderer {
     }
     private void apply(Control control,ScreenModel.Item item) {
         ScreenModel.Item previous=control.item;
-        if (item.widget!=null) { applyWidget(control,item); return; }
+        if (item.widget!=null) {
+            applyWidget(control,item);
+            if (previous==null) applyAppearance(control,item);
+            return;
+        }
         TextView view=(TextView)control.view;
         if (previous==null || !previous.text.equals(item.text)) view.setText(item.text);
-        if (previous==null || !previous.fg.equals(item.fg))
-            view.setTextColor(item.fg.equals("DEFAULT")?control.defaultText:ColorStateList.valueOf(rgb(item.fg)));
-        if (previous==null || !previous.bg.equals(item.bg) || !previous.border.equals(item.border)) {
-            if (item.bg.equals("DEFAULT")&&item.border.equals("DEFAULT")) {
-                view.setBackground(control.defaultBackground);
-            } else {
-                GradientDrawable background=new GradientDrawable();
-                boolean button=item.kind==ScreenModel.Kind.BUTTON;
-                background.setCornerRadius(button?dp(4):0);
-                background.setColor(item.bg.equals("DEFAULT")?(button?0xffe0e0e0:Color.TRANSPARENT):rgb(item.bg));
-                if (!item.border.equals("DEFAULT")) background.setStroke(dp(1),rgb(item.border));
-                if (button) {
-                    GradientDrawable mask=new GradientDrawable();
-                    mask.setColor(Color.WHITE); mask.setCornerRadius(dp(4));
-                    view.setBackground(new RippleDrawable(ColorStateList.valueOf(0x55ffffff),background,mask));
-                } else view.setBackground(background);
-            }
-            // Background changes may change native padding.
-            if (item.kind==ScreenModel.Kind.BUTTON) view.setPadding(dp(5),dp(4),dp(5),dp(4));
-            else view.setPadding(dp(2),dp(1),dp(2),dp(1));
-        }
+        if (previous==null || !previous.fg.equals(item.fg) ||
+                !previous.bg.equals(item.bg) || !previous.border.equals(item.border))
+            applyAppearance(control,item);
         control.item=item;
+    }
+    private ColorStateList checkedColors() {
+        return new ColorStateList(new int[][]{new int[]{android.R.attr.state_checked},new int[]{}},
+            new int[]{theme.accent,theme.border});
+    }
+    private void applyAppearance(Control control,ScreenModel.Item item) {
+        View nativeView=control.view;
+        boolean normal=theme==AppTheme.NORMAL;
+        if (item.widget!=null) {
+            if (nativeView instanceof TextView) ((TextView)nativeView).setTextColor(normal?
+                control.defaultText:ColorStateList.valueOf(theme.foreground));
+            if (nativeView instanceof EditText) {
+                EditText edit=(EditText)nativeView;
+                edit.setBackgroundTintList(normal?control.defaultBackgroundTint:ColorStateList.valueOf(theme.border));
+                edit.setHintTextColor(normal?control.defaultHint:ColorStateList.valueOf(theme.border));
+                edit.setHighlightColor(normal?control.defaultHighlight:(theme.accent&0x00ffffff)|0x66000000);
+                if (android.os.Build.VERSION.SDK_INT>=29) {
+                    if (normal) edit.setTextCursorDrawable(control.defaultCursor);
+                    else {
+                        GradientDrawable cursor=new GradientDrawable();
+                        cursor.setColor(theme.accent); cursor.setSize(dp(2),dp(24));
+                        edit.setTextCursorDrawable(cursor);
+                    }
+                }
+            } else if (nativeView instanceof Switch) {
+                Switch sw=(Switch)nativeView;
+                sw.setThumbTintList(normal?control.defaultThumbTint:new ColorStateList(
+                    new int[][]{new int[]{android.R.attr.state_checked},new int[]{}},
+                    new int[]{theme.accentText,theme.buttonText}));
+                sw.setTrackTintList(normal?control.defaultTrackTint:new ColorStateList(
+                    new int[][]{new int[]{android.R.attr.state_checked},new int[]{}},
+                    new int[]{theme.accent,theme.button}));
+            } else if (nativeView instanceof CompoundButton) {
+                ((CompoundButton)nativeView).setButtonTintList(normal?control.defaultButtonTint:checkedColors());
+            } else if (nativeView instanceof SeekBar) {
+                SeekBar seek=(SeekBar)nativeView;
+                seek.setThumbTintList(normal?control.defaultThumbTint:ColorStateList.valueOf(theme.foreground));
+                seek.setProgressTintList(normal?control.defaultProgressTint:ColorStateList.valueOf(theme.accent));
+                seek.setProgressBackgroundTintList(normal?control.defaultProgressBackgroundTint:ColorStateList.valueOf(theme.border));
+            }
+            return;
+        }
+        TextView view=(TextView)nativeView;
+        boolean button=item.kind==ScreenModel.Kind.BUTTON;
+        int defaultFg=button?theme.buttonText:theme.foreground;
+        view.setTextColor(normal && item.fg.equals("DEFAULT")?control.defaultText:
+            ColorStateList.valueOf(AppTheme.color(item.fg,defaultFg)));
+        if (item.bg.equals("DEFAULT") && item.border.equals("DEFAULT") && (normal || !button)) {
+            view.setBackground(control.defaultBackground);
+            view.setBackgroundTintList(control.defaultBackgroundTint);
+        } else {
+            GradientDrawable background=new GradientDrawable();
+            background.setCornerRadius(button?dp(4):0);
+            background.setColor(AppTheme.color(item.bg,button?theme.button:Color.TRANSPARENT));
+            if (!item.border.equals("DEFAULT") || (!normal && button))
+                background.setStroke(dp(1),AppTheme.color(item.border,theme.border));
+            view.setBackgroundTintList(null);
+            if (button) {
+                GradientDrawable mask=new GradientDrawable();
+                mask.setColor(Color.WHITE); mask.setCornerRadius(dp(4));
+                int ripple=theme==AppTheme.HIGH_CONTRAST?0x55000000:0x55ffffff;
+                view.setBackground(new RippleDrawable(ColorStateList.valueOf(ripple),background,mask));
+            } else view.setBackground(background);
+        }
+        // Background changes may change native padding.
+        if (button) view.setPadding(dp(5),dp(4),dp(5),dp(4));
+        else view.setPadding(dp(2),dp(1),dp(2),dp(1));
     }
     private int dp(int n) { return Math.round(n*context.getResources().getDisplayMetrics().density); }
     private static float size(String s) { return s.equals("SMALL")?12.8f:s.equals("LARGE")?20.8f:16f; }
-    private static int rgb(String s) { return Color.parseColor("#"+s); }
     private static int horizontal(String s) {
         return s.equals("RIGHT")?Gravity.RIGHT:s.equals("CENTER")?Gravity.CENTER_HORIZONTAL:Gravity.LEFT;
     }

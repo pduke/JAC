@@ -16,6 +16,8 @@
 #include "diagnostics.h"
 #include "application.h"
 #include "jac-version.h"
+#include <stdio.h>
+#include <string.h>
 #include "configuration.h"
 
 #ifdef JAC_DEVELOPER_TOOLS
@@ -150,7 +152,7 @@ static void activate(GtkApplication *app, gpointer data)
     GtkCssProvider *css = gtk_css_provider_new();
     gtk_css_provider_load_from_data(css, ".jac-divider { background-color: @theme_fg_color; } "
         ".jac-toast { background-color: #263238; color: #ffffff; border-radius: 8px; padding: 10px 16px; }", -1);
-    gtk_style_context_add_provider_for_display(gtk_widget_get_display(window), GTK_STYLE_PROVIDER(css), GTK_STYLE_PROVIDER_PRIORITY_APPLICATION);
+    gtk_style_context_add_provider_for_display(gtk_widget_get_display(window), GTK_STYLE_PROVIDER(css), GTK_STYLE_PROVIDER_PRIORITY_APPLICATION - 2);
     g_object_unref(css);
 
     gtk_stack_add_named(GTK_STACK(host->stack), jac_application_page(application), "application");
@@ -191,6 +193,10 @@ static void activate(GtkApplication *app, gpointer data)
 
 int main(int argc, char **argv)
 {
+    if (argc == 2 && !strcmp(argv[1], "--version")) {
+        puts(JAC_RELEASE_TITLE);
+        return 0;
+    }
 #ifdef JAC_DEVELOPER_TOOLS
     const char *app_id = "org.jac.console.dev";
 #else

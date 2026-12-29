@@ -11,6 +11,7 @@
 #include <string.h>
 #include <util/twi.h>
 #include "jac-client-keywords.h"
+#define JLOG_EXTERNAL_EEPROM 0
 #define main firmware_main
 #include "../examples/jlog-avr/main.c"
 #undef main
@@ -132,6 +133,8 @@ static void brightness_tests(void) {
     uint8_t raw[16]={0x36,0x22,0x11,7,0x20,0x12,0x26};
     assert(ready && !brightness_done && !settings_active);
     assert(!strstr(tx,"Apply Brightness") && !strstr(tx,"Display brightness (selected %)"));
+    assert(!strstr(tx,"\"" W(ADDBUTTON) "\",\"ID\":\"52\""));
+    assert(strstr(tx,"Automatic day/night"));
     /* Verify the two display widgets have the configured LIVE setting. */
     const char *field="\"" W(LIVE) "\":\""
 #if JLOG_LIVE_DISPLAY
@@ -344,17 +347,42 @@ static void log_tests(void)
     assert(clock_log_day(86400)==0 && clock_log_day(129600)==1);
     assert(clock_from_timestamp(stamp,&t) && t.year==2099 && t.day==31 && t.second==59);
 
-    /* A held button at boot cannot log until a stable release and fresh press. */
-    uint32_t now=10000;
+    /* The release timer itself must survive 32-bit millisecond rollover. */
+    uint32_t now=UINT32_MAX-50u;
+    button_armed=false; button_raw=button_stable=true; PIND=0xFF;
+    log_state=LOG_IDLE; led_pattern=LOG_IDLE;
+    button_service(now); button_service(now+99);
+    assert(!button_armed);
+    button_service(now+100); assert(button_armed && !button_stable);
+    /* A held button at boot cannot log until a stable release and fresh press.
+       Put the ten-ms press boundary across timer rollover as well. */
+    now=UINT32_MAX-235u;
     button_armed=false; button_raw=button_stable=true; PIND=0;
     button_changed=now; log_state=LOG_IDLE; led_pattern=LOG_IDLE;
     button_service(now+100); assert(log_state==LOG_IDLE && !button_armed);
-    PIND=0xFF; button_service(now+110); button_service(now+210);
-    assert(button_armed);
-    PIND=0; button_service(now+220); PIND=0xFF; button_service(now+260);
-    PIND=0; button_service(now+270); button_service(now+369);
+    PIND=0xFF; button_service(now+110); button_service(now+209);
+    assert(!button_armed);
+    button_service(now+210); assert(button_armed && !button_stable);
+    /* A nine-ms glitch is ignored; press bounce restarts the ten-ms timer. */
+    PIND=0; button_service(now+220); button_service(now+229);
     assert(log_state==LOG_IDLE);
-    button_service(now+370); assert(log_state==LOG_REQUEST);
+    PIND=0xFF; button_service(now+229);
+    PIND=0; button_service(now+230); button_service(now+239);
+    assert(log_state==LOG_IDLE);
+    button_service(now+240); assert(log_state==LOG_REQUEST && !button_armed);
+    /* Model completion; a held switch and an incomplete release must not repeat. */
+    log_state=LOG_IDLE;
+    button_service(now+400); assert(log_state==LOG_IDLE && !button_armed);
+    PIND=0xFF; button_service(now+410); button_service(now+509);
+    assert(!button_armed && button_stable);
+    PIND=0; button_service(now+509); button_service(now+620);
+    assert(log_state==LOG_IDLE && !button_armed);
+    PIND=0xFF; button_service(now+630); button_service(now+729);
+    assert(!button_armed);
+    button_service(now+730); assert(button_armed && !button_stable);
+    PIND=0; button_service(now+731); button_service(now+740);
+    assert(log_state==LOG_IDLE);
+    button_service(now+741); assert(log_state==LOG_REQUEST && !button_armed);
     /* Fresh RTC read is requested instead of taking the cached calendar. */
     ready=false; phase=BUS_IDLE; sync_state=SYNC_IDLE; last_cycle=millis();
     last_probe=millis(); test_active=false; brightness_pending=false;
@@ -460,16 +488,158 @@ static void override_tests(void)
     static const uint8_t raw[16]={0,0,0x13,7,0x20,0x12,0x26};
     static const uint8_t frame[]={0x76,'x','1','0','0',0x77,0x18};
     test_active=false; complete_rtc(raw); complete_display(frame);
-    clock_time.hour=23; jac_receive(JAC_ACTION,ID_FORCE_AUTO,JAC_END,NULL);
+    clock_time.hour=23;
+    mode_preview_service(forced_started+1999); assert(forced_mode==FORCE_DAY);
+    mode_preview_service(forced_started+2000);
     assert(forced_mode==FORCE_AUTO && mode==CLOCK_NIGHT && effective_led_level()==3);
+    /* The switch is live, and turning it off holds the current mode. */
+    jac_receive(JAC_ACTION,ID_AUTO,JAC_STATE,"" W(OFF));
+    assert(!draft.automatic && settings.automatic && forced_mode==FORCE_NIGHT);
+    jac_receive(JAC_ACTION,ID_FORCE_DAY,JAC_END,NULL);
+    mode_preview_service(forced_started+10000);
+    schedule_check(); assert(forced_mode==FORCE_DAY && mode==CLOCK_DAY);
+    jac_receive(JAC_ACTION,ID_AUTO,JAC_STATE,"" W(ON));
+    assert(draft.automatic && forced_mode==FORCE_AUTO && mode==CLOCK_NIGHT);
+    /* Wrap-safe two-second preview; RTC schedule changes are respected. */
+    select_mode(FORCE_DAY); forced_started=UINT32_MAX-1000u;
+    mode_preview_service(998u); assert(forced_mode==FORCE_DAY);
+    mode_preview_service(999u); assert(forced_mode==FORCE_AUTO && mode==CLOCK_NIGHT);
     assert(mock_eeprom_writes==writes);
-    setup(); assert(forced_mode==FORCE_AUTO && mock_eeprom_writes==writes);
+    /* Auto OFF persists only on a verified Save. Manual mode itself stays volatile. */
+    jac_receive(JAC_ACTION,ID_AUTO,JAC_STATE,"" W(OFF));
+    candidate=draft; save_seen=3; save_bad=0; save_started=millis();
+    save_state=SAVE_WAIT; draft_changed_during_save=false;
+    for (unsigned i=0;i<JCLOCK_SETTINGS_BYTES+3;++i) save_service(millis());
+    ClockSettings restored; assert(save_state==SAVE_OK && clock_settings_decode(ee_settings,&restored) && !restored.automatic);
+    setup(); assert(!draft.automatic && forced_mode==FORCE_AUTO && effective_mode()==CLOCK_FIXED);
+    ready=true; page=PAGE_SETTINGS;
+    jac_receive(JAC_ACTION,ID_AUTO,JAC_STATE,"" W(ON));
+    assert(draft.automatic && !settings.automatic);
+    candidate=draft; save_seen=3; save_bad=0; save_started=millis(); save_state=SAVE_WAIT;
+    draft_changed_during_save=false;
+    for (unsigned i=0;i<JCLOCK_SETTINGS_BYTES+3;++i) save_service(millis());
+    assert(save_state==SAVE_OK && clock_settings_decode(ee_settings,&restored) && restored.automatic);
+    setup(); assert(draft.automatic && forced_mode==FORCE_AUTO);
 }
 static unsigned occurrences(const char *s,const char *needle)
 {
     unsigned n=0; size_t len=strlen(needle);
     while ((s=strstr(s,needle))) { ++n; s+=len; }
     return n;
+}
+static void feedback_and_elapsed_tests(void)
+{
+    char text[14];
+    elapsed_text(0,text); assert(!strcmp(text,"00:00:00"));
+    elapsed_text(65,text); assert(!strcmp(text,"00:01:05"));
+    elapsed_text(90061,text); assert(!strcmp(text,"25:01:01"));
+    elapsed_text(UINT32_MAX,text); assert(!strcmp(text,"1193046:28:15"));
+    /* Wrap-safe expiry, including while disconnected or on another page. */
+    upload_state=UPLOAD_IDLE;
+    log_finished(LOG_OK,UINT32_MAX-1000u);
+    dirty=false;
+    log_feedback_service(3998u); assert(log_state==LOG_OK && !dirty);
+    log_feedback_service(3999u); assert(log_state==LOG_IDLE && dirty);
+    assert(!strcmp(log_status(),""));
+    log_finished(LOG_CLEARED,UINT32_MAX-1000u);
+    dirty=false;
+    log_feedback_service(3998u); assert(log_state==LOG_CLEARED && !dirty);
+    log_feedback_service(3999u); assert(log_state==LOG_IDLE && dirty);
+    assert(!strcmp(log_status(),""));
+    log_finished(LOG_BAD_TIME,0);
+    log_feedback_service(5000u); assert(log_state==LOG_BAD_TIME);
+    log_state=LOG_IDLE;
+    /* Timeouts apply to every terminal upload state, not an active upload. */
+    for (uint8_t state=UPLOAD_SENT;state<=UPLOAD_EMPTY;++state) {
+        upload_state=state; upload_finished_at=UINT32_MAX-1000u; dirty=false;
+        log_feedback_service(3998u); assert(upload_state==state && !dirty);
+        log_feedback_service(3999u); assert(upload_state==UPLOAD_IDLE && dirty);
+        assert(!strcmp(upload_status(),""));
+    }
+    upload_state=UPLOAD_ACTIVE; log_feedback_service(500000u);
+    assert(upload_state==UPLOAD_ACTIVE);
+    upload_state=UPLOAD_IDLE;
+}
+static void screen_delta_tests(void)
+{
+    ready=true; paint_pending=false; page=PAGE_DIAG;
+    rtc_done=display_done=true; rtc_result=init_result=TWI_SUCCESS;
+    calendar_ok=true; oscillator_stop=false; display_result=DISPLAY_SENT;
+    clear(); paint(); assert(occurrences(tx,"\"" W(SETTEXT) "\"")==2);
+    clear(); update(); assert(!used);
+    rtc_result=TWI_ADDRESS_NACK;
+    update(); assert(strstr(tx,"Address NACK") && occurrences(tx,"\"" W(SETTEXT) "\"")==1);
+    clear(); update(); assert(!used);
+    rtc_result=TWI_SUCCESS; update(); assert(occurrences(tx,"\"" W(SETTEXT) "\"")==1);
+    /* Fresh paint must send everything, even identical values. */
+    clear(); paint(); assert(occurrences(tx,"\"" W(SETTEXT) "\"")==2);
+    page=PAGE_CLOCK; brightness_known=true; brightness_sent=20;
+    clock_time=(ClockTime){2026,12,24,10,0,0,4};
+    clear(); paint(); assert(occurrences(tx,"\"" W(SETTEXT) "\"")==7);
+    clear(); update(); assert(!used);
+    clock_time.second=1; update(); assert(occurrences(tx,"\"" W(SETTEXT) "\"")==1);
+    clear(); calendar_ok=false; update(); assert(occurrences(tx,"\"" W(SETTEXT) "\"")==2);
+    clear(); calendar_ok=true; update(); assert(occurrences(tx,"\"" W(SETTEXT) "\"")==2);
+    page=PAGE_SETTINGS; clear(); paint(); assert(occurrences(tx,"\"" W(SETTEXT) "\"")==4);
+    clear(); update(); assert(!used);
+    page=PAGE_LOG; clear(); paint(); assert(occurrences(tx,"\"" W(SETTEXT) "\"")==3);
+    clear(); update(); assert(!used);
+    upload_finished(UPLOAD_SENT); update(); assert(strstr(tx,"Data sent"));
+    clear(); update(); assert(!used);
+    log_feedback_service(upload_finished_at+4999u); update(); assert(!used);
+    log_feedback_service(upload_finished_at+5000u); update();
+    assert(strstr(tx,"\"ID\":\"23\",\"" W(TEXT) "\":\"\"") && occurrences(tx,"\"" W(SETTEXT) "\"")==1);
+    clear(); update(); assert(!used);
+    log_finished(LOG_CLEARED,millis()); update(); assert(strstr(tx,"Log cleared"));
+    clear(); log_feedback_service(led_started+4999u); update(); assert(!used);
+    log_feedback_service(led_started+5000u); update();
+    assert(strstr(tx,"\"ID\":\"25\",\"" W(TEXT) "\":\"\"") && occurrences(tx,"\"" W(SETTEXT) "\"")==1);
+}
+static void remote_event_tests(void)
+{
+    /* Exercise the real Compact/Verbose wire parser on both screens. */
+    static const char press[]="{\"" W(REP) "\":\"" W(ACTION) "\",\"ID\":\"55\"}\n";
+    uint8_t raw[16]={0x01,0x02,0x03,7,0x20,0x12,0x26};
+    uint32_t stamp;
+    memset(ee_log,0xFF,sizeof ee_log);
+    log_count_records();
+    PIND=0xFF; ready=true; paint_pending=false;
+    phase=BUS_IDLE; sync_state=SYNC_IDLE; save_state=SAVE_OK;
+    brightness_pending=false; test_active=false; log_state=LOG_IDLE;
+    last_cycle=millis();
+    for (unsigned i=0;i<2;++i) {
+        page=i?PAGE_LOG:PAGE_CLOCK;
+        clear(); paint(); assert(strstr(tx,"Record Event") && strstr(tx,"Stored records (maximum 202)"));
+        if (i) upload_state=UPLOAD_ACTIVE;
+        rx=press; jac_poll(); rx="";
+        assert(log_state==LOG_REQUEST && log_count==i);
+        if (i) assert(upload_state==UPLOAD_INTERRUPTED);
+        /* A second press during the outstanding request creates no extra entry. */
+        rx=press; jac_poll(); rx=""; assert(log_state==LOG_REQUEST);
+        loop(); assert(phase==BUS_RTC && log_state==LOG_READING);
+        complete_rtc(raw);
+        for (unsigned j=0;j<7;++j) log_service(millis());
+        assert(log_state==LOG_OK && log_count==i+1 && led_pattern==LOG_OK);
+        assert(clock_log_decode(ee_log[i],&stamp));
+        assert(stamp==log_stamp);
+        /* Both pages get the actual count and verified confirmation. */
+        clear(); update();
+        assert(strstr(tx,"Entry saved"));
+        char count_cmd[64];
+        snprintf(count_cmd,sizeof count_cmd,"\"ID\":\"21\",\"%s\":\"%u\"",W(TEXT),i+1);
+        assert(strstr(tx,count_cmd));
+        /* Drain any display work before the next simulated request. */
+        phase=BUS_IDLE; brightness_pending=false; last_cycle=millis();
+    }
+    page=PAGE_SETTINGS; rx=press; jac_poll(); rx=""; assert(log_state==LOG_OK);
+    page=PAGE_CONFIRM; rx=press; jac_poll(); rx=""; assert(log_state==LOG_OK);
+    page=PAGE_CLOCK; ready=false; rx=press; jac_poll(); rx=""; assert(log_state==LOG_OK);
+    ready=true; rx=press; jac_poll(); rx="";
+    assert(log_state==LOG_REQUEST);
+    /* RTC validation and failure handling are shared with the physical button. */
+    log_state=LOG_READING; oscillator_stop=true; log_capture(millis());
+    assert(log_state==LOG_BAD_TIME && log_count==2);
+    oscillator_stop=false;
 }
 static void upload_tests(void)
 {
@@ -497,7 +667,11 @@ static void upload_tests(void)
     assert(zero && first && next && zero<first && first<next);
     assert(occurrences(tx,"\"" W(LOGWRITE) "\"")==4);
     assert(occurrences(tx,"2026-12-20 00:00:00")==2);
-    assert(strstr(tx,"\\u000A"));
+    assert(strstr(tx,"2000-01-01 00:00:00, 00:00:00\\u000A"));
+    assert(strstr(tx,"2026-12-20 00:00:00, 01:00:00\\u000A"));
+    assert(strstr(tx,"2026-12-20 00:00:00, 00:00:00\\u000A"));
+    char gap[40]; snprintf(gap,sizeof gap,"2026-12-19 23:00:00, %lu:00:00",(unsigned long)(base/3600UL));
+    assert(strstr(tx,gap));
     /* No automatic erase or replay. A repeat sends every record again. */
     navigate("44"); for (unsigned i=0;i<6;++i) upload_service();
     assert(upload_state==UPLOAD_SENT && upload_count==4 && mock_eeprom_writes==writes);
@@ -524,6 +698,32 @@ static void upload_tests(void)
     log_count_records(); clear(); jac_receive(JAC_ACTION,ID_UPLOAD,JAC_END,NULL);
     for (unsigned i=0;i<=JCLOCK_LOG_CAPACITY;++i) upload_service();
     assert(upload_state==UPLOAD_SENT && upload_count==202 && occurrences(tx,"\"" W(LOGWRITE) "\"")==202);
+}
+static void startup_brightness_tests(void)
+{
+    /* Night already reported as sent, but the display missed initial SPI. */
+    ready=false; phase=BUS_IDLE; test_active=true;
+    settings_active=true; draft.automatic=true; forced_mode=FORCE_AUTO;
+    calendar_ok=true; oscillator_stop=false; clock_time.hour=23;
+    mode=CLOCK_NIGHT; brightness_requested=brightness_sent=settings.night_level;
+    brightness_known=true; brightness_pending=false;
+    startup_started=millis(); startup_brightness_pending=true;
+    startup_brightness_service(startup_started+2999u);
+    assert(!brightness_pending && startup_brightness_pending);
+    startup_brightness_service(startup_started+3000u);
+    assert(!brightness_pending && startup_brightness_pending); /* test still active */
+    test_active=false; startup_brightness_service(startup_started+3000u);
+    assert(brightness_pending && !brightness_known && !startup_brightness_pending);
+    assert(brightness_requested==settings.night_level);
+    bus_step(millis()); assert(phase==BUS_BRIGHTNESS);
+    complete_brightness((uint8_t)(254u-((uint16_t)settings.night_level*254u+50u)/100u));
+    assert(brightness_known && brightness_sent==settings.night_level);
+    startup_brightness_service(startup_started+4000u);
+    assert(!brightness_pending && !startup_brightness_pending);
+    /* No resend for unconfigured, never-selected defaults. */
+    settings_active=false; mode=255; display_preview=PREVIEW_NONE;
+    startup_brightness_pending=true; startup_brightness_service(startup_started+3000u);
+    assert(!brightness_pending && !startup_brightness_pending);
 }
 int main(void) {
     static const uint8_t pattern[]={0x76,'1','2','3','4',0x77,0x10};
@@ -570,7 +770,11 @@ int main(void) {
     log_tests();
     override_tests();
     upload_tests();
-    printf("jlog-avr RTC, display, sync, schedule, EEPROM, activity logging, upload, override, retention, confirmation, button, LED, offline operation, errors and JAC reconnect passed (%s)\n",
+    remote_event_tests();
+    feedback_and_elapsed_tests();
+    screen_delta_tests();
+    startup_brightness_tests();
+    printf("jlog-avr RTC, display, sync, schedule, EEPROM, activity logging, upload, override, retention, confirmation, physical/remote button, feedback expiry, screen deltas, elapsed intervals, LED, offline operation, errors and JAC reconnect passed (%s)\n",
            JAC_CLIENT_COMPACT?"Compact":"Verbose");
     return 0;
 }

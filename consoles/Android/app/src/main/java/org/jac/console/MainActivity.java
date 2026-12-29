@@ -59,6 +59,8 @@ import android.widget.Toast;
 import org.jac.console.protocol.Protocol;
 import org.jac.console.application.ScreenModel;
 import org.jac.console.application.ScreenRenderer;
+import org.jac.console.application.AppTheme;
+import org.jac.console.application.ConsoleVersion;
 import org.jac.console.session.Session;
 import org.jac.console.session.StreamTransport;
 import org.jac.console.session.DiagnosticLog;
@@ -209,7 +211,7 @@ public final class MainActivity extends Activity {
         leds = new StatusLeds();
         toolbar.addView(leds, new LinearLayout.LayoutParams(dp(58), -1));
 
-        title = label("JAC 1.0", 16);
+        title = label(ConsoleVersion.TITLE, 16);
         title.setSingleLine(true);
         title.setEllipsize(android.text.TextUtils.TruncateAt.END);
         title.setGravity(Gravity.CENTER);
@@ -374,10 +376,37 @@ public final class MainActivity extends Activity {
                 if (s!=null) s.change(id,token,epoch,value,commit);
             }
         });
+        renderer.setTheme(AppTheme.parse(preferences.getString("application_theme","Normal")));
     }
 
     private void buildConfiguration() {
         LinearLayout page = page(1);
+        LinearLayout appearanceRow = new LinearLayout(this);
+        appearanceRow.setOrientation(LinearLayout.HORIZONTAL);
+        appearanceRow.setGravity(Gravity.CENTER_VERTICAL);
+        TextView appearance = label("Appearance", 18);
+        appearance.setTypeface(android.graphics.Typeface.DEFAULT, android.graphics.Typeface.BOLD);
+        appearanceRow.addView(appearance, new LinearLayout.LayoutParams(0, -2, 1f));
+        TextView version = label(ConsoleVersion.VERSION, 14);
+        version.setGravity(Gravity.END | Gravity.CENTER_VERTICAL);
+        version.setTextIsSelectable(true);
+        appearanceRow.addView(version, new LinearLayout.LayoutParams(-2, -2));
+        page.addView(appearanceRow);
+        page.addView(label("Application theme", 14));
+        Spinner theme = new Spinner(this);
+        ArrayAdapter<String> themes = new ArrayAdapter<>(this, android.R.layout.simple_spinner_item,AppTheme.labels());
+        themes.setDropDownViewResource(android.R.layout.simple_spinner_dropdown_item);
+        theme.setAdapter(themes);
+        theme.setSelection(AppTheme.parse(preferences.getString("application_theme","Normal")).ordinal());
+        page.addView(theme);
+        theme.setOnItemSelectedListener(new AdapterView.OnItemSelectedListener() {
+            @Override public void onItemSelected(AdapterView<?> parent,View view,int position,long id) {
+                AppTheme selected=AppTheme.values()[position];
+                renderer.setTheme(selected);
+                preferences.edit().putString("application_theme",selected.label).apply();
+            }
+            @Override public void onNothingSelected(AdapterView<?> parent) {}
+        });
         status = label("Disconnected", 14);
         page.addView(status);
         page.addView(label("Transport", 14));

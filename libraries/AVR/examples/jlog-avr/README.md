@@ -1,6 +1,6 @@
-# JAC Event Logger (jlog-avr) — Update 11
+# JAC Event Logger (jlog-avr) — Update 19
 
-December 21, 2026. Formerly jclock-avr (updates 01–08). Bare-metal AVR C
+December 28, 2026. Formerly jclock-avr (updates 01–08). Bare-metal AVR C
 with an independently running clock, event logger and four JAC functional
 screens. Uses the modernized [2011 TWI driver](../../TWI.md) and the previously
 verified Application Log (protocol draft 0.22). No console changes or dynamic allocation.
@@ -8,7 +8,7 @@ verified Application Log (protocol draft 0.22). No console changes or dynamic al
 ## Getting started
 
 jlog is a standalone clock and timestamped event recorder. It needs JAC
-only for configuration, clock synchronization and retrieving data. A
+for configuration, clock synchronization, remote event recording and retrieving data. A
 pushbutton can record any manually observed event (for example, a nightly
 activity), or the input can be adapted for a suitable sensor.
 
@@ -18,11 +18,14 @@ activity), or the input can be adapted for a suitable sensor.
    synchronization. The current local time should appear on the display.
 3. On **Settings**, choose the day/night start times, day/night display
    and confirmation LED levels, and 12- or 24-hour mode. Select **Save
-   Settings**, then select **Auto** for normal scheduled operation.
+   Settings** with **Automatic day/night** switched on for normal scheduled operation.
 4. Disconnect JAC if desired. Press and release the physical button for
-   each event; one LED fade confirms successful storage.
+   each event; one LED fade confirms successful storage. Alternatively, while
+   connected to JAC over Bluetooth, press **Record Event** on Clock or
+   Activity Log and wait for **Entry saved** before recording another event.
+   The confirmation clears after five seconds. Both pages show the retained count.
 5. Reconnect and open **Activity Log**. The number below **Stored records
-   (maximum 202)** is the actual count. Select **Upload Data**, then open
+   (maximum 4088)** is the actual count. Select **Upload Data**, then open
    the console's separate Application Log to view, copy, save or share
    the timestamps. Upload does not delete the source records.
 6. If desired, clear the console Application Log before another upload to
@@ -36,6 +39,7 @@ activity), or the input can be adapted for a suitable sensor.
 | ATmega328P | 16 MHz crystal, 5 V target, independently powered |
 | Bluetooth SPP | Existing UART wiring, PD0 RX (DIP 2), PD1 TX (DIP 3), 115200 8N1, Compact |
 | DS3232N | Address 0x68, SDA PC4 (DIP 27), SCL PC5 (DIP 28) |
+| 24LC256 (8-pin DIP) | 0x50: pins 1–4 to GND, pin 5 SDA (PC4), pin 6 SCL (PC5), pin 7 WP to GND, pin 8 +5 V; 100 nF bypass |
 | SparkFun S7S (2010 SPI/UART version) | CSN PB2 (DIP 16), SI PB3 (DIP 17), SCK PB5 (DIP 19), VCC +5 V, GND |
 | Pushbutton | PD2 (DIP 4) to GND, internal pull-up enabled |
 | Confirmation LED | PB1/OC1A (DIP 15) through 1 kΩ resistor to LED anode; cathode to GND |
@@ -123,11 +127,12 @@ jlog frame rate.
 
 The default configuration is 07:00 / 80% daytime, 22:00 / 20% nighttime,
 automatic scheduling enabled and 24-hour display. On an erased or invalid
-EEPROM, the schedule is not active until **Save Settings** is pressed; the
-existing display brightness remains unchanged until previewed, an operating
-mode is selected, or settings are saved.
+EEPROM, the existing display brightness remains unchanged until previewed,
+an operating mode is selected, the Auto switch is changed, or settings are
+saved. The default schedule is used once an operating mode is selected.
 
-- Set **Automatic day/night** and **12-hour display**, edit the two start
+- **Automatic day/night** takes effect immediately; Save Settings persists
+  that choice. Set **12-hour display**, edit the two start
   times in 24-hour HH:MM format, and choose the two brightness percentages.
   Both times must be valid and distinct. The console reads back both edit
   fields when saving, even if the field was still being edited.
@@ -141,7 +146,8 @@ mode is selected, or settings are saved.
   at the configured night time, inclusive. Either ordering across midnight
   is supported. If time is invalid or OSF is set, automatic mode uses the
   daytime level until a valid RTC time becomes available. With automatic
-  mode off, the saved daytime level is the fixed brightness.
+  mode off, Day and Night are manually selected; turning Auto off holds
+  the current day/night mode. A reboot with saved Auto off starts in Day.
 - With live display preview enabled, either brightness slider immediately
   previews its draft level regardless of the active day/night mode.
   Rapid changes are coalesced to the latest requested level while SPI is
@@ -150,19 +156,20 @@ mode is selected, or settings are saved.
   or reset. Only Save Settings persists the draft on the main AVR. The
   displayed percentage reports the last transmitted level, not a measured
   reading. The separate manual slider and Apply Brightness button are removed.
-- **Auto**, **Day**, and **Night** select the temporary operating mode.
-  Day and Night force both saved display and saved confirmation LED levels,
-  independent of time; selecting either mode previews the corresponding LED
-  for one second followed by a fade. Auto restores the saved scheduling
-  policy (fixed day if Automatic day/night is disabled). The LED also
-  follows the forced mode on a real event. A mode selection does not save
-  EEPROM; reset returns to Auto. Save Settings still persists only the
-  configured levels and times. The forced mode remains selected until
-  another selection or reset. Explicit mode selection cancels the arbitrary
-  display brightness preview.
+- **Day** and **Night** select the saved display and confirmation LED
+  levels. With Auto on, selection previews that mode for two seconds,
+  then resumes the current schedule automatically. With Auto off, the
+  selected mode holds until changed or reset. Selecting either mode
+  previews the corresponding LED for one second followed by a fade.
+  A real event uses the effective mode. The Auto switch replaces the
+  separate Auto button. Neither a mode selection nor toggling Auto writes
+  EEPROM; **Save Settings** persists the Auto setting and configured
+  levels/times, not the temporary manual selection. Explicit mode
+  selection cancels the arbitrary display brightness slider preview.
 - The AVR sends a brightness command upon startup with saved settings and
-  mode transitions only when needed. It does not send the same automatic
-  value every second. A failed automatic SPI transmission is not repeatedly
+  reasserts the selected level once after the three-second startup display
+  test. Mode transitions send brightness only when needed. It does not
+  send the same automatic value every second. A failed automatic SPI transmission is not repeatedly
   retried; select an operating mode or Save Settings to retry deliberately.
 
 The main AVR EEPROM record is 10 bytes, versioned, with CRC-8 validation.
@@ -183,14 +190,23 @@ independent of the RTC backup battery.
 
 ## Activity logging
 
-Press and release the active-low button for each event. The fixed 100 ms debounce
-requires a stable release before another event; holding the button does not
-repeat. A button held at power-on is ignored until released. A press during
-an outstanding log operation is ignored (wait for the confirmation).
-Hold the button for at least about a quarter second, particularly during console
-screen construction. Button sampling is foreground, not an interrupt.
+Press and release the active-low button for each event. The asymmetric
+debounce accepts a press after 10 ms of sampled stability and rearms only
+after 100 ms of stable release. Holding the button does not repeat; contact
+bounce restarts the appropriate timing interval. A button held at power-on
+is ignored until released. A press during an outstanding log operation is
+ignored (wait for the confirmation). Button sampling is foreground, not an
+interrupt; a very short pulse can still be missed if the foreground is busy.
 
-Each accepted press requests a fresh RTC read independent of JAC. A valid
+The connected console also offers **Record Event** on Clock and Activity Log.
+Both inputs use the same log request, fresh RTC read, EEPROM verification,
+LED confirmation and retention logic. The screen reports **Entry saved**
+only after verified storage, then clears it after five seconds. Errors remain
+visible until another operation replaces them. A remote press during an outstanding log operation
+is ignored just like a physical press; there is no event queue or phone-side
+offline logging. A Bluetooth connection within range is required.
+
+Each accepted press requests a fresh RTC read on the device. A valid
 calendar with OSF clear and year 2000–2099 is required. No invalid timestamp
 is stored. Timestamp precision is one second at the RTC read, not an
 interrupt-captured button edge. The ledger records local calendar time,
@@ -202,61 +218,102 @@ three quick flashes indicate invalid RTC time, and rapid flashing for two
 seconds indicates a failed EEPROM record readback. Adjust the confirmation
 LED sliders on Settings and press Save Settings. The LED follows the same
 automatic day/night schedule or temporary mode override as the display;
-in Auto, fixed or invalid time uses the daytime level. Moving either slider previews its draft level immediately
+invalid time in Auto uses the daytime level. Moving either slider previews its draft level immediately
 via PWM, with JAC LIVE ON and RATE 10 updates/s. The preview stays on for
 one second after the last adjustment, then fades over 400 ms. Actual logging
 uses saved levels; a real event cancels the LED preview. Both display and LED
 brightness sliders give live previews with the modified display firmware.
 
-EEPROM layout: offsets 0–9 are the unchanged clock settings; offsets
-10–1019 hold 202 five-byte records; offsets 1020–1023 hold a four-byte
-purge recovery marker. All 1024 bytes are allocated.
-Each record holds four little-endian local seconds since 2000-01-01 and
-one validation byte (CRC-derived tag, with 0 and FF reserved). A slot is
-invalidated before writing its timestamp and committed last; each byte
-is serviced when EEPROM is ready and readback is checked. A power cut
-before commit can lose the current entry, but does not invalidate other
-slots. The checksum is error detection, not a guarantee against all
-possible corruption. No heap, per-record wear counter or repeatedly
-rewritten index is used.
+**Update 18 uses the external 24LC256 for all activity records.** The
+previous internal AVR log and journal are left untouched; there is no
+migration or automatic fallback to internal storage. The ten internal
+settings bytes retain their format. Address 0x50 is the unshifted I²C
+address with A0, A1 and A2 grounded. Write protect must be grounded.
 
-Reuse any invalid slot first, regardless of age. When full, invalidate
-every record belonging to the oldest noon-to-noon group, then store the
-new event. The oldest group is determined by calendar timestamps, not
-insertion order. There is no fixed age limit; even a single night with
-202 entries would be removed as a group on the next press. A committed
-recovery marker allows an interrupted group purge to resume after reset;
-an uncommitted new event may be lost during a power cut. The marker is
-validated and read back, and erased records are verified before continuing.
+The 32,768-byte EEPROM is divided into 64-byte pages. Page zero is reserved
+for the format marker; 4,088 eight-byte records occupy addresses 64–32767.
+Record layout, zero-based byte offsets:
+
+| Offset | Content |
+| --- | --- |
+| 0–3 | Little-endian local seconds since 2000-01-01 |
+| 4–5 | Little-endian 16-bit event sequence (wraps modulo 65,536) |
+| 6–7 | Reserved, FF |
+
+The first start on an unrecognized EEPROM **erases its contents** and
+creates the format. Initialization erases and verifies every data page.
+For a routine clear (Update 19), the firmware tracks the highest nonblank
+data page during boot scanning and verified writes. It erases and verifies
+only the prefix through that page, including any nonblank invalid records.
+Twelve normal events require only two data page writes instead of 511.
+An already blank log needs no EEPROM writes. Nonempty clears write and
+verify the original clearing marker first and the ready marker last.
+If power is lost after the clearing marker is committed, restart safely
+finishes a full erase; the volatile page limit need not survive a reset.
+A completely full log or first-time initialization can still take several
+seconds. Subsequent boots scan the pages to recover count and sequence.
+No format migration is required from Update 18. The clock/display/console remain
+serviced during these operations. The logger does not accept events until
+initialization completes.
+
+One event is written in one aligned eight-byte transaction. A six-millisecond
+nonblocking write-cycle allowance precedes the subsequent readback.
+Records advance in a circular ring, replacing only the oldest event once
+full. No per-event header update is performed. The sequence number allows
+ordering across wrap and RTC corrections. No record CRC/type is implemented;
+readback detects unsuccessful writes, but a power failure or later data
+corruption can leave a plausible, incorrect record. This is a hobby event
+logger, not a transactional database. An I²C or readback error is displayed;
+restart after checking hardware. Normal clock operation continues if the
+EEPROM alone is missing. The shared bus may still fail if an attached device
+holds SDA/SCL low.
 
 ## Console navigation and activity history
 
+The selected navigation button uses a blue background (2459A6) with white
+text on both console platforms. Other buttons retain the normal theme.
+Selecting the current page does not trigger a redraw.
+
 - **Clock:** local date/time, RTC health, synchronization, display brightness
-  mode and last transmitted level, and logger status.
+  mode and last transmitted level, retained event count, **Record Event**,
+  and logger status.
 - **Settings:** live preview and scheduled brightness, 12/24-hour display and
   day and night confirmation LED brightness. Press Save Settings to persist changes.
   Navigation waits for outstanding edit readbacks before leaving the page.
 - **Activity Log:** shows the count of retained records and logging status.
-  Press **Upload Data** to append every retained timestamp in chronological
-  order (one YYYY-MM-DD HH:MM:SS line per event) to the separate JAC
-  Application Log. Duplicate timestamps remain separate. No day filtering,
-  pagination or average is used for display. The fixed noon-to-noon
-  retention groups remain unchanged.
+  Press **Record Event** to add a device-timestamped entry remotely.
+  Press **Upload Data** to append every retained timestamp in recorded
+  order (one `YYYY-MM-DD HH:MM:SS, HH:MM:SS` line per event) to the separate JAC
+  Application Log. The second field is elapsed time since the previous retained
+  event in this upload, with the first set to 00:00:00. Hours may exceed 24;
+  duplicate timestamps remain separate and have zero elapsed time. These are
+  local-clock differences, so RTC changes can affect the interval; a backwards
+  clock adjustment produces 00:00:00 for that entry. No interval field is
+  stored in EEPROM. There is no day filtering or group eviction.
   Upload never modifies EEPROM. It streams a record at a time and reports
-  local transmission only; LOGWRITE has no storage acknowledgment. A button
-  event, detected disconnect/reconnect or leaving the client Activity Log
+  local transmission only; LOGWRITE has no storage acknowledgment. The
+  upload status is blank when idle, displays progress while active, and
+  clears the final result (including interruption or empty log) after five
+  seconds. A physical
+  or remote button event, detected disconnect/reconnect or leaving the client Activity Log
   screen during transfer interrupts the transfer; it can be repeated.
   Switch to the console's document icon (not the client Diagnostics page)
   to inspect or save/share the text. Before repeating a full upload, clear
   the console Application Log to avoid duplicate copies. Only after
-  verifying and saving data as desired should the operator clear AVR data.
-- **Diagnostics:** RTC and SPI status, display test and firmware update.
+  verifying and saving data as desired should the operator clear stored data.
+- **Diagnostics:** RTC, SPI and external EEPROM status, display test and firmware update.
+  Every application page sends its initial values when painted; subsequent
+  updates transmit only changed fields. RTC polling and display service
+  continue normally. Navigation and reconnect invalidate the field cache
+  and repaint all values.
 - **Clear Stored Data** opens a separate confirmation screen. Cancel
-  leaves all records intact; Erase log overwrites the 202 slots with FF
-  one byte at a time, retaining the ten settings bytes and RTC. A committed
-  clear resumes after power interruption. Physical button presses are
-  ignored while an EEPROM log operation is ongoing. Automatic oldest-night
-  eviction invalidates tags rather than overwriting timestamp payloads.
+  leaves all records intact; Erase log overwrites the used external data
+  pages with FF, retaining the ten internal settings bytes and RTC. The
+  dedicated status directly below Clear Stored Data displays **Erasing
+  memory...** before starting EEPROM operations, then **Log cleared** for
+  five seconds. The clock page reports ongoing clear status too.
+  A committed clear resumes after power interruption; errors remain visible. Physical and remote button presses are
+  ignored while an EEPROM log operation is ongoing. Automatic retention overwrites one oldest record at a time.
 
 Normal ISP programming with EESAVE programmed preserves all EEPROM.
 On the tested target high fuse was changed from DF to D7, leaving the
@@ -285,7 +342,7 @@ ordinary avrdude erase/verify sequence; back up existing code if required.
 
 - The physical display shows 12:34 for approximately three seconds.
 - Then it shows HH:MM when the RTC returns a valid calendar with OSF clear;
-  otherwise it blanks all four digits. The oscillator-stop flag is normal
+  otherwise it alternates four dashes and blanks at roughly one second per state. The oscillator-stop flag is normal
   when a new RTC has not been initialized, and does not indicate an I2C fault.
 - Connect the existing Linux or Android JAC console over Bluetooth using
   Compact JSON. The panel shows the RTC's calendar value (if
@@ -295,7 +352,7 @@ ordinary avrdude erase/verify sequence; back up existing code if required.
   that the display continues to advance. Reconnect to read the time again.
 - The Display test button shows 12:34 for approximately three seconds again.
 - SPI is mode 0, MSB first, F_CPU/128 (125 kHz at 16 MHz). The display
-  receives the legacy 0x76 clear, four ASCII digits (or x blanks), and
+  receives the legacy 0x76 clear, four ASCII digits (or dashes / x blanks), and
   0x77 punctuation packets with millisecond pacing. SPI has no slave ACK:
   “SPI sent - check display” means only that the local AVR transmitted bytes.
 - Unplugging the RTC should report its error, and the next cycle
@@ -333,6 +390,86 @@ controls and activity log. The CSN pull-up resolved programming interference.
 Update 11 clarifies the record-count caption and adds the quick-start
 instructions; no logging, EEPROM or control behavior changes. Its host
 tests pass; native build and operator acceptance remain to be confirmed.
+Update 12 (December 24) reduces physical debounce to 50 ms and adds remote
+Record Event on Clock and Activity Log using the same event request path.
+Host tests pass in Verbose, Compact, and stock-display compatibility mode,
+including 49/50 ms debounce, both remote controls, busy rejection, upload
+interruption, RTC timestamp/validation, and EEPROM confirmation. The EEPROM
+layout and existing records are unchanged. Native build and physical
+acceptance remain pending.
+Update 13 (December 24) clears successful event feedback after five seconds,
+adds the retained count to Clock, and appends elapsed HH:MM:SS to every
+uploaded record. Tests verify both pages, timer wrap, persistent errors,
+first/duplicate zero intervals, midnight and multi-day intervals, maximum
+32-bit duration, and unchanged EEPROM. Host tests pass in all three jlog
+configurations; native build and physical acceptance remain pending.
+
+Update 14 (December 24) clears final upload feedback after five seconds and
+adds change-only field updates to all four application pages. The fixed
+cache uses immutable flash-string pointers plus three small RAM text
+buffers (77 bytes on the AVR), and is reset on repaint. Host tests verify
+unchanged pages produce no SETTEXT commands, single-field changes,
+RAM/flash transitions, repaint, expiration at 4999/5000 ms, wraparound,
+and active upload behavior. No EEPROM layout or protocol changes. Both
+wire modes and stock-display compatibility tests pass; native build and
+physical acceptance remain pending.
+
+Update 15 (December 24) also clears successful Log cleared feedback after
+five seconds. Host tests cover the 4999/5000 ms boundary, timer wrap, and
+the actual change-only blank SETTEXT command. Native build and physical
+acceptance remain pending.
+
+Update 16 (December 27) removes the separate Auto button, makes the Auto
+switch live with Save Settings persistence, and limits Day/Night overrides
+to two seconds when Auto is on. When Auto is off, manual selections hold
+until changed or reset. Tests cover SPI coalescing, timer expiry and wrap,
+manual selection, switch transitions, save/reload, and no EEPROM writes
+from unsaved selections. Native build and physical acceptance remain pending.
+
+Update 17 (December 27) reasserts the desired display brightness once after
+the startup 12:34 test, even when the initial SPI transmission reported
+success. The display has no acknowledgement, so the first command may have
+been missed during independent controller startup. Host tests verify the
+one-shot resend of the night level, actual SPI bytes, and unchanged behavior
+for unconfigured defaults. No changes to EEPROM or runtime mode selection.
+Native build and physical acceptance remain pending.
 
 References: [DS3232 datasheet](https://www.analog.com/media/en/technical-documentation/data-sheets/DS3232.pdf),
 [Original SparkFun S7S datasheet, 2010](https://www.electan.com/datasheets/SFE-0012-DS-7segmentSerial-v41.pdf).
+
+
+Update 18 (December 28) moves recording to the 24LC256 on the existing
+100 kHz shared I²C bus. The startup brightness reassertion from Update 17
+is retained and invalid RTC displays blinking dashes. Legacy internal-log
+host tests remain in the test suite (legacy selection is for regression
+only); the production configuration is exercised using the real TWI ISR,
+modeled RTC, SPI display and external EEPROM. Host tests cover fresh
+initialization, interrupted erase, full capacity, overwrite, sequence
+rollover, reboot, record readback, write protection, NACK, millisecond
+rollover, actual firmware event button paths, elapsed-time upload,
+clear, display fault pattern and RTC service with a missing EEPROM.
+Native AVR compilation and physical verification remain pending.
+
+
+Update 19 (December 28) optimizes routine erase without changing the
+24LC256 format or record capacity, highlights the selected navigation
+button, suppresses same-page redraws, and puts explicit erase feedback next
+to the Clear Stored Data button. Host tests verify a 12-record clear
+writes exactly two data pages and two marker transactions, no write for
+an empty log, scanning of invalid nonblank data, interrupted clear
+recovery, unchanged full-ring behavior, the selected button style on
+each page, no same-page redraw, busy feedback before erase, completion
+and five-second expiration. Existing host tests pass. AVR compilation
+and physical confirmation are pending.
+
+
+Update 20 (December 29) replaces the symmetric 50 ms physical-button
+debounce with 10 ms press and 100 ms release thresholds. Both are fixed
+firmware constants. Tests cover the 9/10 and 99/100 ms boundaries, press
+bounce, incomplete release, held-button suppression, boot with the button
+held, millisecond rollover, and a short physical tap using the production
+24LC256 logging path. Remote input, RTC read, verified LED confirmation,
+EEPROM format, and JAC protocol are unchanged.
+All five host test executables pass, including both wire modes and stock
+display compatibility. Native AVR compilation and hardware acceptance
+remain pending.

@@ -8,6 +8,7 @@ trap 'rm -rf -- "$classes"' EXIT HUP INT TERM
 javac --release 17 -encoding UTF-8 -d "$classes" \
     app/src/main/java/org/jac/console/protocol/*.java \
     app/src/main/java/org/jac/console/session/*.java \
+    app/src/main/java/org/jac/console/application/ConsoleVersion.java \
     app/src/main/java/org/jac/console/application/ScreenModel.java \
     app/src/main/java/org/jac/console/application/Allocation.java tests/SessionTest.java tests/BlockingStreamTest.java \
     app/src/main/java/org/jac/console/transport/UsbSerialSettings.java tests/UsbSerialSettingsTest.java

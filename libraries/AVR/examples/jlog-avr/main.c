@@ -17,6 +17,12 @@
 #include <avr/eeprom.h>
 #include <util/atomic.h>
 #include <string.h>
+#ifndef JLOG_EXTERNAL_EEPROM
+#define JLOG_EXTERNAL_EEPROM 1
+#endif
+#if JLOG_EXTERNAL_EEPROM
+#include "external-log.h"
+#endif
 
 #ifndef JCLOCK_I2C_HZ
 #define JCLOCK_I2C_HZ 100000UL
@@ -37,16 +43,21 @@
 #endif
 
 enum { ID_TIME=1, ID_RTC=2, ID_DISPLAY=3, ID_TEST=4, ID_SYNC=5, ID_SYNC_STATUS=6, ID_BRIGHT_STATUS=9, ID_AUTO=10, ID_12H=11, ID_DAY_TIME=12, ID_NIGHT_TIME=13,
-       ID_DAY_LEVEL=14, ID_NIGHT_LEVEL=15, ID_SAVE=16, ID_SETTINGS=17, ID_MODE=18, ID_CURRENT_LEVEL=19, ID_LOG_STATUS=20, ID_LOG_COUNT=21, ID_LED_LEVEL=22, ID_UPLOAD_STATUS=23,
+       ID_DAY_LEVEL=14, ID_NIGHT_LEVEL=15, ID_SAVE=16, ID_SETTINGS=17, ID_MODE=18, ID_CURRENT_LEVEL=19, ID_LOG_STATUS=20, ID_LOG_COUNT=21, ID_LED_LEVEL=22, ID_UPLOAD_STATUS=23, ID_EEPROM=24, ID_CLEAR_STATUS=25,
        ID_CLOCK=40, ID_CONFIG=41, ID_LOG=42, ID_DIAG=43, ID_UPLOAD=44,
        ID_CLEAR=48, ID_CONFIRM=49, ID_CANCEL=50, ID_LED_NIGHT=51,
-       ID_FORCE_AUTO=52, ID_FORCE_DAY=53, ID_FORCE_NIGHT=54 };
+       ID_FORCE_DAY=53, ID_FORCE_NIGHT=54, ID_RECORD_EVENT=55 };
 enum { PAGE_CLOCK, PAGE_SETTINGS, PAGE_LOG, PAGE_DIAG, PAGE_CONFIRM };
 static uint8_t page;
 enum { UPLOAD_IDLE, UPLOAD_ACTIVE, UPLOAD_SENT, UPLOAD_INTERRUPTED, UPLOAD_EMPTY };
-static uint8_t upload_state, upload_count, upload_slot;
-static uint32_t upload_stamp;
-enum { BUS_IDLE, BUS_RTC, BUS_DISPLAY_NEEDED, BUS_DISPLAY, BUS_BRIGHTNESS, BUS_SYNC_WRITE, BUS_SYNC_READ, BUS_SYNC_CLEAR, BUS_SYNC_FINAL };
+static uint8_t upload_state;
+#if JLOG_EXTERNAL_EEPROM
+static uint16_t upload_count, upload_slot, upload_remaining;
+#else
+static uint8_t upload_count, upload_slot;
+#endif
+static uint32_t upload_stamp, upload_finished_at;
+enum { BUS_IDLE, BUS_RTC, BUS_DISPLAY_NEEDED, BUS_DISPLAY, BUS_BRIGHTNESS, BUS_SYNC_WRITE, BUS_SYNC_READ, BUS_SYNC_CLEAR, BUS_SYNC_FINAL, BUS_EXTERNAL };
 enum { SYNC_IDLE, SYNC_REQUEST, SYNC_WAIT, SYNC_QUEUED, SYNC_ACTIVE,
        SYNC_OK, SYNC_INVALID, SYNC_TIMEOUT, SYNC_CANCELLED, SYNC_IO, SYNC_VERIFY };
 static volatile uint32_t ticks;
@@ -63,7 +74,13 @@ static uint8_t sync_state, sync_fields;
 static bool sync_bad;
 static uint32_t sync_requested;
 static TWI_result sync_result;
+#if JLOG_EXTERNAL_EEPROM
+static uint8_t bus_buffer[EXT_BUFFER], phase;
+static ExtLog ext;
+#define log_count (ext.count)
+#else
 static uint8_t bus_buffer[JCLOCK_RTC_BYTES], phase;
+#endif
 static TWI_result rtc_result, init_result;
 static DisplayResult display_result, brightness_result;
 static uint8_t last_frame[JCLOCK_DISPLAY_BYTES];
@@ -86,15 +103,19 @@ typedef char eeprom_layout_unchanged[(sizeof ee_storage==1024u)?1:-1];
 enum { LOG_IDLE, LOG_REQUEST, LOG_READING, LOG_SELECT, LOG_WRITING,
        LOG_JOURNAL, LOG_PURGE, LOG_PURGE_FINISH, LOG_PURGE_ERROR,
        LOG_OK, LOG_BAD_TIME, LOG_ERROR, LOG_CLEARED };
-static uint8_t log_state, log_slot, log_step, log_count, log_record[JCLOCK_LOG_BYTES];
+static uint8_t log_state;
 static uint32_t log_stamp, button_changed, led_started;
+#if !JLOG_EXTERNAL_EEPROM
+static uint8_t log_slot, log_step, log_count, log_record[JCLOCK_LOG_BYTES];
 static uint8_t purge_record[4], purge_index, purge_step, purge_byte;
 static bool purge_append, purge_verify;
 #define PURGE_DAY 0xA6u
 #define PURGE_ALL 0xC3u
+#endif
 static bool button_raw, button_stable, button_armed;
 static uint8_t led_pattern;
-#define BUTTON_DEBOUNCE_MS 100UL
+#define BUTTON_PRESS_MS 10UL
+#define BUTTON_RELEASE_MS 100UL
 static bool led_preview;
 static uint32_t preview_started;
 static uint8_t preview_level;
@@ -106,6 +127,8 @@ static uint8_t save_record[JCLOCK_SETTINGS_BYTES], save_step, save_seen, save_ba
 static uint8_t mode=255;
 enum { FORCE_AUTO, FORCE_DAY, FORCE_NIGHT };
 static uint8_t forced_mode;
+static uint32_t forced_started;
+#define MODE_PREVIEW_MS 2000UL
 static bool settings_active, draft_changed_during_save;
 static uint32_t save_started;
 enum { SAVE_DEFAULT, SAVE_DIRTY, SAVE_REQUEST, SAVE_WAIT, SAVE_WRITING,
@@ -113,7 +136,8 @@ enum { SAVE_DEFAULT, SAVE_DIRTY, SAVE_REQUEST, SAVE_WAIT, SAVE_WRITING,
 static uint8_t save_state;
 static bool rtc_done, display_done, calendar_ok, oscillator_stop;
 static bool test_active, test_pending, ready, paint_pending, dirty;
-static uint32_t last_cycle, last_probe, test_started;
+static uint32_t last_cycle, last_probe, test_started, startup_started;
+static bool startup_brightness_pending;
 
 static void led_output(uint8_t duty)
 {
@@ -124,26 +148,60 @@ static void log_finished(uint8_t state, uint32_t now)
 {
     log_state=state; led_preview=false; led_pattern=state; led_started=now; dirty=true;
 }
+#define FEEDBACK_MS 5000UL
+static void upload_finished(uint8_t state)
+{
+    upload_state=state; upload_finished_at=millis(); dirty=true;
+}
+/* Keep event failures visible; successful entries, clears and upload results expire. */
+static void log_feedback_service(uint32_t now)
+{
+    if ((log_state==LOG_OK || log_state==LOG_CLEARED) && now-led_started>=FEEDBACK_MS) {
+        log_state=LOG_IDLE; dirty=true;
+    }
+    if (upload_state>=UPLOAD_SENT && now-upload_finished_at>=FEEDBACK_MS) {
+        upload_state=UPLOAD_IDLE; dirty=true;
+    }
+}
 static ClockMode effective_mode(void)
 {
     if (forced_mode==FORCE_DAY) return CLOCK_DAY;
     if (forced_mode==FORCE_NIGHT) return CLOCK_NIGHT;
-    return clock_mode(&settings,&clock_time,calendar_ok&&!oscillator_stop);
+    /* Auto is a live setting; other schedule parameters remain saved values. */
+    ClockSettings active=settings;
+    active.automatic=draft.automatic;
+    return clock_mode(&active,&clock_time,calendar_ok&&!oscillator_stop);
 }
 static uint8_t effective_led_level(void)
 {
     return effective_mode()==CLOCK_NIGHT?settings.led_night_level:settings.led_level;
 }
+/* Both the physical pushbutton and a connected JAC console use this path. */
+static void request_event(void)
+{
+#if JLOG_EXTERNAL_EEPROM
+    if (ext.state!=EXT_READY && ext.state!=EXT_FETCH && ext.state!=EXT_FETCHED) {
+        if (ext.state==EXT_ERROR) log_finished(LOG_ERROR,millis());
+        return;
+    }
+#endif
+    if (log_state==LOG_IDLE || log_state>=LOG_OK) {
+        log_state=LOG_REQUEST; led_preview=false; dirty=true;
+        if (upload_state==UPLOAD_ACTIVE) upload_finished(UPLOAD_INTERRUPTED);
+    }
+}
 static void button_service(uint32_t now)
 {
     bool pressed=(PIND&_BV(PD2))==0;
     if (pressed!=button_raw) { button_raw=pressed; button_changed=now; }
-    if (now-button_changed>=BUTTON_DEBOUNCE_MS) {
+    /* Fast make, slow break: a new event requires a fully debounced release. */
+    uint32_t debounce=pressed?BUTTON_PRESS_MS:BUTTON_RELEASE_MS;
+    if (now-button_changed>=debounce) {
         if (pressed!=button_stable) {
             button_stable=pressed;
-            if (pressed && button_armed && (log_state==LOG_IDLE || log_state>=LOG_OK)) {
-                log_state=LOG_REQUEST; led_preview=false; dirty=true;
-                if (upload_state==UPLOAD_ACTIVE) upload_state=UPLOAD_INTERRUPTED;
+            if (pressed) {
+                if (button_armed) request_event();
+                button_armed=false;
             }
         }
         if (!pressed) button_armed=true;
@@ -177,9 +235,12 @@ static void log_capture(uint32_t now)
     if (!calendar_ok || oscillator_stop || !clock_timestamp(&clock_time,&log_stamp)) {
         log_finished(LOG_BAD_TIME,now); return;
     }
+#if !JLOG_EXTERNAL_EEPROM
     clock_log_encode(log_stamp,log_record);
+#endif
     log_state=LOG_SELECT;
 }
+#if !JLOG_EXTERNAL_EEPROM
 static void log_count_records(void)
 {
     uint8_t r[JCLOCK_LOG_BYTES]; uint32_t stamp;
@@ -302,6 +363,24 @@ static void log_service(uint32_t now)
     ++log_step;
 }
 
+#else
+static void log_service(uint32_t now)
+{
+    if (ext.state==EXT_FETCHED && upload_state!=UPLOAD_ACTIVE) ext.state=EXT_READY;
+    if (ext.state==EXT_ERROR) {
+        if (log_state==LOG_WRITING || log_state==LOG_SELECT) log_finished(LOG_ERROR,now);
+        else if (log_state==LOG_PURGE) log_finished(LOG_PURGE_ERROR,now);
+        if (upload_state==UPLOAD_ACTIVE) upload_finished(UPLOAD_INTERRUPTED);
+        return;
+    }
+    if (ext.state!=EXT_READY) return;
+    if (log_state==LOG_SELECT) {
+        ext_append(&ext,log_stamp); log_state=LOG_WRITING;
+    } else if (log_state==LOG_WRITING) log_finished(LOG_OK,now);
+    else if (log_state==LOG_PURGE) log_finished(LOG_CLEARED,now);
+}
+#endif
+
 static void queue_brightness(uint8_t level)
 {
     brightness_requested=level;
@@ -321,6 +400,18 @@ static void apply_mode(void)
     queue_brightness(next==CLOCK_NIGHT?settings.night_level:settings.day_level);
 }
 
+/* The display controller powers up independently. SPI completion is not
+ * an acknowledgement; reassert the desired brightness after startup test. */
+static void startup_brightness_service(uint32_t now)
+{
+    if (!startup_brightness_pending || test_active || now-startup_started<3000UL) return;
+    startup_brightness_pending=false;
+    if (settings_active || mode!=255 || display_preview!=PREVIEW_NONE) {
+        if (mode==255 && display_preview==PREVIEW_NONE) apply_mode();
+        brightness_known=false;
+        queue_brightness(brightness_requested);
+    }
+}
 static void cancel_display_preview(void)
 {
     if (display_preview==PREVIEW_NONE) return;
@@ -330,17 +421,34 @@ static void cancel_display_preview(void)
 
 static void schedule_check(void)
 {
-    if (settings_active || forced_mode!=FORCE_AUTO) apply_mode();
+    if (settings_active || forced_mode!=FORCE_AUTO || mode!=255) apply_mode();
 }
 static void select_mode(uint8_t selection)
 {
     forced_mode=selection;
+    forced_started=millis();
     mode=255;
     apply_mode();
     if (log_state==LOG_IDLE || log_state>=LOG_OK) {
         preview_level=effective_led_level();
         preview_started=millis(); led_preview=true;
     }
+}
+
+static void mode_preview_service(uint32_t now)
+{
+    if (draft.automatic && forced_mode!=FORCE_AUTO && now-forced_started>=MODE_PREVIEW_MS) {
+        forced_mode=FORCE_AUTO; mode=255; apply_mode();
+    }
+}
+static void select_auto(bool on)
+{
+    if (draft.automatic==on) return;
+    /* Switching off freezes the currently selected day/night mode. */
+    ClockMode prior=effective_mode();
+    draft.automatic=on;
+    forced_mode=on?FORCE_AUTO:prior==CLOCK_NIGHT?FORCE_NIGHT:FORCE_DAY;
+    mode=255; apply_mode();
 }
 
 static void save_finished(bool ok)
@@ -408,6 +516,14 @@ static void sync_complete(TWI_result result, uint16_t count)
 
 static void bus_complete(uint8_t address, TWI_result result, uint16_t count)
 {
+#if JLOG_EXTERNAL_EEPROM
+    if (address==EXT_ADDRESS && phase==BUS_EXTERNAL) {
+        ext_complete(&ext,bus_buffer,result,count,millis());
+        phase=BUS_IDLE;
+        if (ext.state==EXT_READY || ext.state==EXT_ERROR) dirty=true;
+        return;
+    }
+#endif
     if (address!=JCLOCK_RTC_ADDRESS) return;
     if (phase>=BUS_SYNC_WRITE) { sync_complete(result,count); return; }
     if (phase==BUS_RTC) {
@@ -461,6 +577,11 @@ static void bus_step(uint32_t now)
         bool testing=test_active && now-test_started<3000UL;
         clock_display_frame(&clock_time,calendar_ok&&!oscillator_stop,
                             testing,settings.twelve_hour,bus_buffer);
+#if JLOG_EXTERNAL_EEPROM
+        /* Blink a recognizable alive pattern when RTC is not usable. */
+        if (!testing && (!calendar_ok || oscillator_stop) && (now/1000UL)%2u==0)
+            memset(bus_buffer+1,'-',4);
+#endif
         if (frame_valid && !memcmp(last_frame,bus_buffer,JCLOCK_DISPLAY_BYTES)) {
             phase=BUS_IDLE; dirty=true; return;
         }
@@ -481,6 +602,13 @@ static void bus_step(uint32_t now)
             brightness_done=true; phase=BUS_IDLE; dirty=true;
             frame_valid=false; last_cycle=now-1000UL;
         }
+#if JLOG_EXTERNAL_EEPROM
+    } else if (phase==BUS_IDLE) {
+        uint8_t old=ext.state;
+        if (init_result!=TWI_SUCCESS) ext.state=EXT_ERROR;
+        else if (ext_step(&ext,bus_buffer,now)) phase=BUS_EXTERNAL;
+        if (old!=ext.state) dirty=true;
+#endif
     }
 }
 
@@ -528,14 +656,14 @@ static const char *mode_text(void)
 {
     if (display_preview==PREVIEW_DAY) return PSTR("Preview: day brightness");
     if (display_preview==PREVIEW_NIGHT) return PSTR("Preview: night brightness");
-    if (forced_mode==FORCE_DAY) return PSTR("Day (override)");
-    if (forced_mode==FORCE_NIGHT) return PSTR("Night (override)");
-    if (!settings_active) return PSTR("Defaults - schedule not saved");
+    if (forced_mode==FORCE_DAY) return draft.automatic?PSTR("Day (2 s preview)"):PSTR("Day (manual)");
+    if (forced_mode==FORCE_NIGHT) return draft.automatic?PSTR("Night (2 s preview)"):PSTR("Night (manual)");
+    if (!settings_active && mode==255) return PSTR("Defaults - schedule not saved");
     switch (mode) {
     case CLOCK_DAY: return PSTR("Day");
     case CLOCK_NIGHT: return PSTR("Night");
     case CLOCK_FALLBACK: return PSTR("Day - RTC not set");
-    case CLOCK_FIXED: return PSTR("Fixed day brightness");
+    case CLOCK_FIXED: return PSTR("Day (manual)");
     default: return PSTR("Waiting for RTC");
     }
 }
@@ -546,7 +674,11 @@ static void percent_text(uint8_t n, char text[5])
     if (n>=10) text[i++]=(char)('0'+(n/10u)%10u);
     text[i++]=(char)('0'+n%10u); text[i++]='%'; text[i]=0;
 }
-static void send(void) { jac_send(); jac_poll(); button_service(millis()); }
+static bool send(void)
+{
+    bool ok=jac_send()==0;
+    jac_poll(); button_service(millis()); return ok;
+}
 static void line(void) { if (ready && !paint_pending) { jac_newline(); send(); } }
 static void label(const char *text)
 {
@@ -560,35 +692,73 @@ static void value(uint16_t id)
     jac_gravity_P(JAC_CENTER); jac_size_P(JAC_LARGE); send(); line();
 }
 
+/* Cache only the visible dynamic fields, not entire screen text. All _P
+ * values are immutable flash strings; the three RAM values are short
+ * formatted strings. A fresh paint invalidates everything. */
+static const char *shown_p[ID_CLEAR_STATUS+1];
+static char shown_time[20], shown_level[5], shown_count[5];
+static void invalidate_values(void)
+{
+    memset(shown_p,0,sizeof shown_p);
+    shown_time[0]=shown_level[0]=shown_count[0]=0;
+}
 static void set_p(uint16_t id,const char *p)
 {
-    if (ready && !paint_pending) { jac_settext_P(id,p); send(); }
+    if (!ready || paint_pending || shown_p[id]==p) return;
+    if (jac_settext_P(id,p) || !send()) { dirty=true; return; }
+    shown_p[id]=p;
 }
 static void set_s(uint16_t id,const char *p)
 {
-    if (ready && !paint_pending) { jac_settext(id,p); send(); }
+    if (!ready || paint_pending) return;
+    char *prior=id==ID_TIME?shown_time:id==ID_CURRENT_LEVEL?shown_level:shown_count;
+    if (!shown_p[id] && !strcmp(prior,p)) return;
+    if (jac_settext(id,p) || !send()) { dirty=true; return; }
+    shown_p[id]=NULL; strcpy(prior,p);
 }
-static void number_text(uint8_t n,char *p)
+static void number_text(uint16_t n,char *p)
 {
-    if (n>=100) *p++=(char)('0'+n/100u);
+    if (n>=1000) *p++=(char)('0'+n/1000u);
+    if (n>=100) *p++=(char)('0'+n/100u%10u);
     if (n>=10) *p++=(char)('0'+n/10u%10u);
     *p++=(char)('0'+n%10u); *p=0;
 }
 static const char *log_status(void)
 {
+#if JLOG_EXTERNAL_EEPROM
+    if (ext.state==EXT_ERROR && log_state!=LOG_PURGE_ERROR) return PSTR("24LC256 I2C or verification error - restart");
+    if (ext.state<EXT_READY) return log_state==LOG_PURGE?PSTR("Erasing memory..."):PSTR("Initializing external log");
+#endif
     switch (log_state) {
     case LOG_OK: return PSTR("Entry saved");
     case LOG_BAD_TIME: return PSTR("Not logged - invalid RTC");
     case LOG_ERROR: return PSTR("Log EEPROM verification failed");
     case LOG_PURGE_ERROR: return PSTR("Log erase failed - restart to retry");
     case LOG_CLEARED: return PSTR("Log cleared");
-    case LOG_IDLE: return PSTR("Ready for button");
+    case LOG_IDLE: return PSTR("");
     case LOG_JOURNAL: case LOG_PURGE: case LOG_PURGE_FINISH: return PSTR("Removing log records");
     default: return PSTR("Logging");
     }
 }
+/* Keep the clear status next to its own button, not Record Event. */
+static bool clearing_status(void)
+{
+    return log_state==LOG_JOURNAL || log_state==LOG_PURGE ||
+        log_state==LOG_PURGE_FINISH || log_state==LOG_PURGE_ERROR ||
+        log_state==LOG_CLEARED;
+}
+static const char *clear_status(void)
+{
+    if (log_state==LOG_CLEARED) return PSTR("Log cleared");
+    if (log_state==LOG_PURGE_ERROR) return PSTR("Erase failed - restart to retry");
+    if (clearing_status()) return PSTR("Erasing memory...");
+    return PSTR("");
+}
 static bool log_busy(void)
 {
+#if JLOG_EXTERNAL_EEPROM
+    if (ext.state<EXT_READY || ext.state==EXT_ERROR) return true;
+#endif
     return log_state!=LOG_IDLE && log_state<LOG_OK;
 }
 static const char *upload_status(void)
@@ -598,16 +768,31 @@ static const char *upload_status(void)
     case UPLOAD_SENT: return PSTR("Data sent - check Application Log");
     case UPLOAD_INTERRUPTED: return PSTR("Upload interrupted - clear console log and retry");
     case UPLOAD_EMPTY: return PSTR("No stored records");
-    default: return PSTR("Ready to upload");
+    default: return PSTR("");
     }
+}
+/* Hours are not modulo 24; uint32_t seconds needs at most seven hour digits. */
+static char *elapsed_text(uint32_t seconds, char *p)
+{
+    uint32_t hours=seconds/3600UL;
+    uint8_t minutes=(uint8_t)(seconds/60UL%60UL);
+    uint8_t secs=(uint8_t)(seconds%60UL);
+    char digits[7]; uint8_t n=0;
+    do { digits[n++]=(char)('0'+hours%10UL); hours/=10UL; } while (hours);
+    if (n==1) digits[n++]='0';
+    while (n) *p++=digits[--n];
+    *p++=':'; *p++=(char)('0'+minutes/10u); *p++=(char)('0'+minutes%10u);
+    *p++=':'; *p++=(char)('0'+secs/10u); *p++=(char)('0'+secs%10u);
+    *p=0; return p;
 }
 /* One sorted timestamp per service; slot breaks ties. Never write EEPROM.
  * A new event interrupts the upload instead of changing the scanned ledger. */
+#if !JLOG_EXTERNAL_EEPROM
 static void upload_service(void)
 {
     if (upload_state!=UPLOAD_ACTIVE) return;
     if (!ready || page!=PAGE_LOG || log_busy()) {
-        upload_state=UPLOAD_INTERRUPTED; dirty=true; return;
+        upload_finished(UPLOAD_INTERRUPTED); return;
     }
     if (!eeprom_is_ready()) return;
     uint32_t best=UINT32_MAX; uint8_t slot=JCLOCK_LOG_CAPACITY;
@@ -618,15 +803,48 @@ static void upload_service(void)
         if (stamp<best || (stamp==best && i<slot)) { best=stamp; slot=i; }
     }
     if (slot==JCLOCK_LOG_CAPACITY) {
-        upload_state=upload_count?UPLOAD_SENT:UPLOAD_EMPTY; dirty=true; return;
+        upload_finished(upload_count?UPLOAD_SENT:UPLOAD_EMPTY); return;
     }
-    ClockTime t; char text[21];
-    if (!clock_from_timestamp(best,&t)) { upload_state=UPLOAD_INTERRUPTED; dirty=true; return; }
-    clock_format(&t,text); text[19]='\n'; text[20]=0;
-    if (jac_logwrite(text) || jac_send()) { upload_state=UPLOAD_INTERRUPTED; dirty=true; return; }
+    ClockTime t; char text[36];
+    if (!clock_from_timestamp(best,&t)) { upload_finished(UPLOAD_INTERRUPTED); return; }
+    clock_format(&t,text); text[19]=','; text[20]=' ';
+    char *end=elapsed_text(upload_count?best-upload_stamp:0,text+21);
+    *end++='\n'; *end=0;
+    if (jac_logwrite(text) || jac_send()) { upload_finished(UPLOAD_INTERRUPTED); return; }
     upload_stamp=best; upload_slot=slot; ++upload_count;
     jac_poll(); button_service(millis());
 }
+#else
+static void upload_service(void)
+{
+    if (upload_state!=UPLOAD_ACTIVE) return;
+    if (!ready || page!=PAGE_LOG || log_busy()) {
+        upload_finished(UPLOAD_INTERRUPTED); return;
+    }
+    if (ext.state==EXT_FETCHED) {
+        ext.state=EXT_READY;
+        if (ext.valid) {
+            uint32_t best=ext.stamp;
+            ClockTime t; char text[36];
+            if (!clock_from_timestamp(best,&t)) { upload_finished(UPLOAD_INTERRUPTED); return; }
+            clock_format(&t,text); text[19]=','; text[20]=' ';
+            char *end=elapsed_text(upload_count && best>=upload_stamp?best-upload_stamp:0,text+21);
+            *end++='\n'; *end=0;
+            if (jac_logwrite(text) || jac_send()) { upload_finished(UPLOAD_INTERRUPTED); return; }
+            upload_stamp=best; ++upload_count;
+            jac_poll(); button_service(millis());
+            if (upload_state!=UPLOAD_ACTIVE) return;
+        }
+    }
+    if (ext.state!=EXT_READY) return;
+    if (upload_count==log_count || !upload_remaining) {
+        upload_finished(upload_count==log_count?(upload_count?UPLOAD_SENT:UPLOAD_EMPTY):UPLOAD_INTERRUPTED);
+        return;
+    }
+    ext_fetch(&ext,upload_slot); upload_slot=ext_next(upload_slot); --upload_remaining;
+}
+#endif
+
 static void update(void)
 {
     if (!ready) return;
@@ -644,6 +862,7 @@ static void update(void)
         set_p(ID_MODE,mode_text());
         if (brightness_known) { char pct[5]; percent_text(brightness_sent,pct); set_s(ID_CURRENT_LEVEL,pct); }
         else set_p(ID_CURRENT_LEVEL,PSTR("Unknown"));
+        char count[5]; number_text(log_count,count); set_s(ID_LOG_COUNT,count);
         set_p(ID_LOG_STATUS,log_status());
     } else if (page==PAGE_SETTINGS) {
         set_p(ID_BRIGHT_STATUS,(brightness_pending || phase==BUS_BRIGHTNESS)?PSTR("Applying brightness"):
@@ -655,12 +874,17 @@ static void update(void)
         else set_p(ID_CURRENT_LEVEL,PSTR("Unknown"));
         set_p(ID_SETTINGS,settings_text());
     } else if (page==PAGE_DIAG) {
+#if JLOG_EXTERNAL_EEPROM
+        set_p(ID_EEPROM,ext.state==EXT_ERROR?PSTR("I2C or verification error"):
+            ext.state<EXT_READY?(clearing_status()?PSTR("Erasing memory..."):PSTR("Initializing")):PSTR("OK"));
+#endif
         set_p(ID_DISPLAY,!display_done?PSTR("Waiting"):display_result==DISPLAY_FAULT?PSTR("SPI fault"):PSTR("SPI sent - check display"));
         set_p(ID_RTC,init_result!=TWI_SUCCESS?status_text(init_result):!rtc_done?PSTR("Waiting"):rtc_result!=TWI_SUCCESS?status_text(rtc_result):oscillator_stop?PSTR("OK - oscillator stop flag set"):PSTR("OK"));
     } else if (page==PAGE_LOG) {
-        char count[4]; number_text(log_count,count); set_s(ID_LOG_COUNT,count);
-        set_p(ID_LOG_STATUS,log_status());
+        char count[5]; number_text(log_count,count); set_s(ID_LOG_COUNT,count);
+        set_p(ID_LOG_STATUS,clearing_status()?PSTR(""):log_status());
         set_p(ID_UPLOAD_STATUS,upload_status());
+        set_p(ID_CLEAR_STATUS,clear_status());
     }
 }
 static void slider(uint16_t id,uint8_t level)
@@ -694,7 +918,13 @@ static void settings_switch(uint16_t id,const char *text,bool on)
 
 static void button(uint16_t id,const char *name)
 {
-    if (ready && !paint_pending) { jac_addbutton_P(id,name); jac_weight(1); send(); }
+    if (ready && !paint_pending) {
+        jac_addbutton_P(id,name); jac_weight(1);
+        if (id>=ID_CLOCK && id<=ID_DIAG && page==(uint8_t)(id-ID_CLOCK)) {
+            jac_bgcolor_P(PSTR("2459A6")); jac_fgcolor_P(PSTR("FFFFFF"));
+        }
+        send();
+    }
 }
 static void buttons(uint16_t a,const char *an,uint16_t b,const char *bn)
 {
@@ -702,6 +932,7 @@ static void buttons(uint16_t a,const char *an,uint16_t b,const char *bn)
 }
 static void paint(void)
 {
+    invalidate_values();
     jac_settitle_P(PSTR("jlog-avr")); send();
     if (!ready) return;
     jac_blank(); send();
@@ -717,12 +948,18 @@ static void paint(void)
         button(ID_SYNC,PSTR("Synchronize Clock")); line();
         value(ID_SYNC_STATUS);
         label(PSTR("Brightness mode / display level")); value(ID_MODE); value(ID_CURRENT_LEVEL);
-        label(PSTR("Activity logger")); value(ID_LOG_STATUS);
+#if JLOG_EXTERNAL_EEPROM
+        label(PSTR("Stored records (maximum 4088)"));
+#else
+        label(PSTR("Stored records (maximum 202)"));
+#endif
+        value(ID_LOG_COUNT);
+        button(ID_RECORD_EVENT,PSTR("Record Event")); line(); value(ID_LOG_STATUS);
     } else if (page==PAGE_SETTINGS) {
         value(ID_BRIGHT_STATUS);
         value(ID_MODE); value(ID_CURRENT_LEVEL);
-        button(ID_FORCE_AUTO,PSTR("Auto")); button(ID_FORCE_DAY,PSTR("Day")); button(ID_FORCE_NIGHT,PSTR("Night")); line();
         settings_switch(ID_AUTO,PSTR("Automatic day/night"),draft.automatic);
+        buttons(ID_FORCE_DAY,PSTR("Day"),ID_FORCE_NIGHT,PSTR("Night"));
         settings_switch(ID_12H,PSTR("12-hour display (right dot = PM)"),draft.twelve_hour);
         label(PSTR("Day starts (HH:MM)")); schedule_edit(ID_DAY_TIME,draft.day_start);
         label(PSTR("Day brightness (%)")); slider(ID_DAY_LEVEL,draft.day_level);
@@ -732,16 +969,34 @@ static void paint(void)
         label(PSTR("Night confirmation LED (%)")); led_slider(ID_LED_NIGHT,draft.led_night_level);
         button(ID_SAVE,PSTR("Save Settings")); line(); value(ID_SETTINGS);
     } else if (page==PAGE_LOG) {
-        label(PSTR("Stored records (maximum 202)")); value(ID_LOG_COUNT);
-        value(ID_LOG_STATUS);
+#if JLOG_EXTERNAL_EEPROM
+        label(PSTR("Stored records (maximum 4088)"));
+#else
+        label(PSTR("Stored records (maximum 202)"));
+#endif
+        value(ID_LOG_COUNT);
+        button(ID_RECORD_EVENT,PSTR("Record Event")); line(); value(ID_LOG_STATUS);
         button(ID_UPLOAD,PSTR("Upload Data")); line(); value(ID_UPLOAD_STATUS);
         button(ID_CLEAR,PSTR("Clear Stored Data")); line();
+        if (ready && !paint_pending) {
+            /* Initial text is sent before the first EEPROM operation. */
+            const char *initial=clear_status();
+            jac_addtext_P(ID_CLEAR_STATUS,initial); jac_weight(1);
+            jac_gravity_P(JAC_CENTER); jac_size_P(JAC_LARGE);
+            if (send() && ready && !paint_pending) shown_p[ID_CLEAR_STATUS]=initial;
+            line();
+        }
     } else if (page==PAGE_DIAG) {
         label(PSTR("DS3232N - I2C 0x68")); value(ID_RTC);
         label(PSTR("S7S display - SPI")); value(ID_DISPLAY);
         button(ID_TEST,PSTR("Display test (12:34)")); line();
         label(PSTR("ATmega328P - 16 MHz / 115200"));
-        label(PSTR("jlog - Update 11"));
+#if JLOG_EXTERNAL_EEPROM
+        label(PSTR("24LC256 - I2C 0x50")); value(ID_EEPROM);
+        label(PSTR("jlog - Update 19"));
+#else
+        label(PSTR("jlog - Update 17"));
+#endif
     } else {
         label(PSTR("Erase all activity records? Settings and clock will be preserved."));
         buttons(ID_CANCEL,PSTR("Cancel"),ID_CONFIRM,PSTR("Erase log"));
@@ -811,7 +1066,7 @@ static void settings_receive(uint16_t id,uint8_t field,const char *value)
     } else if (field==JAC_STATE && (id==ID_AUTO || id==ID_12H) && value) {
         bool on=strcmp_P(value,JAC_ON)==0;
         if (!on && strcmp_P(value,JAC_OFF)!=0) return;
-        if (id==ID_AUTO) draft.automatic=on; else draft.twelve_hour=on;
+        if (id==ID_AUTO) { if (draft.automatic==on) return; select_auto(on); } else draft.twelve_hour=on;
         settings_changed();
     } else if (field==JAC_TEXT && (id==ID_DAY_TIME || id==ID_NIGHT_TIME)) {
         uint16_t minutes;
@@ -841,7 +1096,7 @@ void jac_receive(uint8_t action,uint16_t id,uint8_t field,const char *value)
     if (action==JAC_CONNECT || action==JAC_DISCONNECT) {
         cancel_display_preview();
         ready=paint_pending=false;
-        if (upload_state==UPLOAD_ACTIVE) upload_state=UPLOAD_INTERRUPTED;
+        if (upload_state==UPLOAD_ACTIVE) upload_finished(UPLOAD_INTERRUPTED);
         if (page==PAGE_CONFIRM) page=PAGE_LOG;
         test_pending=false;
         if (save_state==SAVE_REQUEST || save_state==SAVE_WAIT) { save_state=SAVE_TIMEOUT; dirty=true; }
@@ -860,10 +1115,17 @@ void jac_receive(uint8_t action,uint16_t id,uint8_t field,const char *value)
     } else if (action==JAC_ACTION && ready) {
         if (id>=ID_CLOCK && id<=ID_DIAG) {
             if (save_state==SAVE_REQUEST || save_state==SAVE_WAIT) return;
+            if (page==(uint8_t)(id-ID_CLOCK)) return;
             if (id!=ID_CONFIG) cancel_display_preview();
             page=(uint8_t)(id-ID_CLOCK); paint_pending=true;
-            if (page!=PAGE_LOG && upload_state==UPLOAD_ACTIVE) upload_state=UPLOAD_INTERRUPTED;
+            if (page!=PAGE_LOG && upload_state==UPLOAD_ACTIVE) upload_finished(UPLOAD_INTERRUPTED);
+        } else if (id==ID_RECORD_EVENT && (page==PAGE_CLOCK || page==PAGE_LOG)) {
+            request_event();
         } else if (page==PAGE_LOG && id==ID_UPLOAD && !log_busy() && upload_state!=UPLOAD_ACTIVE) {
+#if JLOG_EXTERNAL_EEPROM
+            if (ext.state!=EXT_READY) return;
+            upload_slot=ext.oldest; upload_remaining=EXT_CAPACITY;
+#endif
             upload_state=UPLOAD_ACTIVE; upload_count=0; dirty=true;
         } else if (id==ID_CLEAR && page==PAGE_LOG && !log_busy() && upload_state!=UPLOAD_ACTIVE) {
             page=PAGE_CONFIRM; paint_pending=true;
@@ -871,10 +1133,16 @@ void jac_receive(uint8_t action,uint16_t id,uint8_t field,const char *value)
             page=PAGE_LOG; paint_pending=true;
         } else if (id==ID_CONFIRM && page==PAGE_CONFIRM) {
             page=PAGE_LOG; paint_pending=true;
+#if JLOG_EXTERNAL_EEPROM
+            if (!log_busy() && ext.state==EXT_READY) {
+                ext_clear(&ext); log_state=LOG_PURGE; dirty=true;
+            }
+#else
             if (!log_busy()) purge_begin(PURGE_ALL,0,false);
+#endif
         } else if (id==ID_TEST && page==PAGE_DIAG) test_pending=true;
-        else if (page==PAGE_SETTINGS && id>=ID_FORCE_AUTO && id<=ID_FORCE_NIGHT)
-            select_mode((uint8_t)(id-ID_FORCE_AUTO));
+        else if (page==PAGE_SETTINGS && (id==ID_FORCE_DAY || id==ID_FORCE_NIGHT))
+            select_mode(id==ID_FORCE_DAY?FORCE_DAY:FORCE_NIGHT);
         else if (id==ID_SAVE && page==PAGE_SETTINGS && save_state!=SAVE_REQUEST && save_state!=SAVE_WAIT && save_state!=SAVE_WRITING) {
             candidate=draft; draft_changed_during_save=false; save_state=SAVE_REQUEST; dirty=true;
         }
@@ -891,7 +1159,11 @@ static void setup(void)
     eeprom_read_block(record,ee_settings,sizeof record);
     settings_active=clock_settings_decode(record,&settings);
     draft=settings; forced_mode=FORCE_AUTO; mode=255; display_preview=PREVIEW_NONE; upload_state=UPLOAD_IDLE;
+#if JLOG_EXTERNAL_EEPROM
+    ext_init(&ext);
+#else
     log_count_records();
+#endif
     jac_uart_init();
     display_spi_init();
     /* Active-low button (internal pull-up), active-high OC1A LED. */
@@ -899,10 +1171,12 @@ static void setup(void)
     PORTB&=(uint8_t)~_BV(PB1); DDRB|=_BV(PB1);
     TCCR1A=_BV(WGM10); TCCR1B=_BV(WGM12)|_BV(CS11)|_BV(CS10);
     OCR1A=0; led_preview=false; log_state=led_pattern=LOG_IDLE;
+#if !JLOG_EXTERNAL_EEPROM
     eeprom_read_block(purge_record,ee_storage.journal,4);
     if (purge_valid(purge_record)) {
         purge_append=false; purge_index=purge_byte=0; purge_verify=false; log_state=LOG_PURGE;
     }
+#endif
     button_raw=button_stable=(PIND&_BV(PD2))==0; button_armed=false;
     button_changed=0;
     TCCR0A=_BV(WGM01); TCCR0B=0; TCNT0=0;
@@ -912,7 +1186,8 @@ static void setup(void)
     sei();
     uint32_t now=millis();
     last_cycle=last_probe=now-1000UL;
-    test_active=true; test_started=now;
+    test_active=true; test_started=startup_started=now;
+    startup_brightness_pending=true;
 }
 
 static void loop(void)
@@ -920,6 +1195,8 @@ static void loop(void)
     jac_poll();
     uint32_t now=millis();
     button_service(now);
+    log_feedback_service(now);
+    mode_preview_service(now);
     TWI_poll(now);
     /* Avoid long console transmissions while an I2C deadline is active. */
     if (TWI_busy()) return;
@@ -939,6 +1216,7 @@ static void loop(void)
     if (test_active && now-test_started>=3000UL) {
         test_active=false; last_cycle=now-1000UL;
     }
+    startup_brightness_service(now);
     if (sync_state==SYNC_WAIT && now-sync_requested>=3000UL) {
         sync_state=SYNC_TIMEOUT; dirty=true;
     }

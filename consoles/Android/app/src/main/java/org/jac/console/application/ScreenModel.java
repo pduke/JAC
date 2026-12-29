@@ -23,7 +23,7 @@ public final class ScreenModel {
     private final Map<String, Item> ids = new HashMap<>();
     private long revision, structure, serial;
     private int count, width, height;
-    private String title = "JAC 1.0";
+    private String title = ConsoleVersion.TITLE;
 
     public static final class Item {
         public final long token;
@@ -97,7 +97,7 @@ public final class ScreenModel {
         }
     }
     public ScreenModel() { reset(); }
-    public synchronized void reset() { title="JAC 1.0"; blank(); }
+    public synchronized void reset() { title=ConsoleVersion.TITLE; blank(); }
     private void blank() {
         rows.clear(); ids.clear(); rows.add(new MutableRow()); count=0;
         changed(true);
@@ -301,7 +301,7 @@ public final class ScreenModel {
             case "GETCONSOLE":
                 allowed(o);
                 Map<String,String> reply=new LinkedHashMap<>();
-                reply.put("REP","GETCONSOLE"); reply.put("PLATFORM","ANDROID"); reply.put("VERSION","1.0");
+                reply.put("REP","GETCONSOLE"); reply.put("PLATFORM","ANDROID"); reply.put("VERSION",ConsoleVersion.VERSION);
                 reply.put("WIDTH",Integer.toString(width)); reply.put("HEIGHT",Integer.toString(height)); return reply;
             default: throw error("UNKNOWNREQ: command not implemented or unrecognized");
         }

@@ -171,3 +171,21 @@ text log. Clear, Copy, Save and Share are operator actions. Screen redraws,
 reconnects and activity rotation retain the text during console process
 lifetime; terminating the process does not. Save important data before exit.
 See protocol draft 0.22 for the 1 MiB UTF-8 retention boundary.
+
+
+## Operator application themes (Phase 7)
+
+Configuration / Connection & Device offers Normal, Dark and High Contrast. The selection persists in Android SharedPreferences under
+`application_theme`. Normal restores the former native look; the remaining
+themes color the application page, buttons, labels, divider lines, switches,
+checkboxes, edit fields and sliders. Explicit client text/button colors
+take precedence; DEFAULT inherits the selected palette. Changing a theme
+updates appearance in-place, not the immutable screen model, tokens,
+gesture state or session. Other console pages retain their existing theme.
+No protocol or embedded application change is required.
+
+Host theme tests verify names, fallback, palette defaults and explicit
+client color precedence. The actual Android View rendering, preference
+restoration and APK build require the Android development environment and
+device acceptance; exercise all three themes on a connected JLOG or
+calculator, return to Normal, restart, and verify no new protocol errors.

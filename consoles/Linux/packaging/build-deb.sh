@@ -6,7 +6,8 @@ export LC_ALL=C
 here=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)
 linux=$(cd -- "$here/.." && pwd)
 root=$(cd -- "$linux/../.." && pwd)
-version=${JAC_PACKAGE_VERSION:-1.0.0}
+default_version=$(sed -n 's/^#define JAC_RELEASE_VERSION "\([^"]*\)".*/\1/p' "$linux/jac-version.h")
+version=${JAC_PACKAGE_VERSION:-$default_version}
 dpkg --validate-version "$version"
 native=$(dpkg --print-architecture)
 arch=${1:-$native}

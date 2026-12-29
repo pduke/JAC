@@ -76,6 +76,7 @@ public final class ScreenTest {
         ScreenModel model=new ScreenModel();
         model.dimensions(360,640);
         Map<String,String> console=apply(model,"{\"REQ\":\"GETCONSOLE\"}");
+        eq(ConsoleVersion.VERSION,console.get("VERSION"));
         eq("ANDROID",console.get("PLATFORM")); eq("360",console.get("WIDTH")); eq("640",console.get("HEIGHT"));
         apply(model,"{\"REQ\":\"SETTITLE\",\"TITLE\":\"Calculator\"}");
         apply(model,"{\"REQ\":\"BLANK\"}");
@@ -125,7 +126,7 @@ public final class ScreenTest {
         apply(model,"{\"REQ\":\"BLANK\"}");
         apply(model,"{\"REQ\":\"ADDBUTTON\",\"ID\":\"101\"}");
         eq(false,model.activeButton("101",button.token));
-        model.reset(); eq("JAC 1.0",model.snapshotAfter(-1).title);
+        model.reset(); eq(ConsoleVersion.TITLE,model.snapshotAfter(-1).title);
 
         eq("[100, 200, 100]",Arrays.toString(Allocation.split(400,new int[]{20,20,20},new double[]{1,2,1})));
         eq("[100, 50, 150]",Arrays.toString(Allocation.split(300,new int[]{100,50,20},new double[]{0,1,3})));

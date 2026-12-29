@@ -173,6 +173,9 @@ static void layout_append(GtkWidget *parent, GtkWidget *child, double weight, Gt
 struct JacApplication {
     JacDiagnostics *diagnostics;
     GtkWidget *page, *viewport, *content, *row, *radio_group;
+    GtkCssProvider *theme_css;
+    GdkDisplay *theme_display;
+    JacTheme theme;
     GtkWidget *test_content, *test_row, *test_radio_group;
     GHashTable *test_controls;
     char *test_title;
@@ -212,6 +215,10 @@ static GtkWidget *new_content(void)
     gtk_widget_set_valign(content, GTK_ALIGN_FILL);
     gtk_widget_set_hexpand(content, TRUE);
     gtk_widget_set_vexpand(content, TRUE);
+    gtk_widget_set_margin_start(content, 8);
+    gtk_widget_set_margin_end(content, 8);
+    gtk_widget_set_margin_top(content, 8);
+    gtk_widget_set_margin_bottom(content, 8);
     return content;
 }
 JacApplication *jac_application_new(JacDiagnostics *d, GtkOverlay *overlay)
@@ -220,6 +227,11 @@ JacApplication *jac_application_new(JacDiagnostics *d, GtkOverlay *overlay)
     a->diagnostics = d;
     a->controls = g_hash_table_new_full(g_str_hash, g_str_equal, g_free, g_object_unref);
     a->page = gtk_scrolled_window_new();
+    a->theme_display = g_object_ref(gtk_widget_get_display(a->page));
+    a->theme_css = gtk_css_provider_new();
+    gtk_css_provider_load_from_data(a->theme_css, jac_theme_css(), -1);
+    gtk_style_context_add_provider_for_display(a->theme_display,
+        GTK_STYLE_PROVIDER(a->theme_css), GTK_STYLE_PROVIDER_PRIORITY_APPLICATION - 1);
     a->content = new_content();
     GtkScrolledWindow *scroll = GTK_SCROLLED_WINDOW(a->page);
     gtk_scrolled_window_set_policy(scroll, GTK_POLICY_AUTOMATIC, GTK_POLICY_AUTOMATIC);
@@ -252,9 +264,22 @@ JacApplication *jac_application_new(JacDiagnostics *d, GtkOverlay *overlay)
     return a;
 }
 GtkWidget *jac_application_page(JacApplication *a) { return a->page; }
+void jac_application_set_theme(JacApplication *a, JacTheme theme)
+{
+    if (!a) return;
+    if ((unsigned)theme >= JAC_THEME_COUNT) theme=JAC_THEME_NORMAL;
+    if (a->theme == theme) return;
+    const char *old=jac_theme_class(a->theme), *next=jac_theme_class(theme);
+    if (old) gtk_widget_remove_css_class(a->page,old);
+    if (next) gtk_widget_add_css_class(a->page,next);
+    a->theme=theme;
+}
 void jac_application_free(JacApplication *a)
 {
     a->switching = TRUE;
+    gtk_style_context_remove_provider_for_display(a->theme_display,GTK_STYLE_PROVIDER(a->theme_css));
+    g_object_unref(a->theme_css);
+    g_object_unref(a->theme_display);
     if (a->toast_timer) g_source_remove(a->toast_timer);
     g_object_unref(a->toast);
     cancel_all_seek(a); cancel_all_color(a);
@@ -564,6 +589,11 @@ static const char *interactive(JacApplication *a, const cJSON *o,
             bind_control(widget, id, "toggled", G_CALLBACK(check_changed), a);
         } else {
             widget = gtk_button_new();
+            gtk_widget_add_css_class(widget, JAC_APP_BUTTON_CLASS);
+            gtk_widget_set_margin_start(widget, JAC_APP_BUTTON_GAP);
+            gtk_widget_set_margin_end(widget, JAC_APP_BUTTON_GAP);
+            gtk_widget_set_margin_top(widget, JAC_APP_BUTTON_GAP);
+            gtk_widget_set_margin_bottom(widget, JAC_APP_BUTTON_GAP);
             GtkWidget *label = gtk_label_new(text);
             label_size(label, percent);
             gtk_button_set_child(GTK_BUTTON(widget), label);

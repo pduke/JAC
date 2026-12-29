@@ -11,7 +11,7 @@ optional (window positioning under X11). BlueZ is needed for Bluetooth discovery
 On Debian 12 or Raspberry Pi OS Bookworm, for example:
 
 ```sh
-sudo apt install build-essential pkg-config libgtk-4-dev libcjson-dev libx11-dev bluez
+sudo apt install python3 build-essential pkg-config libgtk-4-dev libcjson-dev libx11-dev bluez
 make -C consoles/Linux
 ./consoles/Linux/jac
 ```
@@ -32,3 +32,6 @@ passkey validation checks.
 
 The client library is available in a separate source archive. The complete
 project, other platforms and development history are at https://github.com/pduke/JAC.
+
+The console version is defined in `consoles/Linux/jac-version.h`. Use
+`make -C consoles/Linux test-version` and `consoles/Linux/jac --version`.

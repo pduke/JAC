@@ -17,7 +17,7 @@ dist-linux:
 	$(MAKE) -C libraries/Linux deb-armv6
 
 dist-source:
-	JAC_PACKAGE_VERSION=1.0.0 $(MAKE) -C consoles/Linux dist-source
+	$(MAKE) -C consoles/Linux dist-source
 	JAC_PACKAGE_VERSION=1.0.0 $(MAKE) -C libraries/Linux dist-source
 
 dist-embedded:

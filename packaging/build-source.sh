@@ -4,7 +4,12 @@
 set -euo pipefail
 export LC_ALL=C
 cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.."
-version=${JAC_PACKAGE_VERSION:-1.0.0}
+if [[ ${1:-} == console ]]; then
+    default_version=$(sed -n 's/^#define JAC_RELEASE_VERSION "\([^"]*\)".*/\1/p' consoles/Linux/jac-version.h)
+else
+    default_version=1.0.0
+fi
+version=${JAC_PACKAGE_VERSION:-$default_version}
 [[ $version =~ ^[0-9]+\.[0-9]+\.[0-9]+([.-][A-Za-z0-9.+~-]+)?$ ]] || { echo 'Invalid source package version' >&2; exit 1; }
 case ${1:-} in
     console)
@@ -14,7 +19,7 @@ case ${1:-} in
             protocol/JAC-Protocol.md docs/Client-Applications-and-Security.md
             assets/icons/jac-icon* "$component"/*.c "$component"/*.h
             "$component"/Makefile "$component"/assets/* "$component"/packaging/*
-            libraries/Linux/jac-rfcomm-socket.h libraries/common/jac-client-keywords.h tests/linux-*.md tests/linux-*-transport-test.c tests/linux-compact-test.c tests/linux-log-retention-test.c tests/linux-bluetooth-pairing-test.c)
+            libraries/Linux/jac-rfcomm-socket.h libraries/common/jac-client-keywords.h tests/linux-*.md tests/linux-*-transport-test.c tests/linux-compact-test.c tests/linux-log-retention-test.c tests/linux-bluetooth-pairing-test.c tests/linux-theme-test.c tests/linux-theme-gtk-test.c tests/console-version-test.sh)
         ;;
     client)
         component=libraries/Linux

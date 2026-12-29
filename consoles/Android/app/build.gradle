@@ -2,6 +2,9 @@
 plugins {
     id 'com.android.application'
 }
+// The operator version is the same in the native screen model and APK.
+def versionSource = file('src/main/java/org/jac/console/application/ConsoleVersion.java').text
+def consoleVersion = (versionSource =~ /public static final String VERSION = "([0-9.]+)";/)[0][1]
 android {
     namespace 'org.jac.console'
     compileSdk = 37
@@ -11,8 +14,8 @@ android {
         applicationId 'org.jac.console'
         minSdk = 26
         targetSdk = 37
-        versionCode = 1
-        versionName = '1.0'
+        versionCode = 43
+        versionName = consoleVersion
     }
 
     compileOptions {

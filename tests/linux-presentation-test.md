@@ -99,3 +99,69 @@ and ring wraparound, not actual GTK scrolling or file chooser behavior.
 
 Remaining widget procedures are in [Manual test suites](linux-test-suites.md).
 Actual GTK build and physical operator/developer acceptance are pending.
+
+
+## Application appearance
+
+Phase 7 adds an eight-pixel content inset on each side and locally saved
+application themes on both consoles: Normal (previous native appearance),
+Dark and High Contrast. Linux stores the name as `application_theme`
+in the existing config.json; missing/unknown names fall back to Normal.
+The palette is scoped to the application page only. Android stores the
+same preference name in SharedPreferences. No new wire commands.
+
+Build and test on the i5 desktop:
+
+```sh
+make -C consoles/Linux test-theme test-theme-gtk
+make -C consoles/Linux
+```
+
+The first test checks preference names, fallback and CSS selector scope;
+the second parses the shipped CSS using the installed GTK runtime (requires
+a graphical session or xvfb-run). For physical acceptance:
+
+1. Connect a calculator or JLOG. Verify all three themes and the inset,
+   including narrow windows, scrollbars, buttons, sliders, switches and edits.
+2. Change the theme in Configuration and return to Application. Verify
+   client screen data and connection are retained. Diagnostics, Application
+   Log and Configuration should retain their native appearance.
+3. Verify JLOG's selected blue navigation button remains blue with white
+   text in all themes. Test ADDTEXT and ADDBUTTON explicit color styling
+   and SETSTYLE DEFAULT in the developer suite. An explicit client color
+   may clash with another theme; the operator can return to Normal.
+4. Switch to Normal and confirm native defaults return. Restart with a
+   nondefault selection and verify it persists. Exercise reconnect and, in
+   developer mode, live/local page restoration.
+5. Repeat the equivalent theme tests on Android.
+
+The independent Linux theme, log-retention and Bluetooth pairing host
+tests passed. Native GTK build, GTK CSS parsing, actual rendering and
+Android SDK build remain pending on the development host.
+
+Update 02 (December 29): after physical visual testing, the Blue palette
+was removed from both consoles because it reduced the distinction of
+JLOG's explicit blue selected-navigation button. Normal, Dark and High
+Contrast remain unchanged. An unrecognized preference falls back to Normal.
+
+
+Update 03 (December 29): Linux momentary application buttons now use 1 px
+margins on each side (2 px between adjacent buttons), a 26 px content
+minimum and 6 px vertical padding, 5 px corner radius, and semibold text.
+This brings GTK button presentation closer to the Android console without
+altering client SIZE, WEIGHT, GRAVITY, VALIGN, or explicit colors. It applies
+to Normal, Dark and High Contrast; other widgets and console navigation
+are unchanged. Recheck JLOG and calculator in each theme, including
+small windows, proportional button widths, selected client button colors
+and scrolling. Host theme/layout style checks passed; native GTK rendering
+and compilation are pending.
+
+## Console version (December 29)
+
+Run `make -C consoles/Linux test-version`. Compare `jac --version` with
+the right-aligned version on the Appearance heading in Configuration. The
+heading must show only the number 0.0.0.43, in regular weight, and the command
+must print JAC 0.0.0.43 without DISPLAY. Install the Android APK and check the
+same heading and default title. Check the heading at narrow window widths,
+including enlarged Android text. Check GETCONSOLE on both platforms.
+Package metadata must agree with the displayed version.

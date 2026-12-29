@@ -8,6 +8,7 @@
  * SPDX-License-Identifier: MIT
  */
 #include "configuration.h"
+#include "jac-version.h"
 #include "communications.h"
 #include "protocol.h"
 #include "serial-session.h"
@@ -49,7 +50,7 @@ typedef struct {
 
 struct JacConfiguration {
     GtkWidget *page, *led, *device, *status, *settings[5], *json_mode, *autoconnect, *reconnect;
-    GtkWidget *led_group, *tx_led, *rx_led;
+    GtkWidget *led_group, *tx_led, *rx_led, *app_theme;
     gboolean tx_lit, rx_lit;
     GtkStringList *devices;
     GtkWidget *custom_entry, *transport, *tcp_host, *tcp_port, *bt_address, *bt_channel;
@@ -123,6 +124,7 @@ static void cancel_attempt(JacConfiguration *c) {
 static void save(JacConfiguration *c) {
     cJSON *o = cJSON_CreateObject();
     if (!o) return;
+    cJSON_AddStringToObject(o,"application_theme",jac_theme_name((JacTheme)gtk_drop_down_get_selected(GTK_DROP_DOWN(c->app_theme))));
     cJSON_AddStringToObject(o,"json_mode",gtk_drop_down_get_selected(GTK_DROP_DOWN(c->json_mode))==1?"Compact":"Verbose");
     cJSON_AddStringToObject(o,"transport",is_tcp(c)?"TCP/IP":is_bt(c)?"Bluetooth":"USB Serial");
     cJSON_AddStringToObject(o,"tcp_host",tcp_host(c));
@@ -950,6 +952,14 @@ static void attach(GtkGrid *grid,int row,const char *name,GtkWidget *w) {
     gtk_label_set_xalign(GTK_LABEL(label),0.0);
     gtk_grid_attach(grid,label,0,row,1,1);gtk_widget_set_hexpand(w,TRUE);gtk_grid_attach(grid,w,1,row,1,1);
 }
+static void theme_changed(GObject *object,GParamSpec *spec,gpointer data)
+{
+    (void)spec;
+    JacConfiguration *c=data;
+    JacTheme theme=(JacTheme)gtk_drop_down_get_selected(GTK_DROP_DOWN(object));
+    if (c->application) jac_application_set_theme(c->application,theme);
+    if (!c->refreshing) save(c);
+}
 JacConfiguration *jac_configuration_new(void) {
     JacConfiguration *c=g_new0(JacConfiguration,1);c->refreshing=TRUE;c->bt_fd=-1;
 #ifdef JAC_DEVELOPER_TOOLS
@@ -991,6 +1001,28 @@ JacConfiguration *jac_configuration_new(void) {
     gtk_widget_set_hexpand(c->page,TRUE);
     gtk_widget_set_vexpand(c->page,TRUE);
     gtk_widget_set_margin_start(box,16);gtk_widget_set_margin_end(box,16);gtk_widget_set_margin_top(box,16);gtk_widget_set_margin_bottom(box,16);
+    GtkWidget *appearance_row=gtk_box_new(GTK_ORIENTATION_HORIZONTAL,12);
+    GtkWidget *appearance=gtk_label_new("Appearance");
+    gtk_widget_set_halign(appearance,GTK_ALIGN_START);
+    gtk_widget_add_css_class(appearance,"title-2");
+    gtk_widget_set_hexpand(appearance,TRUE);
+    gtk_box_append(GTK_BOX(appearance_row),appearance);
+    GtkWidget *version=gtk_label_new(JAC_RELEASE_VERSION);
+    gtk_widget_set_halign(version,GTK_ALIGN_END);
+    gtk_widget_set_valign(version,GTK_ALIGN_CENTER);
+    gtk_label_set_selectable(GTK_LABEL(version),TRUE);
+    gtk_box_append(GTK_BOX(appearance_row),version);
+    gtk_box_append(GTK_BOX(box),appearance_row);
+    GtkWidget *appearance_grid=gtk_grid_new();
+    gtk_grid_set_column_spacing(GTK_GRID(appearance_grid),16);
+    gtk_box_append(GTK_BOX(box),appearance_grid);
+    const char *themes[]={jac_theme_name(JAC_THEME_NORMAL),jac_theme_name(JAC_THEME_DARK),
+        jac_theme_name(JAC_THEME_CONTRAST),NULL};
+    c->app_theme=gtk_drop_down_new_from_strings(themes);
+    shrink_dropdown(c->app_theme);
+    gtk_drop_down_set_selected(GTK_DROP_DOWN(c->app_theme),jac_theme_parse(field(o,"application_theme")));
+    attach(GTK_GRID(appearance_grid),0,"Application theme",c->app_theme);
+    g_signal_connect(c->app_theme,"notify::selected",G_CALLBACK(theme_changed),c);
     GtkWidget *heading=gtk_label_new("Communications");gtk_widget_set_halign(heading,GTK_ALIGN_START);gtk_widget_add_css_class(heading,"title-2");gtk_box_append(GTK_BOX(box),heading);
     GtkWidget *grid=gtk_grid_new();c->grid=grid;gtk_grid_set_row_spacing(GTK_GRID(grid),8);gtk_grid_set_column_spacing(GTK_GRID(grid),16);gtk_box_append(GTK_BOX(box),grid);
     const char *types[]={"USB Serial","TCP/IP","Bluetooth",NULL};
@@ -1518,6 +1550,7 @@ static gboolean poll_comm(gpointer data) {
 }
 void jac_configuration_start(JacConfiguration *c,JacApplication *a,JacDiagnostics *d,GtkWidget *status,GtkStack *stack) {
     c->application=a;c->diagnostics=d;c->host_status=status;c->host_stack=stack;
+    jac_application_set_theme(a,(JacTheme)gtk_drop_down_get_selected(GTK_DROP_DOWN(c->app_theme)));
     /* Restore diagnostic preferences before the auto-connect timer can produce traffic.
      * Connecting the signals afterward avoids rewriting settings at startup. */
     GtkWidget *logging=jac_diagnostics_logging_button(d);

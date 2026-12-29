@@ -450,7 +450,7 @@ Linux replaces existing items, selects the first entry without an ACTION, and so
 The client may change only the window title with `SETTITLE`. TITLE is
 required (a string, including an empty string); no additional fields are allowed.
 The request does not change the visible page, navigation visibility or bottom
-status controls and produces no reply. The startup title is JAC 1.0. A live
+status controls and produces no reply. The startup title is JAC followed by the installed console version. A live
 connection starts with that title until the client sets its own; disconnection
 restores the default title (or the previous local test title in the optional
 Linux developer build).
@@ -475,7 +475,7 @@ The retired compact codes MO, BZ, AN and AY are reserved and must not be reused.
 
 ```json
 {"REQ":"GETCONSOLE"}
-{"REP":"GETCONSOLE","PLATFORM":"LINUX","VERSION":"1.0","WIDTH":"640","HEIGHT":"400"}
+{"REP":"GETCONSOLE","PLATFORM":"LINUX","VERSION":"0.0.0.43","WIDTH":"640","HEIGHT":"400"}
 ```
 
 Platform identifiers include LINUX, ANDROID, WINDOWS and MACOS. Client applications should tolerate additional platform identifiers in future.

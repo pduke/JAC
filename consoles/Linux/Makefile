@@ -72,3 +72,20 @@ test-log-retention: | $(BUILD)
 test-bluetooth-pairing: | $(BUILD)
 	$(CC) -std=c99 -Wall -Wextra -Werror ../../tests/linux-bluetooth-pairing-test.c -o $(BUILD)/bluetooth-pairing-test
 	$(BUILD)/bluetooth-pairing-test
+
+# Application appearance tests: pure C, no GTK display required.
+.PHONY: test-theme
+test-theme: | $(BUILD)
+	$(CC) -std=c99 -Wall -Wextra -Werror ../../tests/linux-theme-test.c -o $(BUILD)/theme-test
+	$(BUILD)/theme-test
+
+# Check the exact CSS with the installed GTK runtime on a graphical session.
+.PHONY: test-theme-gtk
+test-theme-gtk: | $(BUILD)
+	$(CC) -std=c99 -Wall -Wextra $(shell $(PKG_CONFIG) --cflags gtk4) ../../tests/linux-theme-gtk-test.c $(shell $(PKG_CONFIG) --libs gtk4) -o $(BUILD)/theme-gtk-test
+	$(BUILD)/theme-gtk-test
+
+# Check the version matches both consoles, independent of GTK.
+.PHONY: test-version
+test-version:
+	sh ../../tests/console-version-test.sh

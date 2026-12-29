@@ -53,7 +53,7 @@ ifeq ($(EXAMPLE),jcalc-avr)
 APP_OBJECTS += $(BUILD)/calculator.o
 endif
 ifeq ($(EXAMPLE),jlog-avr)
-APP_OBJECTS += $(BUILD)/TWI.o $(BUILD)/clock-core.o $(BUILD)/display-spi.o
+APP_OBJECTS += $(BUILD)/TWI.o $(BUILD)/clock-core.o $(BUILD)/display-spi.o $(BUILD)/external-log.o
 endif
 .PHONY: all library size upload clean test test-compact check-strings package calculator-test twi-driver test-twi test-jlog
 all: $(HEX)
@@ -71,8 +71,10 @@ $(BUILD)/jac-uart.o: jac-uart.c jac-uart.h $(COMMON)/jac-client.h $(COMMON)/jac-
 	$(AVR_CC) $(CPPFLAGS) $(CFLAGS) -c $< -o $@
 $(BUILD)/$(EXAMPLE)-main.o: examples/$(EXAMPLE)/main.c jac-uart.h $(COMMON)/jac-client.h $(COMMON)/jac-client-values.h $(COMMON)/jac-client-strings.h $(COMMON)/jac-client-keywords.h | $(BUILD)
 	$(AVR_CC) $(CPPFLAGS) $(CFLAGS) -c $< -o $@
-$(BUILD)/jlog-avr-main.o: TWI.h examples/jlog-avr/clock-core.h examples/jlog-avr/display-spi.h
+$(BUILD)/jlog-avr-main.o: TWI.h examples/jlog-avr/clock-core.h examples/jlog-avr/display-spi.h examples/jlog-avr/external-log.h
 $(BUILD)/display-spi.o: examples/jlog-avr/display-spi.c examples/jlog-avr/display-spi.h examples/jlog-avr/clock-core.h | $(BUILD)
+	$(AVR_CC) $(CPPFLAGS) $(CFLAGS) -c $< -o $@
+$(BUILD)/external-log.o: examples/jlog-avr/external-log.c examples/jlog-avr/external-log.h TWI.h | $(BUILD)
 	$(AVR_CC) $(CPPFLAGS) $(CFLAGS) -c $< -o $@
 $(BUILD)/clock-core.o: examples/jlog-avr/clock-core.c examples/jlog-avr/clock-core.h | $(BUILD)
 	$(AVR_CC) $(CPPFLAGS) $(CFLAGS) -c $< -o $@
@@ -127,6 +129,10 @@ test-jlog:
 	.build/test/jlog-test-compact
 	$(CC) $(HOST_FLAGS) -DJAC_CLIENT_COMPACT=1 -DJLOG_LIVE_DISPLAY=0 tests/jlog-test.c TWI.c examples/jlog-avr/clock-core.c examples/jlog-avr/display-spi.c $(COMMON)/jac-client-rx.c $(COMMON)/jac-client-tx.c $(COMMON)/jac-client-strings.c -o .build/test/jlog-test-stock
 	.build/test/jlog-test-stock
+	$(CC) $(HOST_FLAGS) tests/external-log-test.c examples/jlog-avr/external-log.c -o .build/test/external-log-test
+	.build/test/external-log-test
+	$(CC) $(HOST_FLAGS) -DJAC_CLIENT_COMPACT=1 tests/jlog-external-test.c TWI.c examples/jlog-avr/clock-core.c examples/jlog-avr/display-spi.c examples/jlog-avr/external-log.c $(COMMON)/jac-client-rx.c $(COMMON)/jac-client-tx.c $(COMMON)/jac-client-strings.c -o .build/test/jlog-external-test
+	.build/test/jlog-external-test
 
 # Verify compact TX/RX and AVR program-memory API on the host.
 test-compact:

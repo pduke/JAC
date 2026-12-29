@@ -129,6 +129,26 @@ The APK is signed with the local development debug key, not a production
 signing key. The application ID is `org.jac.console`. Do not commit local
 build outputs, APK signing keys, credentials or local SDK configuration.
 
+## Identifying a console build
+
+Open Connection / Device and read the version at the right of the Appearance
+heading. The development version is shared with Linux; it began at 0.0.0.42.
+The APK versionName is derived from `ConsoleVersion.java`; versionCode must
+increase monotonically for updates (currently 43).
+The default title and GETCONSOLE use the same version.
+
+## Application appearance (Phase 7)
+
+Select Application theme on the Connection / Device page. Normal, Dark,
+and High Contrast match Linux's operator options. The selection is
+local and persists across launches; there is no reconnection or required
+firmware change. See [GUI theme details](GUI.md#operator-application-themes-phase-7).
+
+Phase 7 host regression: 95 screen/allocation, theme preference/color
+checks, 445 protocol, 473 TCP/stream/session, 24 blocking-stream, and
+214 USB settings checks passed using Java 21 source/target 17. This is
+not a native Android SDK build or physical rendering test.
+
 ## Connect to an existing Linux client
 
 On a Linux host with the current JAC development library installed:

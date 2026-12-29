@@ -2,9 +2,10 @@
 # JAC - Paul Duke - MIT
 set -euo pipefail
 cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.."
-files=(consoles/Linux/.build/packages/jac-console_1.0.0_{amd64,arm64}.deb
+console_version=$(sed -n 's/^#define JAC_RELEASE_VERSION "\([^"]*\)".*/\1/p' consoles/Linux/jac-version.h)
+files=(consoles/Linux/.build/packages/jac-console_${console_version}_{amd64,arm64}.deb
        libraries/Linux/.build/packages/jac-client-dev_1.0.0_{amd64,arm64,armhf}.deb
-       consoles/Linux/.build/packages/jac-console-source-1.0.0.tar.gz
+       consoles/Linux/.build/packages/jac-console-source-${console_version}.tar.gz
        libraries/Linux/.build/packages/jac-client-source-1.0.0.tar.gz
        downloads/JACClient-{AVR,Arduino}.zip)
 mkdir -p .build

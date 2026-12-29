@@ -90,7 +90,7 @@ A native Debian package can now be generated from the repository root:
 ```bash
 sudo apt install dpkg-dev
 make -C consoles/Linux deb
-sudo apt install ./consoles/Linux/.build/packages/jac-console_1.0.0_amd64.deb
+sudo apt install ./consoles/Linux/.build/packages/jac-console_0.0.0.43_amd64.deb
 ```
 
 The build requires the Linux development dependencies listed above (including
@@ -151,6 +151,34 @@ calculator is working on the classic Nano, Pico 2 W and ESP32; physical Uno
 testing remains open. Linux calculator TCP demonstrations have passed on seven
 systems. Distribution integration and clean-system acceptance remain pending
 before public release.
+
+## Identifying a console build
+
+The Linux and Android consoles share a development version, initially
+**0.0.0.42**. Increment the fourth number for each new development console
+revision, not each local recompilation. JAC 1.0 remains the intended first
+production release. The installed version appears at the right of the Appearance
+heading on the Configuration / Connection & Device page, in the default title, in GETCONSOLE,
+and on Linux with `jac --version`. Linux console packages and the Android
+APK versionName also use this number.
+
+Update the Linux `jac-version.h` and Android `ConsoleVersion.java` together
+and increment the Android versionCode monotonically. Run
+`make -C consoles/Linux test-version` to check agreement.
+
+## Application appearance
+
+Both native consoles offer an operator-selected **Application theme** in
+Configuration / Connection & Device: **Normal**, **Dark**, and **High Contrast**. Normal retains the previous native appearance. The
+preference is local to each console, is remembered across launches, and
+changes the application page immediately without reconnecting or rebuilding
+the client screen. Explicit client FGCOLOR, BGCOLOR and BORDERCOLOR take
+precedence; DEFAULT inherits the selected console theme. Other console
+pages keep their native appearance. The Linux application content also
+has an eight-pixel inset on all four sides, including live and developer
+screens. Momentary application buttons have a small gap, increased vertical
+padding and semibold text, closer to the Android presentation. No client firmware, Compact representation or protocol changes
+are required. See [appearance acceptance tests](tests/linux-presentation-test.md#application-appearance).
 
 ## Platform testing
 

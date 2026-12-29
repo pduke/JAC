@@ -28,17 +28,19 @@ make -C consoles/Linux deb-arm64
 
 The compiler runs natively on AMD64, using the sysroot's ARM64 headers and libraries. The package builder uses sudo only to stage the executable temporarily inside the sysroot and run the target's `dpkg-shlibdeps` via QEMU/chroot, so dependency versions come from the target database. Temporary files are removed afterward. Host pkg-config settings are isolated for both builds. The sysroot setup and a small GTK/cJSON cross-compiled program were verified on paul-i5, followed by a successful full JAC ARM64 cross-build. The sysroot is reusable for other ARM64 projects. QEMU user-mode emulation is invoked automatically by the host kernel through binfmt_misc; check `/proc/sys/fs/binfmt_misc/qemu-aarch64` if chroot execution fails. The sysroot shares the host kernel and is not a security sandbox.
 
-The ARM64 package is `consoles/Linux/.build/packages/jac-console_1.0.0_arm64.deb`. Package builds use separate architecture-specific object directories and do not replace the development `./jac`. Both packages can coexist. Test on Raspberry Pi OS before distribution.
+The ARM64 package is `consoles/Linux/.build/packages/jac-console_0.0.0.43_arm64.deb`. Package builds use separate architecture-specific object directories and do not replace the development `./jac`. Both packages can coexist. Test on Raspberry Pi OS before distribution.
 
 On AMD64:
 
 ```sh
-dpkg-deb -I consoles/Linux/.build/packages/jac-console_1.0.0_amd64.deb
-dpkg-deb -c consoles/Linux/.build/packages/jac-console_1.0.0_amd64.deb
-sudo apt install ./consoles/Linux/.build/packages/jac-console_1.0.0_amd64.deb
+dpkg-deb -I consoles/Linux/.build/packages/jac-console_0.0.0.43_amd64.deb
+dpkg-deb -c consoles/Linux/.build/packages/jac-console_0.0.0.43_amd64.deb
+sudo apt install ./consoles/Linux/.build/packages/jac-console_0.0.0.43_amd64.deb
 /usr/bin/jac
 ```
 
+Run `/usr/bin/jac --version` to identify the installed binary without starting GTK.
+The number at the right of the Appearance heading in Configuration identifies the actual running console.
 The executable, desktop launcher, icons and license are system-wide. Existing per-user JAC settings are not changed. If you previously ran `assets/install-launcher.sh`, its per-user desktop entry takes precedence over the system entry and may launch the development binary instead. Rename that entry to a filename not ending in `.desktop` before testing the packaged launcher (restore it later if desired):
 
 ```sh
@@ -79,7 +81,7 @@ No official release has been approved.
 ## Portable source distribution
 
 Run `make -C consoles/Linux dist-source` from the project root to generate
-`jac-console-source-1.0.0.tar.gz` and its SHA256 checksum in the component
+`jac-console-source-0.0.0.43.tar.gz` and its SHA256 checksum in the component
 `.build/packages/` directory. The archive preserves required source paths,
 includes the license, build instructions and protocol, and excludes compiled
 outputs. Extract it and read its top-level README.md. No Git checkout required.
