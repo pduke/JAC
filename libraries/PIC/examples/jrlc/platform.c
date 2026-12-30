@@ -1,4 +1,4 @@
-/* JAC - Paul Duke - MIT. PIC16F18446 EUSART1, Timer0 and SMT1 RC timing. */
+/* JAC - Paul Duke - MIT. PIC16F18446 two-terminal resistance bench test. */
 #include <xc.h>
 #include "platform.h"
 #include "jac-client.h"
@@ -12,6 +12,8 @@
 
 #define UART_DIV ((F_CPU + 2UL*JAC_PIC_BAUD)/(4UL*JAC_PIC_BAUD)-1UL)
 #define RX_MASK 127u
+#define TEST_MASK 0xfcu
+static uint8_t active_source;
 static volatile uint8_t rx[128], head, tail, poison, dropping;
 static volatile uint16_t epoch;
 
@@ -46,19 +48,20 @@ void platform_init(void)
     /* Same internal clock selection as the verified heartbeat. */
     OSCFRQ = 0x06;
     OSCCON1 = 0x60;
-    /* Keep the LED off; neither ICSP pin becomes an output. */
+    /* LED on RA2 (pin 17), with resistor to real GND, not RC0. */
     ANSELA &= (uint8_t)~0x04;
-    ANSELC &= (uint8_t)~0x01;
-    LATA &= (uint8_t)~0x04; LATC &= (uint8_t)~0x01;
-    TRISA &= (uint8_t)~0x04; TRISC &= (uint8_t)~0x01;
-    /* Physical pin 12 RB5 = RX, pin 13 RB4 = TX. */
+    LATA &= (uint8_t)~0x04; TRISA &= (uint8_t)~0x04;
+    /* Physical 12 RB5 RX, 13 RB4 TX. All TP GPIO start high-Z. */
+    TRISC |= TEST_MASK;
+    LATC &= (uint8_t)~TEST_MASK;
+    ANSELC |= TEST_MASK;
+    WPUC &= (uint8_t)~TEST_MASK;
     ANSELB &= (uint8_t)~0x30;
-    TRISB |= 0x20; LATB |= 0x10;
+    TRISB |= 0x30; LATB |= 0x10; WPUB &= (uint8_t)~0x30;
     PPSLOCK=0x55; PPSLOCK=0xaa; PPSLOCKbits.PPSLOCKED=0;
     RX1PPS=0x0d; RB4PPS=0x0f;
-    SMT1WINPPS=0x14; /* RC4 digital pad starts the SMT */
-    RC4PPS=0; RC5PPS=0; /* GPIO latches, not peripheral outputs */
-    PPSLOCK=0x55; PPSLOCK=0xaa; PPSLOCKbits.PPSLOCKED=1;
+    RC2PPS=0; RC3PPS=0; RC4PPS=0; RC5PPS=0;
+    RC6PPS=0; RC7PPS=0;
     TRISB &= (uint8_t)~0x10;
     BAUD1CON = 0x08; /* BRG16 */
     TX1STA = 0x24;   /* TXEN, BRGH, asynchronous */
@@ -72,38 +75,9 @@ void platform_init(void)
     PIR0 &= (uint8_t)~0x20;
     PIE0 |= 0x20;
     T0CON0=0x90;
-    /* RC4 pin 6 drives the 1k + Rx; RC3 pin 7 senses C to ground. */
-    /* RC5 pin 5: independent discharge through 460.2 ohms.
-       Latch is LOW for discharge, HIGH for precharge; analog mode disables its digital receiver
-       during charging. Weak pull-ups off; no peripheral output. */
-    LATC &= (uint8_t)~0x30;
-    ANSELC = (ANSELC & (uint8_t)~0x10) | 0x28;
-    WPUC &= (uint8_t)~0x38;
-    TRISC = (TRISC | 0x08) & (uint8_t)~0x30;
-    /* DAC reference is AVDD/AVSS, code 20/32, internal output only.
-       Comparator + = DAC, - = RC3, invert to get rising threshold edge. */
-    DAC1CON1=20;
-    DAC1CON0=0x80;
-    CM1CON0=0;
-    CM1CON1=0;
-    CM1PCH=5;
-    CM1NCH=3;
-    CM1CON0=0x90;
-    /* SMT time-of-flight: window RC4 via PPS, signal C1OUT.
-       Fosc/4 = 8 MHz, no prescale. Single capture, stop at period. */
-    SMT1CON0=0;
-    SMT1CON1=0x06;
-    SMT1CLK=0;
-    SMT1WIN=0;
-    SMT1SIG=0x0f;
-    SMT1PRL=0xff; SMT1PRH=0xff; SMT1PRU=0xff;
-    PIE8 &= (uint8_t)~7;
-    PIR8 &= (uint8_t)~7;
-    SMT1CON0=0xa0;
-    /* ADC is used only before timing, to confirm discharge. */
-    ADPCH=0x13;
     ADREF=0;
-    ADCON0=0x94; /* on, FRC, right justified, single conversion */
+    ADCLK=31; /* Fosc / (2 * (31 + 1)) = 500 kHz at 32 MHz */
+    ADCON0=0x84; /* on, Fosc-derived clock, right justified */
     INTCON |= 0xc0;
 }
 static uint16_t timer0_count(void)
@@ -137,57 +111,99 @@ int jac_write(uint8_t ch)
     return 0;
 }
 
-void rc_stop(void)
+
+static void delay_us(uint32_t us)
 {
-    SMT1CON1=0x06;
-    LATC &= (uint8_t)~0x30; /* excitation LOW, discharge latch LOW */
-    TRISC &= (uint8_t)~0x30; /* restore RC4 LOW and RC5 sink */
-}
-void rc_precharge(void)
-{
-    SMT1CON1=0x06;
-    TRISC |= 0x10; /* float RC4: unknown resistance cannot load precharge */
-    LATC |= 0x20;  /* RC5 drives HIGH via 460.2 ohm resistor */
-    TRISC &= (uint8_t)~0x20;
-}
-void rc_start(void)
-{
-    TRISC |= 0x20; /* release discharge path before exciting RC4 */
-    SMT1CON1=0x06;
-    /* Silicon errata: disable SMT while manually writing its counter. */
-    SMT1CON0=0x20;
-    SMT1TMRL=0; SMT1TMRH=0; SMT1TMRU=0;
-    PIR8 &= (uint8_t)~7;
-    SMT1CON0=0xa0;
-    SMT1CON1=0x86; /* arm; window must still be low */
-    /* Allow SMT input synchronizer to arm before the rising GPIO edge. */
     uint32_t t=platform_ticks();
-    while (platform_ticks()-t<4u) {}
-    LATC |= 0x10;
+    while (platform_ticks()-t<us) {}
 }
-int rc_capture(uint32_t *ticks)
+void probe_idle(void)
 {
-    if (PIR8 & 2) {
-        SMT1CON1=0x06;
-        *ticks=((uint32_t)SMT1CPRU<<16) |
-               ((uint32_t)SMT1CPRH<<8) | SMT1CPRL;
-        return 1;
+    /* Drop the limited source before releasing the low-side return. */
+    if (active_source) {
+        LATC &= (uint8_t)~active_source;
+        delay_us(2000);
+        active_source=0;
     }
-    if (PIR8 & 1) return -1;
-    return 0;
+    TRISC |= TEST_MASK;
+    LATC &= (uint8_t)~TEST_MASK;
+    LATA &= (uint8_t)~0x04;
 }
-int rc_adc(void)
+static int adc_sample(void)
 {
-    /* ADC sample only outside timed charge; allow acquisition. */
-    uint32_t t=platform_ticks();
-    while (platform_ticks()-t<40u) {}
+    delay_us(150);
     ADCON0 |= 1;
-    t=platform_ticks();
+    uint32_t t=platform_ticks();
     while (ADCON0 & 1) {
-        if (platform_ticks()-t>2000u) {
-            ADCON0=0x94;
-            return -1;
+        if (platform_ticks()-t>2000UL) {
+            ADCON0=0x84; return -1;
         }
     }
-    return ((uint16_t)ADRESH<<8)|ADRESL;
+    return (int)(uint16_t)(((uint16_t)ADRESH<<8)|ADRESL);
+}
+static int adc(uint8_t channel)
+{
+    ADPCH=channel;
+    return adc_sample();
+}
+static int adc_trace(uint8_t channel,uint16_t *values)
+{
+    ADPCH=channel; /* select exactly once for each group */
+    for (uint8_t i=0;i<TRACE_COUNT;i++) {
+        int v=adc_sample();
+        if (v<0) return -1;
+        values[i]=(uint16_t)v;
+    }
+    return 0;
+}
+int probe_read(uint8_t range, uint8_t reverse, Probe *p, ProbeTrace *trace)
+{
+    /* Resistance-only prototype: test discharged, out-of-circuit resistors.
+       Never drive the two direct measurement pins against one another. */
+    probe_idle();
+    LATA |= 0x04;
+    TRISC &= (uint8_t)~0x50u; /* both 673-ohm pins low */
+    delay_us(3000);
+    int a=adc(0x13), b=adc(0x12);
+    if (a<0 || b<0) { probe_idle(); return -1; }
+    if (a>4 || b>4) { probe_idle(); return -2; }
+    TRISC |= TEST_MASK;
+    /* TP1 RC3, TP2 RC2; source on RC4/RC5 or RC6/RC7. */
+    uint8_t sink=reverse?0x08u:0x04u;
+    uint8_t source=reverse?(range?0x80u:0x40u):(range?0x20u:0x10u);
+    uint8_t src_ch=reverse?(range?0x17u:0x16u):(range?0x15u:0x14u);
+    TRISC &= (uint8_t)~sink;
+    LATC |= source;
+    active_source=source;
+    TRISC &= (uint8_t)~source;
+    delay_us(range?10000UL:1500UL);
+    /* Actual pad voltage of source AND return removes GPIO drop. */
+    int status=adc_trace(src_ch,trace->source);
+    if (!status) status=adc_trace(reverse?0x12u:0x13u,trace->high);
+    if (!status) status=adc_trace(reverse?0x13u:0x12u,trace->low);
+    probe_idle();
+    if (status) return -1;
+    /* Preserve single-reading calculation; no filtering or averaging. */
+    p->source=trace->source[0]; p->high=trace->high[0]; p->low=trace->low[0];
+    return 0;
+}
+
+int probe_references(ProbeTrace *trace)
+{
+    /* Same ADC reference and clock as the resistance measurements.
+       No external pin is driven. Keep the activity LED state comparable. */
+    probe_idle();
+    LATA |= 0x04;
+    FVRCON=0x81; /* FVR enabled, ADC buffer 1x = 1.024 V */
+    delay_us(5000); /* RDY is not a reliable settling indication on this part */
+    int status=adc_trace(0x3eu,trace->source); /* FVR buffer 1 */
+    if (!status) {
+        FVRCON=0x82; /* ADC buffer 2x = 2.048 V */
+        delay_us(5000);
+        status=adc_trace(0x3eu,trace->high);
+    }
+    if (!status) status=adc_trace(0x3bu,trace->low); /* internal AVSS */
+    FVRCON=0;
+    probe_idle();
+    return status;
 }

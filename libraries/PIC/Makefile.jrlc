@@ -1,4 +1,4 @@
-# JAC - Paul Duke - MIT. PIC16 RC timing instrumentation.
+# JAC - Paul Duke - MIT. PIC16 component-test instrumentation.
 XC8 ?= /opt/microchip/xc8/v4.00/bin/xc8-cc
 PIC16_DFP ?= $(shell find /opt/microchip/packs/PIC16F1xxxx_DFP -mindepth 2 -maxdepth 2 -type d -name xc8 2>/dev/null | sort -V | tail -1)
 OPT ?= -Os
