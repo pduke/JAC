@@ -207,3 +207,110 @@ int probe_references(ProbeTrace *trace)
     probe_idle();
     return status;
 }
+
+/* First C bench test, known unpowered nonpolar capacitor ONLY.
+ * Forward charge via RC4 / 673 or RC5 / 467.9 k; RC2 is the return.
+ * Discharge through 673-ohm resistance, never short a capacitor
+ * directly using two GPIO output drivers. */
+static int cap_discharge(uint16_t *high,uint16_t *low,uint8_t grounded)
+{
+    /* After a forward charge retain the existing TP2 ground until TP1
+     * has drained through 673 ohms. Floating the return prematurely
+     * could push the low terminal below ground. */
+    if(!grounded) probe_idle();
+    LATA |= 0x04;
+    TRISC &= (uint8_t)~(grounded?0x10u:0x50u);
+    uint32_t start=platform_ticks();
+    do {
+        int a=adc(0x13), b=adc(0x12);
+        if(a<0 || b<0) { probe_idle(); return -1; }
+        *high=(uint16_t)a; *low=(uint16_t)b;
+        if(a<=4 && b<=4) { probe_idle(); return 0; }
+    } while(platform_ticks()-start<1000000UL);
+    probe_idle(); return -2;
+}
+/* Condition via the low resistor, with a known discharged capacitor.
+ * Keep the return grounded for both charge and subsequent drain. */
+static int cap_condition(CapProbe *p)
+{
+    uint16_t low;
+    LATC &= (uint8_t)~0x14u;
+    TRISC &= (uint8_t)~0x14u; /* RC4 source low, RC2 return low */
+    LATA |= 0x04;
+    uint32_t start=platform_ticks();
+    LATC |= 0x10u; active_source=0x10u;
+    int rc=-4;
+    do {
+        int v=adc(0x13);
+        if(v<0) { rc=-1; break; }
+        p->pre_adc=(uint16_t)v;
+        if(v>=4090) { rc=0; break; } /* >99.8% of ADC full scale */
+    } while(platform_ticks()-start<1000000UL);
+    p->pre_us=platform_ticks()-start;
+    /* Even an incomplete or faulted precharge must be discharged. */
+    LATC &= (uint8_t)~0x10u; active_source=0;
+    start=platform_ticks();
+    int drained=cap_discharge(&p->pre_drain_adc,&low,1);
+    p->pre_drain_us=platform_ticks()-start;
+    if(drained) return drained;
+    return rc;
+}
+int probe_capacitance(uint8_t range,CapProbe *p)
+{
+    if(range>1u) return -1;
+    uint8_t source=range?0x20u:0x10u;
+    uint8_t source_pps=range?0x15u:0x14u;
+    uint16_t low;
+    int rc=cap_discharge(&p->initial_high,&p->initial_low,0);
+    if(rc) return rc;
+    rc=cap_condition(p);
+    if(rc) return rc;
+    /* Reuse the bench-proven comparator / time-of-flight settings.
+     * The selected source pad is a digital SMT window during capture; restore analog
+     * configuration before any later resistance measurement. */
+    ANSELC &= (uint8_t)~source;
+    SMT1WINPPS=source_pps;
+    if(SMT1WINPPS!=source_pps) { ANSELC |= source; return -1; }
+    TRISC &= (uint8_t)~(source|0x04u); /* source held low, TP2 low */
+    LATA |= 0x04;
+    DAC1CON1=20;
+    DAC1CON0=0x80; /* internal DAC, AVDD / AVSS */
+    CM1CON0=0; CM1CON1=0;
+    CM1PCH=5; CM1NCH=3; /* DAC vs RC3 (TP1) */
+    CM1CON0=0x90; /* inverted comparator: rising edge on charge */
+    delay_us(100);
+    SMT1CON0=0;
+    SMT1CON1=0x06; /* time of flight, single acquisition */
+    SMT1CLK=0; SMT1WIN=0; SMT1SIG=0x0f; /* Fosc/4, PPS, C1OUT */
+    SMT1PRL=0xff; SMT1PRH=0xff; SMT1PRU=0xff;
+    SMT1TMRL=0; SMT1TMRH=0; SMT1TMRU=0;
+    PIE8 &= (uint8_t)~7; PIR8 &= (uint8_t)~7;
+    SMT1CON0=0xa0; SMT1CON1=0x86;
+    delay_us(4);
+    uint32_t start=platform_ticks();
+    LATC |= source;
+    active_source=source;
+    rc=-3;
+    do {
+        if(PIR8 & 2) {
+            p->ticks=((uint32_t)SMT1CPRU<<16) |
+                     ((uint32_t)SMT1CPRH<<8) | SMT1CPRL;
+            rc=0; break;
+        }
+        if(PIR8 & 1) break;
+    } while(platform_ticks()-start<2200000UL);
+    SMT1CON1=0x06; SMT1CON0=0;
+    CM1CON0=0; DAC1CON0=0;
+    /* ADC read is deliberately after capture; not part of timing. */
+    if(!rc) {
+        int v=adc(0x13);
+        if(v<0) rc=-1; else p->charged_adc=(uint16_t)v;
+    }
+    /* End the excitation before selecting the discharge path. */
+    LATC &= (uint8_t)~source;
+    TRISC |= source; active_source=0;
+    ANSELC |= source;
+    int drained=cap_discharge(&p->drained_adc,&low,1);
+    if(drained) return drained;
+    return rc;
+}

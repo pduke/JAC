@@ -10,6 +10,16 @@
 typedef struct { uint16_t source, high, low; } Probe;
 #define TRACE_COUNT 10u
 typedef struct { uint16_t source[TRACE_COUNT], high[TRACE_COUNT], low[TRACE_COUNT]; } ProbeTrace;
+typedef struct {
+    uint32_t ticks, pre_us, pre_drain_us;
+    uint16_t initial_high, initial_low, charged_adc, drained_adc;
+    uint16_t pre_adc, pre_drain_adc;
+} CapProbe;
+/* 0=captured, -1=ADC/routing fault, -2=not discharged, -3=capture timeout, -4=precharge timeout. */
+int probe_capacitance(uint8_t range,CapProbe *p);
+uint32_t jrlc_cap_pf(uint32_t ticks,uint8_t range);
+uint32_t jrlc_cap_correct(uint32_t pf,uint8_t range);
+uint16_t jrlc_cap_code(uint32_t pf);
 void platform_init(void);
 uint32_t platform_ticks(void);
 void probe_idle(void);

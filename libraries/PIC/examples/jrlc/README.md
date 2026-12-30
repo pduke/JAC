@@ -1,9 +1,9 @@
 # JRLC – two-terminal component tester
 
-Engineering prototype jrlc-22, December 29, 2026. This replaces the
+Engineering prototype jrlc-28, December 30, 2026. This replaces the
 previous RC-timing resistance design. Resistance is the first bench
-validation; capacitance, inductance and automatic component identification
-are not implemented yet.
+validation; a first manual capacitance experiment is included. Inductance
+and automatic component identification are not implemented yet.
 
 ## Attribution and scope
 
@@ -39,9 +39,15 @@ Actual reference resistors measured on a Fluke 179:
 No old RC capacitors or range resistors remain installed. TP1 and TP2 are
 not power rails.
 
-**For this prototype, connect only unpowered, out-of-circuit resistors.**
+**For this prototype, connect only unpowered, out-of-circuit resistors or
+fully discharged small nonpolar capacitors in capacitance mode. A known
+10 uF tantalum is also suitable only with a verified voltage rating of at
+least 6.3 V and its positive lead at TP1. Never use resistance or continuous
+resistance mode on polarized capacitors.**
 The direct test inputs do not have overvoltage protection. Do not connect
 charged capacitors, inductors, powered circuits or external voltage sources.
+Use the Fluke to verify the capacitor is discharged before inserting it.
+Stop continuous resistance mode before connecting a capacitor.
 The initial low-voltage check is not hardware protection. Keep the DUT
 disconnected during programming and while the old firmware is present.
 
@@ -243,3 +249,207 @@ The continuous acquisition and reporting behavior was demonstrated
 on real hardware; the measurement method and firmware are unchanged
 by this documentation update. Capacitance and inductance are still
 unimplemented. Only unpowered out-of-circuit resistors should be tested.
+
+## jrlc-23 — first capacitance bench test (December 30, 2026)
+
+No wiring changes. Keep the LD1086V33 supply and current reference
+resistors. Resistance measurement, ADC timing and calibration are unchanged.
+Use a known, fully discharged, out-of-circuit 100 nF nonpolar ceramic
+capacitor (104) with its value independently measured by the Fluke 179.
+Do not yet test electrolytics, inductors, or charged components.
+
+The separate Measure capacitance button is a manual experiment; stop
+continuous resistance mode before connecting the capacitor. TP1 is the
+positive charge node and TP2 the return. Initially discharge through
+the two 673-ohm paths and confirm both ADC values <= 4. Then hold TP2
+(pin 14 / RC2) low and drive TP1 from pin 5 (RC5) through 467900 ohms.
+The existing comparator configuration (DAC code 20 on a 5-bit DAC,
+AVDD/AVSS reference, comparator negative input RC3) makes a rising
+threshold at 20/32 of VDD. The SMT time-of-flight capture is armed
+before RC5 rises, using RC5 as window via PPS and C1OUT as signal,
+nominal 8 MHz. Same peripheral configuration as the previous physically
+tested RC timing experiment. ADC is not polled during the timed charge.
+
+    t = -R*C*ln(1 - 20/32) = 0.980829253 * R*C
+    C(pF) = ticks * 0.2723726886  (R=467900 ohms, 8 MHz)
+
+Expected for ideal 100 nF: 367144 ticks / 45.893 ms.
+The provisional integer coefficient is 2724/10000 pF per tick, evaluated
+without 32-bit overflow. No calibration for capacitor fixture parasitics,
+comparator offset, DAC tolerance, oscillator frequency or residual charge
+has yet been applied. Display estimates in nF; log raw ticks, initial ADC,
+post-capture ADC and drain ADC, and calculated pF. The post-capture ADC
+is read after the timed event and is not itself the threshold measurement.
+
+The 24-bit SMT bounds capture to about 2.097 s; a separate 2.2 s software
+timeout handles missing capture. After capture or timeout, disable charge,
+retain the TP2 ground during discharge through TP1's 673-ohm resistor,
+verify both nodes low, then release all test pins and restore ADC pin
+configuration. The pre/post-discharge check has its own 1 s deadline.
+If discharge fails, disconnect only after safely verifying capacitor
+voltage; the software check is not hardware overvoltage protection.
+
+Start with repeated 104 readings and a bare-fixture measurement for
+parasitic baseline. No automatic capacitance range selection, open/short
+classification, bin identification, averaging or continuous capacitance
+mode yet. The high range is not appropriate for measuring large caps.
+Host tests check conversion arithmetic, overflow bounds, separate C
+action, timeout/fault reporting and resistance regression in both
+protocols. The XC8 build and physical capacitance test are pending.
+
+## jrlc-24 — inconsistent pF report
+
+First physical capacitance test, Fluke 103 nF ceramic, reversed between
+readings. Capture and discharge worked. Raw readings from jrlc-23:
+
+| SMT ticks | Post-capture ADC | Reported pF | Expected pF with old coefficient |
+|---:|---:|---:|---:|
+| 392617 | 2562 | 107935 | 106949 |
+| 397793 | 2561 | 107935 | 108359 |
+
+Both reported pF readings were identical despite different capture values.
+Host calculation was correct; the target cause is not established. Change
+only foreground arithmetic/reporting: capture and derived pF are saved
+separately in static volatile snapshots before any logging, and the
+conversion uses a Q16 coefficient 17850/65536 (0.2723693848 pF per tick).
+Split at 16 bits, multiply and shift rather than divide. It agrees with
+the theoretical coefficient to about 0.0012%, and cannot overflow for
+valid 24-bit inputs.
+
+Replay the two actual captured values in host tests, including display and
+log output: 106937 pF and 108347 pF, respectively. No acquisition, range,
+hardware, timing or calibration changes. The raw estimates are about
+3.8% and 5.2% above the Fluke reference; repeatability and absolute error
+need measurement after the reporting discrepancy is resolved. Compact and
+Verbose tests passed; XC8 build and repeat measurement pending.
+
+## jrlc-25 — second capacitance range (manual comparison)
+
+Physical jrlc-24 tests, all on 467.9 kohms and without calibration:
+
+| Fluke 179 | JRLC pF (in measurement order) |
+|---|---|
+| 103 nF | 106160, 105485, 105301, 105336, 105320 |
+| Empty fixture | 42, 42, 42, 41 |
+| 11 nF | 10572, 10467, 10481, 10471, 10444 |
+| 914 nF (105 nominal) | 1145657, 1038486, 1029725, 1024108, 1024070, 1024023 |
+
+The inconsistent arithmetic report in jrlc-23 is resolved in these tests.
+The 914 nF component settles at approximately 1.024 uF, about 12% above
+the Fluke reference. The large first-sample excursion and slow convergence
+also warrant investigation. Neither a gain calibration nor open-fixture
+subtraction has been applied. The Fluke 179's capacitance resolution is
+1 nF and its best specified accuracy is +/- (1.2% + 2 counts); see
+https://www.fluke.com/en-us/product/electrical-testing/digital-multimeters/fluke-179.
+Accuracy at small capacitances is not established by this meter comparison.
+
+Add two manual buttons, C: 680 ohms (measured 673 ohms) and C: 470k
+ohms (measured 467900 ohms). Same forward topology, threshold, discharge
+checks and SMT capture; select source RC4 or RC5 via PPS and restore
+the pin's analog configuration after capture. No hardware or resistance
+mode changes. The low-range uncorrected coefficient is 189.3657964 pF/tick
+(integer 189 plus Q16 fractional 23973/65536). All valid 24-bit results
+fit in uint32_t. Expected ideal 914 nF low-range capture ~4827 ticks
+(~603 us). Source/sink GPIO resistance and the nonzero return voltage
+can affect the low-range timing; it is intentionally not yet corrected.
+The post-capture ADC occurs after the conversion acquisition delay and
+will be further above the threshold on the fast range; it is not the
+captured threshold voltage.
+
+Use the same discharged nonpolar 105 capacitor, compare multiple low
+and high charge captures without changing any wiring. No averaging,
+conditioning, automatic range, or calibration changes. Compact and
+Verbose host tests passed, including low-range selection, arithmetic
+bounds, and resistance regression. XC8 and bench tests of this revision
+pending.
+
+## jrlc-26 — ADC-gated capacitor conditioning
+
+jrlc-25 physical comparison of the same nonpolar 105 capacitor
+(Fluke initially 914 nF), without moving it between JRLC ranges:
+
+- 673 ohms: 1042269, 1034505, 1033369, 1033369, 1032990 pF.
+- 467900 ohms: 1016742, 1009522, 1007575, 1004903, 1006366 pF.
+- Subsequent Fluke readings: 908, 909, 910, 913, 914 nF.
+
+The repeatable but different readings and drift with measurement
+history justify testing a consistent conditioning sequence. The cause
+of the disagreement has not been established; no calibration adjustment.
+
+For both manual capacitance ranges, after the existing initial verified
+discharge, hold TP2 grounded and charge through RC4/673 ohms until
+TP1 ADC reaches at least 4090 (over 99.8% of full scale). Switch RC4
+low and retain TP2 ground while discharging via 673 ohms until both
+ADC readings are <=4. Then perform exactly one existing SMT measurement
+and its existing final discharge. The 1 s precharge and drain deadlines
+are fault limits, not fixed charge or discharge durations. An incomplete
+precharge still attempts a verified discharge before returning an error;
+no timed measurement follows a failed conditioning sequence. Log the
+actual precharge and pre-drain ADC readings and elapsed microseconds.
+No averaging, dropped measurement, new correction factor, wiring, ADC
+clock, comparator threshold or resistance-mode changes.
+
+Host Compact and Verbose tests passed, including precharge diagnostic
+fields and distinct timeout handling. Hardware-specific conditioning
+logic remains to be verified with XC8 and the 105 capacitor. Continue
+using only known, fully discharged, unpowered nonpolar capacitors;
+stop continuous resistance mode first.
+
+## jrlc-27 — calibrated low capacitance range and automatic selection
+
+jrlc-26 conditioning was physically successful and improved repeatability.
+Representative observed ranges (pF, no capacitance calibration):
+
+| Fluke | 673-ohm range | 467900-ohm range |
+|---|---:|---:|
+| 11 nF | 11362 (5 identical readings) | 10358–10381 |
+| 103 nF | 109643–110211 | 105181–105379 |
+| 914 nF | 1018409–1021439 | 988777–992764 |
+| 9.90 uF (tantalum) | 10496736–10510370 | SMT timeout as expected |
+
+The tantalum is polarized; for this bench test the rated voltage must be
+confirmed to be at least 6.3 V, positive lead at TP1, negative at TP2,
+fully discharged before connecting, with all resistance modes stopped.
+No reversing polarized capacitors. At 10 uF the high range needs about
+4.6 s, beyond the current 24-bit SMT capture limit.
+
+Low-range gain: multiply raw pF by 0.9425 (Q16 coefficient 61768,
+approximately 0.9425049), derived from the 9.90 uF Fluke reference and
+the approximately 10.504 uF result. High-range gain unchanged;
+subtract provisional 42 pF empty-fixture offset, clamp at zero.
+This is a bench correction, not traceable calibration; the 914 nF
+sample still has a larger discrepancy. The empty fixture was measured
+before conditioning, so verify the baseline again. Both raw and corrected
+pF are logged. As before, no averaging.
+
+Automatic C measurement first uses the low range. If the low capture
+is <=1000 ticks (roughly 178 nF corrected), repeat the conditioned
+measurement on the high range for finer timing resolution. Otherwise
+use the initial result directly. A failed measurement reports an
+error; it does not show a stale estimate. Manual buttons remain.
+The display uses pF, nF (tenths), or uF (hundredths), depending on
+magnitude; implied precision is not established accuracy. An open
+fixture near the baseline shows about zero pF, not a confirmed
+component identification. No continuous C mode or R/L/C detection yet.
+
+Compact and Verbose host tests passed for calibration arithmetic,
+clamping, range selection, formatting, timeout and existing R behavior.
+XC8 build and physical automatic range tests pending. No changes to
+platform timing, conditioning, pin wiring, or resistance calibration.
+
+## jrlc-28 — capacitor sorting codes
+
+Display a separate large suggested capacitor bin, derived from the
+calibrated final measurement using nearest E12 nominal value (lower
+on ties), with conventional three-digit pF marking. Examples:
+102 = 1 nF, 103 = 10 nF, 104 = 100 nF, 105 = 1 uF, 106 = 10 uF;
+472 = 4.7 nF, 226 = 22 uF. Below 10 pF, show the measurement but
+no suggested bin, since fixture parasitics can dominate there.
+This is a sorting suggestion, not a guaranteed original marking,
+tolerance, dielectric or voltage rating. Log the code only for the
+final selected capacitance range. Clear stale codes on faults or
+when switching to resistance/ADC measurements. No changes to
+measurement, conditioning, calibration, wiring or auto-range policy.
+Host tests passed for code selection, decade rollover, tie breaking,
+fractional/preferred values, limits, final UI/log and previous behavior.
+Target build and bench UI validation pending.
