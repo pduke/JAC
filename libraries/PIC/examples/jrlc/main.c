@@ -1,18 +1,18 @@
-/* JAC - Paul Duke - MIT. jrlc-28: resistance and first capacitance bench test.
+/* JAC - Paul Duke - MIT. jrlc-34: resistance and first capacitance bench test.
  * Measurement topology inspired by the AVR TransistorTester of Markus
  * Frejek and Karl-Heinz Kübbeler; this implementation is independently written.
  */
 #include "platform.h"
 #include "jac-client.h"
 #include <stdbool.h>
-enum { STATUS=1, RESULT=2, BIN=3, CAP_RESULT=4, CAP_BIN=5, MEASURE=110, AUTO=111, ADC_TEST=112, TRACE=113, CAP_MEASURE=114, CAP_LOW=115, CAP_AUTO=116 };
-static bool ready, paint_pending, request, reference_request, trace_request, cap_request;
+enum { STATUS=1, RESULT=2, BIN=3, CAP_RESULT=4, CAP_BIN=5, L_RESULT=6, L_DCR=7, MEASURE=110, AUTO=111, ADC_TEST=112, TRACE=113, CAP_MEASURE=114, CAP_LOW=115, CAP_AUTO=116, L_MEASURE=117, L_LOW=118, L_DIAGNOSTIC=119 };
+static bool ready, paint_pending, request, reference_request, trace_request, cap_request, l_request;
 static bool auto_mode, toggle_pending;
-static uint8_t cap_range;
+static uint8_t cap_range, ind_range;
 static uint32_t last_probe, last_completed;
 #define AUTO_GAP_US 500000UL
 enum { ST_READY, ST_MEASURE, ST_COMPLETE, ST_CONTINUOUS, ST_OPEN,
-       ST_AUTO_OPEN, ST_DRAIN, ST_ADC, ST_INVALID, ST_STOPPED, ST_REF, ST_REF_OK, ST_REF_ERR, ST_CAP, ST_CAP_OK, ST_CAP_TIMEOUT, ST_CAP_PRE_TIMEOUT };
+       ST_AUTO_OPEN, ST_DRAIN, ST_ADC, ST_INVALID, ST_STOPPED, ST_REF, ST_REF_OK, ST_REF_ERR, ST_CAP, ST_CAP_OK, ST_CAP_TIMEOUT, ST_CAP_PRE_TIMEOUT, ST_L, ST_L_OK, ST_L_TIMEOUT, ST_L_LOW, ST_L_INVALID, ST_L_DIAG };
 static uint8_t last_status;
 
 static char buf[96];
@@ -20,13 +20,15 @@ static ProbeTrace trace;
 /* Keep the captured and converted values independent of the foreground
  * formatting scratch/automatic variables on XC8. */
 static CapProbe cap;
+static IndProbe ind;
+static uint32_t ind_uh, ind_dcr;
 static volatile uint32_t cap_ticks, cap_raw_pf, cap_pf;
 static void send(void) { jac_send(); }
 static void line(void) { jac_newline(); send(); }
 static void centered(uint16_t id,const char *s)
 {
     jac_addtext(id,s); jac_weight(1); jac_gravity(JAC_CENTER);
-    if(id==RESULT || id==BIN || id==CAP_RESULT || id==CAP_BIN) jac_size(JAC_LARGE);
+    if(id==RESULT || id==BIN || id==CAP_RESULT || id==CAP_BIN || id==L_RESULT || id==L_DCR) jac_size(JAC_LARGE);
     send(); line();
 }
 static void set(uint16_t id,const char *s) { jac_settext(id,s); send(); }
@@ -50,6 +52,12 @@ static void status(uint8_t code)
     case ST_CAP: set(STATUS,"Measuring capacitance..."); break;
     case ST_CAP_OK: set(STATUS,"Capacitance test complete"); break;
     case ST_CAP_PRE_TIMEOUT: set(STATUS,"Capacitor precharge timeout"); break;
+    case ST_L: set(STATUS,"Measuring inductance timing..."); break;
+    case ST_L_OK: set(STATUS,"Inductance test complete"); break;
+    case ST_L_DIAG: set(STATUS,"DAC 26 diagnostic complete - see log"); break;
+    case ST_L_LOW: set(STATUS,"L below timing range"); break;
+    case ST_L_INVALID: set(STATUS,"L ADC / threshold out of range"); break;
+    case ST_L_TIMEOUT: set(STATUS,"L capture timeout / range"); break;
     case ST_CAP_TIMEOUT: set(STATUS,"Capacitance timeout / range"); break;
     default: set(STATUS,"Ready - unpowered components only"); break;
     }
@@ -142,6 +150,12 @@ static void paint(void)
     jac_addbutton(CAP_MEASURE,"C: 470k ohms"); jac_weight(1); send(); line();
     centered(0,"Capacitance estimate"); centered(CAP_RESULT,"--");
     centered(0,"Nearest capacitor code (E12)"); centered(CAP_BIN,"--");
+    centered(0,"L test (diode fitted)");
+    jac_addbutton(L_MEASURE,"L: 680 ohms"); jac_weight(1); send();
+    jac_addbutton(L_LOW,"L: 330 ohms"); jac_weight(1); send(); line();
+    jac_addbutton(L_DIAGNOSTIC,"L: 330 ohms, DAC 26 test"); jac_weight(1); send(); line();
+    centered(0,"Inductance estimate"); centered(L_RESULT,"--");
+    centered(0,"Winding DC resistance"); centered(L_DCR,"--");
     centered(STATUS,"Ready - unpowered components only"); last_status=ST_READY;
     jac_addbutton(TRACE,"Measure + ADC trace"); jac_weight(1); send(); line();
     jac_addbutton(ADC_TEST,"ADC reference test"); jac_weight(1); send(); line();
@@ -172,10 +186,10 @@ static void log_trace(void)
 }
 static void references(void)
 {
-    status(ST_REF);
+    status(ST_REF); set(L_RESULT,"--"); set(L_DCR,"--");
     set(RESULT,"--"); set(BIN,"--"); set(CAP_RESULT,"--"); set(CAP_BIN,"--");
     if(probe_references(&trace)) { status(ST_REF_ERR); return; }
-    jac_logwrite("\njrlc-28: internal ADC test, AVDD reference, Fosc/64, no averaging\n"); send();
+    jac_logwrite("\njrlc-34: internal ADC test, AVDD reference, Fosc/64, no averaging\n"); send();
     log_samples("FVR 1.024 V: ",trace.source);
     log_samples("FVR 2.048 V: ",trace.high);
     log_samples("AVSS: ",trace.low);
@@ -246,7 +260,7 @@ static int capture_cap(uint8_t range)
     cap_ticks=cap.ticks;
     cap_raw_pf=rc?0:jrlc_cap_pf(cap_ticks,range);
     cap_pf=jrlc_cap_correct(cap_raw_pf,range);
-    jac_logwrite(range?"\njrlc-28: C test, 467900 ohms, DAC 20/32, SMT 8 MHz\n":"\njrlc-28: C test, 673 ohms, DAC 20/32, SMT 8 MHz\n"); send();
+    jac_logwrite(range?"\njrlc-34: C test, 467900 ohms, DAC 20/32, SMT 8 MHz\n":"\njrlc-34: C test, 673 ohms, DAC 20/32, SMT 8 MHz\n"); send();
     char *b=append(buf,"Initial ADC: ");
     b=number(b,cap.initial_high); b=append(b,", "); b=number(b,cap.initial_low);
     b=append(b,", final drain ADC: "); b=number(b,cap.drained_adc);
@@ -269,10 +283,10 @@ static int capture_cap(uint8_t range)
 }
 static void measure_cap(uint8_t range)
 {
-    status(ST_CAP); set(CAP_RESULT,"--"); set(CAP_BIN,"--");
+    status(ST_CAP); set(L_RESULT,"--"); set(L_DCR,"--"); set(CAP_RESULT,"--"); set(CAP_BIN,"--");
     set(RESULT,"--"); set(BIN,"--");
     if(range==2u) {
-        jac_logwrite("\njrlc-28: automatic C range (680 ohms probe)\n"); send();
+        jac_logwrite("\njrlc-34: automatic C range (680 ohms probe)\n"); send();
         if(capture_cap(0)) return;
         /* Use the fast range result itself for large caps; rerange only
          * when the first count is too small for useful resolution. */
@@ -286,6 +300,97 @@ static void measure_cap(uint8_t range)
     if(code) b=number(b,code); else b=append(b,"--");
     append(b,"\n"); jac_logwrite(buf); send();
     status(ST_CAP_OK);
+}
+/* RL timing conversion, one capture, experimental zero correction.
+ * ADC full scale and DAC reference share AVDD. R_total = Rref * 4095 /
+ * (sense-sink). V_final is TP2; threshold is DAC 22/32 AVDD.
+ * -ln(1-x) = 2*(z + z^3/3 + ...), z=x/(2-x).
+ * Q15 rounded integer series avoids a floating point library. */
+static uint32_t ind_corrected_ticks(uint32_t ticks)
+{
+    return ticks>JRLC_L_ZERO_TICKS?ticks-JRLC_L_ZERO_TICKS:0;
+}
+int jrlc_inductance(const IndProbe *p,uint8_t range,uint32_t *uh,uint32_t *dcr_tenths)
+{
+    *uh=*dcr_tenths=0;
+    if(range>JRLC_L_DIAG_RANGE || p->ticks>JRLC_L_MAX_TICKS || p->source>4095u ||
+       p->sense>4095u || p->sink>500u || p->source+4u<p->sense ||
+       p->sense<JRLC_L_THRESHOLD+128UL || p->sense<=p->sink) return -1;
+    uint16_t diff=p->sense-p->sink;
+    uint32_t ref=range?3303UL:6730UL;
+    uint16_t coil=p->source>p->sense?p->source-p->sense:0;
+    *dcr_tenths=(ref*coil+diff/2u)/diff;
+    if(range==JRLC_L_DIAG_RANGE) return 0; /* DCR only, unknown zero offset */
+    if(p->ticks<JRLC_L_MIN_TICKS) return 0; /* quantization/propagation delay dominate */
+    uint32_t total=(ref*4095UL+5UL*diff)/(10UL*diff);
+    uint32_t div=2UL*p->sense-JRLC_L_THRESHOLD;
+    uint32_t z=(JRLC_L_THRESHOLD*32768UL+div/2UL)/div;
+    uint32_t z2=(z*z+16384UL)>>15;
+    uint32_t term=z, sum=z;
+    for(uint8_t k=3;k<=41u;k+=2u) {
+        term=(term*z2+16384UL)>>15;
+        sum+=(term+k/2u)/k;
+    }
+    uint32_t logq=sum*2UL;
+    uint32_t n=ind_corrected_ticks(p->ticks)*total;
+    /* ticks*R/(32*ln) in uH; use split division to avoid overflow. */
+    *uh=(n/logq)*(32768UL/JRLC_L_SMT_MHZ)+((n%logq)*(32768UL/JRLC_L_SMT_MHZ)+logq/2UL)/logq;
+    return 1;
+}
+static void ind_text(uint32_t uh)
+{
+    char *b;
+    if(uh<1000UL) { b=number(buf,uh); append(b," uH"); return; }
+    if(uh<1000000UL) {
+        uint32_t h=(uh+5UL)/10UL;
+        b=number(buf,h/100UL); *b++='.';
+        *b++=(char)('0'+(h/10UL)%10UL); *b++=(char)('0'+h%10UL);
+        append(b," mH"); return;
+    }
+    uint32_t m=(uh+500UL)/1000UL;
+    b=number(buf,m/1000UL); *b++='.';
+    *b++=(char)('0'+(m/100UL)%10UL);
+    *b++=(char)('0'+(m/10UL)%10UL); *b++=(char)('0'+m%10UL);
+    append(b," H");
+}
+static void measure_ind(uint8_t range)
+{
+    status(ST_L); set(L_RESULT,"--"); set(L_DCR,"--");
+    set(RESULT,"--"); set(BIN,"--"); set(CAP_RESULT,"--"); set(CAP_BIN,"--");
+    ind.ticks=ind.drain_us=0;
+    ind.initial_high=ind.initial_low=ind.source=ind.sense=ind.sink=ind.final_high=ind.final_low=0;
+    int rc=probe_inductance(range,&ind);
+    if(range==JRLC_L_DIAG_RANGE) jac_logwrite("\njrlc-34: L diagnostic, 330.3 ohms, DAC 26/32, SMT 32 MHz, raw ticks\n");
+    else jac_logwrite(range?"\njrlc-34: L test, 330.3 ohms, DAC 22/32, SMT 32 MHz, zero -7 ticks\n":"\njrlc-34: L test, 673 ohms, DAC 22/32, SMT 32 MHz, zero -7 ticks\n");
+    send();
+    char *b=append(buf,"Initial ADC (TP1, TP2): ");
+    b=number(b,ind.initial_high); b=append(b,", "); b=number(b,ind.initial_low);
+    append(b,"\n"); jac_logwrite(buf); send();
+    b=append(buf,"SMT ticks: "); b=number(b,ind.ticks);
+    append(b,"\n"); jac_logwrite(buf); send();
+    b=append(buf,"Post ADC (TP1, TP2, sink): ");
+    b=number(b,ind.source); b=append(b,", "); b=number(b,ind.sense);
+    b=append(b,", "); b=number(b,ind.sink); append(b,"\n"); jac_logwrite(buf); send();
+    b=append(buf,"Final ADC (TP1, TP2): ");
+    b=number(b,ind.final_high); b=append(b,", "); b=number(b,ind.final_low);
+    b=append(b,", drain us: "); b=number(b,ind.drain_us);
+    append(b,"\n"); jac_logwrite(buf); send();
+    if(rc) { status(rc==-2?ST_DRAIN:(rc==-3?ST_L_TIMEOUT:ST_ADC)); return; }
+    rc=jrlc_inductance(&ind,range,&ind_uh,&ind_dcr);
+    if(rc<0) { status(ST_L_INVALID); return; }
+    if(range!=JRLC_L_DIAG_RANGE) {
+        b=append(buf,"Corrected ticks: "); b=number(b,ind_corrected_ticks(ind.ticks));
+        append(b,"\n"); jac_logwrite(buf); send();
+    }
+    b=number(buf,ind_dcr/10UL); *b++='.'; *b++=(char)('0'+ind_dcr%10UL);
+    append(b," ohms"); set(L_DCR,buf);
+    b=append(buf,"Winding resistance (0.1 ohm): "); b=number(b,ind_dcr);
+    append(b,"\n"); jac_logwrite(buf); send();
+    if(range==JRLC_L_DIAG_RANGE) { status(ST_L_DIAG); return; }
+    if(!rc) { status(ST_L_LOW); return; }
+    b=append(buf,"Estimated uH: "); b=number(b,ind_uh);
+    append(b,"\n"); jac_logwrite(buf); send();
+    ind_text(ind_uh); set(L_RESULT,buf); status(ST_L_OK);
 }
 static void failed(uint8_t code)
 {
@@ -302,9 +407,9 @@ static void measure(bool detailed)
     int f,r;
     uint16_t tenth;
     if(!auto_mode) {
-        set(CAP_RESULT,"--"); set(CAP_BIN,"--");
+        set(L_RESULT,"--"); set(L_DCR,"--"); set(CAP_RESULT,"--"); set(CAP_BIN,"--");
         status(ST_MEASURE);
-        jac_logwrite("\njrlc-28: first sample, no averaging; low range zero -0.4 ohm\nRange, direction, source ADC, high ADC, low ADC, cal ohms\n"); send();
+        jac_logwrite("\njrlc-34: first sample, no averaging; low range zero -0.4 ohm\nRange, direction, source ADC, high ADC, low ADC, cal ohms\n"); send();
     }
     for (;;) {
         int rc=probe_read(range,0,&p,&trace);
@@ -327,7 +432,7 @@ static void measure(bool detailed)
     format_ohms(buf,ohms,tenth); set(RESULT,buf);
     bin_text(bin_tenths(ohms,tenth)); set(BIN,buf);
     if(auto_mode) {
-        char *b=append(buf,"jrlc-28: ");
+        char *b=append(buf,"jrlc-34: ");
         b=format_ohms(b,ohms,tenth); b=append(b," ohms, reverse ");
         b=format_ohms(b,other,other_tenth); append(b," ohms\n");
         jac_logwrite(buf); send();
@@ -338,9 +443,9 @@ static void toggle_auto(void)
 {
     toggle_pending=false;
     auto_mode=!auto_mode;
-    request=trace_request=reference_request=cap_request=false;
+    request=trace_request=reference_request=cap_request=l_request=false;
     if(auto_mode) {
-        set(CAP_RESULT,"--"); set(CAP_BIN,"--");
+        set(L_RESULT,"--"); set(L_DCR,"--"); set(CAP_RESULT,"--"); set(CAP_BIN,"--");
         jac_setbutton(AUTO,"Stop Continuous"); send();
         status(ST_CONTINUOUS);
         last_completed=platform_ticks()-AUTO_GAP_US;
@@ -355,7 +460,7 @@ void jac_receive(uint8_t action,uint16_t id,uint8_t field,const char *value)
     (void)value;
     if(field!=JAC_END) return;
     if(action==JAC_CONNECT || action==JAC_DISCONNECT) {
-        probe_idle(); ready=paint_pending=request=reference_request=trace_request=cap_request=auto_mode=toggle_pending=false;
+        probe_idle(); ready=paint_pending=request=reference_request=trace_request=cap_request=l_request=auto_mode=toggle_pending=false;
         last_probe=platform_ticks()-PLATFORM_TICK_HZ;
     } else if(action==JAC_DATETIME && !ready) paint_pending=true;
     else if(action==JAC_ACTION && ready) {
@@ -364,6 +469,7 @@ void jac_receive(uint8_t action,uint16_t id,uint8_t field,const char *value)
             if(id==MEASURE) request=true;
             else if(id==ADC_TEST) reference_request=true;
             else if(id==TRACE) trace_request=true;
+            else if(id==L_MEASURE || id==L_LOW || id==L_DIAGNOSTIC) { ind_range=id==L_DIAGNOSTIC?JRLC_L_DIAG_RANGE:(id==L_LOW?1u:0u); l_request=true; }
             else if(id==CAP_MEASURE || id==CAP_LOW || id==CAP_AUTO) { cap_range=id==CAP_AUTO?2u:(id==CAP_MEASURE?1u:0u); cap_request=true; }
         }
     }
@@ -387,7 +493,8 @@ void jrlc_loop(void)
             if(platform_ticks()-last_completed>=AUTO_GAP_US) {
                 measure(false); last_completed=platform_ticks();
             }
-        } else if(cap_request) { cap_request=false; measure_cap(cap_range); }
+        } else if(l_request) { l_request=false; measure_ind(ind_range); }
+        else if(cap_request) { cap_request=false; measure_cap(cap_range); }
         else if(reference_request) { reference_request=false; references(); }
         else if(trace_request) { trace_request=false; measure(true); }
         else if(request) { request=false; measure(false); }

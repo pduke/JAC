@@ -11,7 +11,10 @@ static char tx[16000];
 static unsigned used, calls, high_calls;
 static int mode;
 static int cap_mode;
-static unsigned cap_calls;
+static unsigned cap_calls, ind_calls;
+static int ind_mode;
+static uint8_t ind_last_range;
+static uint32_t ind_mock_ticks;
 static uint8_t cap_last_range;
 static uint32_t mock_ticks=367144UL, mock_low_ticks;
 static uint32_t now=1000000UL;
@@ -57,8 +60,18 @@ int probe_capacitance(uint8_t range,CapProbe *p)
     p->pre_us=6500UL; p->pre_drain_us=5800UL;
     return cap_mode;
 }
+int probe_inductance(uint8_t range,IndProbe *p)
+{
+    ++ind_calls; ind_last_range=range;
+    p->initial_high=p->initial_low=0;
+    p->ticks=ind_mode?0:(ind_mock_ticks?ind_mock_ticks:(range?691:291));
+    p->source=range?3671:3865; p->sense=range?3187:3589; p->sink=range?158:87;
+    if(range==JRLC_L_DIAG_RANGE) { p->source=3610; p->sense=3589; p->sink=178; }
+    p->final_high=0; p->final_low=2; p->drain_us=680;
+    return ind_mode;
+}
 static void feed(const char *s){rx=s;jrlc_loop();assert(!*rx);rx="";}
-static void clear(void){used=0;tx[0]=0;calls=high_calls=cap_calls=0;}
+static void clear(void){used=0;tx[0]=0;calls=high_calls=cap_calls=ind_calls=0;}
 static void key(void){feed("{\"" W(REP) "\":\"" W(ACTION) "\",\"" W(ID) "\":\"110\"}\n");}
 static void button(unsigned id)
 {
@@ -96,6 +109,34 @@ int main(void)
     assert(jrlc_cap_code(961000)==105 && jrlc_cap_code(9905540)==106);
     assert(jrlc_cap_code(22000000UL)==226);
     assert(jrlc_cap_code(UINT32_MAX)==398);
+    uint32_t uh=0, dcr=0;
+    IndProbe ip={0};
+    ip.ticks=291; ip.source=3865; ip.sense=3589; ip.sink=87;
+    assert(jrlc_inductance(&ip,0,&uh,&dcr)==1 && uh==4549 && dcr==530);
+    ip.ticks=8; assert(jrlc_inductance(&ip,0,&uh,&dcr)==0 && !uh && dcr==530);
+    ip.ticks=691; ip.source=3671; ip.sense=3187; ip.sink=158;
+    assert(jrlc_inductance(&ip,1,&uh,&dcr)==1 && uh==4443 && dcr==528);
+    assert(jrlc_inductance(&ip,3,&uh,&dcr)==-1 && !uh && !dcr);
+    ip.sense=2048; assert(jrlc_inductance(&ip,1,&uh,&dcr)==-1);
+    ip.sense=3200; ip.ticks=800001UL;
+    assert(jrlc_inductance(&ip,1,&uh,&dcr)==-1);
+    ip.ticks=800000UL; ip.source=2944; ip.sense=2944; ip.sink=500;
+    assert(jrlc_inductance(&ip,0,&uh,&dcr)==1 && uh>0 && !dcr);
+    /* Actual 220 uH bench readings and both shorted ranges. */
+    ip.source=3848; ip.sense=3831; ip.sink=94; ip.ticks=20;
+    assert(jrlc_inductance(&ip,0,&uh,&dcr)==1 && uh==225 && dcr==31);
+    ip.source=3611; ip.sense=3582; ip.sink=178; ip.ticks=30;
+    assert(jrlc_inductance(&ip,1,&uh,&dcr)==1 && uh==185 && dcr==28);
+    ip.ticks=15;
+    assert(jrlc_inductance(&ip,1,&uh,&dcr)==0 && !uh && dcr==28);
+    ip.ticks=16;
+    assert(jrlc_inductance(&ip,1,&uh,&dcr)==1 && uh==72);
+    ip.source=3846; ip.sense=3844; ip.sink=94; ip.ticks=7;
+    assert(jrlc_inductance(&ip,0,&uh,&dcr)==0 && !uh && dcr==4);
+    ip.source=3609; ip.sense=3604; ip.sink=179;
+    assert(jrlc_inductance(&ip,1,&uh,&dcr)==0 && !uh && dcr==5);
+    ip.ticks=0;
+    assert(jrlc_inductance(&ip,1,&uh,&dcr)==0 && !uh);
     uint32_t r=0;
     Probe p={4000,2050,100};
     assert(jrlc_resistance(&p,0,0,&r)==1 && r==673);
@@ -108,7 +149,7 @@ int main(void)
     jrlc_setup();jrlc_loop();assert(strstr(tx,W(DATETIME)));
     clear();
     feed("{\"" W(REP) "\":\"" W(DATETIME) "\",\"" W(YEAR) "\":\"2026\",\"" W(MONTH) "\":\"12\",\"" W(DAY) "\":\"29\",\"" W(HOUR) "\":\"12\",\"" W(MINUTE) "\":\"0\",\"" W(SECOND) "\":\"0\",\"" W(WEEKDAY) "\":\"2\"}\n");
-    assert(strstr(tx,"Resistance meter"));
+    assert(strstr(tx,"Resistance meter") && strstr(tx,"L: 330 ohms, DAC 26 test"));
     clear();key();assert(calls==2 && !high_calls && field(2,"673"));
     assert(field(3,"680 ohms") && strstr(tx,"first sample") && !strstr(tx,"Source: "));
     clear();button(113);assert(calls==2 && field(2,"673"));
@@ -159,10 +200,38 @@ int main(void)
     assert(cap_calls==1 && field(4,"--") && field(1,"Capacitor precharge timeout"));
     assert(strstr(tx,"Precharge ADC: 4080") && !strstr(tx,"SMT ticks: "));
     cap_mode=0;
+    clear();button(117);
+    assert(ind_calls==1 && !ind_last_range && !calls && !cap_calls && field(6,"4.55 mH"));
+    assert(field(7,"53.0 ohms") && field(2,"--") && field(4,"--") && field(1,"Inductance test complete"));
+    assert(strstr(tx,"SMT ticks: 291") && strstr(tx,"Post ADC (TP1, TP2, sink): 3865, 3589, 87"));
+    assert(strstr(tx,"Corrected ticks: 284") && strstr(tx,"Estimated uH: 4549") && strstr(tx,"L test, 673 ohms, DAC 22/32, SMT 32 MHz"));
+    assert(strstr(tx,"Final ADC (TP1, TP2): 0, 2, drain us: 680"));
+    clear();button(118);
+    assert(ind_calls==1 && ind_last_range==1 && field(6,"4.44 mH") && field(7,"52.8 ohms"));
+    assert(strstr(tx,"L test, 330.3 ohms, DAC 22/32, SMT 32 MHz") && strstr(tx,"Estimated uH: 4443"));
+    clear();ind_mock_ticks=7;button(118);
+    assert(ind_calls==1 && field(6,"--") && field(7,"52.8 ohms") && field(1,"L below timing range") && strstr(tx,"Corrected ticks: 0"));
+    ind_mock_ticks=0;
+    clear();ind_mock_ticks=19;button(119);
+    assert(ind_calls==1 && ind_last_range==2 && field(6,"--") && field(7,"2.0 ohms"));
+    assert(strstr(tx,"DAC 26/32, SMT 32 MHz, raw ticks") && strstr(tx,"SMT ticks: 19"));
+    assert(!strstr(tx,"Corrected ticks:") && !strstr(tx,"Estimated uH:") && field(1,"DAC 26 diagnostic complete - see log"));
+    clear();ind_mock_ticks=7;button(119);
+    assert(ind_calls==1 && strstr(tx,"SMT ticks: 7") && field(6,"--"));
+    ind_mock_ticks=0;
+    clear();ind_mode=-3;button(119);
+    assert(ind_calls==1 && field(6,"--") && field(1,"L capture timeout / range"));
+    clear();ind_mode=-3;button(117);
+    assert(ind_calls==1 && field(6,"--") && field(1,"L capture timeout / range"));
+    clear();ind_mode=-2;button(117);
+    assert(ind_calls==1 && field(6,"--") && field(1,"Not discharged"));
+    clear();ind_mode=-1;button(117);
+    assert(ind_calls==1 && field(6,"--") && field(1,"ADC error"));
+    ind_mode=0;
     clear();mode=0;button(111);
     assert(calls==2 && field(2,"673") && field(1,"Continuous measurement"));
     assert(strstr(tx,"Stop Continuous") && !strstr(tx,"Source: ") && !field(2,"--"));
-    clear();button(114);button(115);button(116);assert(!calls && !used && !cap_calls);
+    clear();button(114);button(115);button(116);button(117);button(118);button(119);assert(!calls && !used && !cap_calls && !ind_calls);
     clear();jrlc_loop();assert(!calls && !used);
     now+=499999UL;jrlc_loop();assert(!calls && !used);
     ++now;jrlc_loop();assert(calls==2 && field(2,"673") && !field(1,"Continuous measurement") && !field(2,"--"));
@@ -176,6 +245,6 @@ int main(void)
     button(111);assert(calls==2);
     clear();feed("{\"" W(REP) "\":\"" W(DISCONNECT) "\"}\n");
     key();now+=1000000UL;jrlc_loop();assert(!calls);
-    puts("jrlc-28: C E12 code/autorange/calibration, conditioning log/errors, two C ranges/arithmetic/timeout, manual/trace, continuous start/stop/open/recovery, E24, resistance, zero, ADC, disconnect passed");
+    puts("jrlc-34: 32 MHz L SMT, -7 tick zero, DAC 22/32, two L ranges plus raw DAC 26/32 diagnostic, inductance and DCR arithmetic, low/invalid range, diagnostic/log/errors, C E12 code/autorange/calibration, conditioning log/errors, two C ranges/arithmetic/timeout, manual/trace, continuous start/stop/open/recovery, E24, resistance, zero, ADC, disconnect passed");
     return 0;
 }

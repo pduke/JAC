@@ -56,12 +56,16 @@ void platform_init(void)
     LATC &= (uint8_t)~TEST_MASK;
     ANSELC |= TEST_MASK;
     WPUC &= (uint8_t)~TEST_MASK;
+    /* RB7 (pin 10) carries the new 330.3-ohm TP2 branch.
+     * Idle and all R/C measurements leave it disconnected. */
+    TRISB |= 0x80; LATB &= (uint8_t)~0x80; WPUB &= (uint8_t)~0x80;
+    ANSELB |= 0x80;
     ANSELB &= (uint8_t)~0x30;
     TRISB |= 0x30; LATB |= 0x10; WPUB &= (uint8_t)~0x30;
     PPSLOCK=0x55; PPSLOCK=0xaa; PPSLOCKbits.PPSLOCKED=0;
     RX1PPS=0x0d; RB4PPS=0x0f;
     RC2PPS=0; RC3PPS=0; RC4PPS=0; RC5PPS=0;
-    RC6PPS=0; RC7PPS=0;
+    RC6PPS=0; RC7PPS=0; RB7PPS=0;
     TRISB &= (uint8_t)~0x10;
     BAUD1CON = 0x08; /* BRG16 */
     TX1STA = 0x24;   /* TXEN, BRGH, asynchronous */
@@ -125,6 +129,7 @@ void probe_idle(void)
         delay_us(2000);
         active_source=0;
     }
+    TRISB |= 0x80; LATB &= (uint8_t)~0x80;
     TRISC |= TEST_MASK;
     LATC &= (uint8_t)~TEST_MASK;
     LATA &= (uint8_t)~0x04;
@@ -313,4 +318,80 @@ int probe_capacitance(uint8_t range,CapProbe *p)
     int drained=cap_discharge(&p->drained_adc,&low,1);
     if(drained) return drained;
     return rc;
+}
+
+/* First L diagnostic: removable 1N5819 across TP1/TP2 is REQUIRED
+ * (cathode TP1, anode TP2). Never reverse excitation with diode fitted.
+ * TP1/RC3 direct source, TP2/RC2 sense, RC6/673 or RB7/330.3 ohms to low.
+ * Only one return is active; keep it active during decay. */
+int probe_inductance(uint8_t range,IndProbe *p)
+{
+    if(range>JRLC_L_DIAG_RANGE) return -1;
+    int rc=cap_discharge(&p->initial_high,&p->initial_low,0);
+    if(rc) return rc;
+    ANSELC &= (uint8_t)~0x08u;
+    SMT1WINPPS=0x13; /* RC3 source pad */
+    if(SMT1WINPPS!=0x13) { ANSELC |= 0x08u; return -1; }
+    LATC &= (uint8_t)~0x48u;
+    TRISC &= (uint8_t)~0x08u; /* direct source held low */
+    if(range) {
+        LATB &= (uint8_t)~0x80u;
+        TRISB &= (uint8_t)~0x80u; /* RB7, 330.3-ohm return */
+    } else TRISC &= (uint8_t)~0x40u; /* RC6, 673-ohm return */
+    LATA |= 0x04;
+    DAC1CON1=range==JRLC_L_DIAG_RANGE?JRLC_L_DIAG_DAC:JRLC_L_DAC;
+    DAC1CON0=0x80;
+    CM1CON0=0; CM1CON1=0;
+    CM1PCH=5; CM1NCH=2; /* DAC vs RC2 (TP2), rising current */
+    CM1CON0=0x90;
+    delay_us(100);
+    SMT1CON0=0;
+    SMT1CON1=0x06;
+    SMT1CLK=1; SMT1WIN=0; SMT1SIG=0x0f; /* Fosc (32 MHz), PPS, C1OUT */
+    SMT1PRL=0xff; SMT1PRH=0xff; SMT1PRU=0xff;
+    SMT1TMRL=0; SMT1TMRH=0; SMT1TMRU=0;
+    PIE8 &= (uint8_t)~7; PIR8 &= (uint8_t)~7;
+    SMT1CON0=0xa0; SMT1CON1=0x86;
+    delay_us(4);
+    uint32_t start=platform_ticks();
+    LATC |= 0x08u; active_source=0x08u;
+    rc=-3;
+    do {
+        if(PIR8 & 2) {
+            p->ticks=((uint32_t)SMT1CPRU<<16) |
+                     ((uint32_t)SMT1CPRH<<8) | SMT1CPRL;
+            rc=0; break;
+        }
+        if(PIR8 & 1) break;
+    } while(platform_ticks()-start<20000UL);
+    SMT1CON1=0x06; SMT1CON0=0;
+    CM1CON0=0; DAC1CON0=0;
+    /* Collect post-capture voltages only on a valid capture; they are
+     * not sampled at the comparator crossing. The selected resistor
+     * limits excitation even for a shorted DUT. */
+    ANSELC |= 0x08u;
+    if(!rc) {
+        delay_us(3000);
+        int a=adc(0x13), b=adc(0x12), c=adc(range?0x0fu:0x16u);
+        if(a<0 || b<0 || c<0) rc=-1;
+        else { p->source=(uint16_t)a; p->sense=(uint16_t)b; p->sink=(uint16_t)c; }
+    }
+    /* Switch the source LOW, never directly to high impedance.
+     * Flyback diode circulates current; the selected return remains
+     * connected while the ADC checks that both nodes return near zero. */
+    LATC &= (uint8_t)~0x08u; active_source=0;
+    start=platform_ticks();
+    int drained=-2;
+    do {
+        int a=adc(0x13), b=adc(0x12);
+        if(a<0 || b<0) { drained=-1; break; }
+        p->final_high=(uint16_t)a; p->final_low=(uint16_t)b;
+        if(a<=4 && b<=4) { drained=0; break; }
+    } while(platform_ticks()-start<1000000UL);
+    p->drain_us=platform_ticks()-start;
+    /* On abnormal decay, retain both low drive states for an extra
+     * second; the physical diode provides a closed flyback loop. */
+    if(drained) delay_us(1000000UL);
+    probe_idle();
+    return drained?drained:rc;
 }

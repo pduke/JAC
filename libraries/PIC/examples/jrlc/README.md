@@ -453,3 +453,229 @@ measurement, conditioning, calibration, wiring or auto-range policy.
 Host tests passed for code selection, decade rollover, tie breaking,
 fractional/preferred values, limits, final UI/log and previous behavior.
 Target build and bench UI validation pending.
+
+## jrlc-28 bench results
+
+Automatic range and suggested codes worked in actual PIC testing:
+10.322 nF (103), 105.184 nF (104), 924.517 nF (105), 9.825581 uF
+(106), and assorted unreferenced samples from 154 pF through 46.776 uF.
+The open fixture measured 1 pF after correction, no suggested code.
+These demonstrate sorting, not established accuracy over the range.
+
+## jrlc-29 — first inductance timing diagnostic
+
+Add measured 330.3 ohms from physical pin 10 (RB7) to TP2 (pin 14).
+RB7 stays high impedance throughout this version: initially prove
+the existing 673-ohm branch before using the new range.
+
+For this experiment ONLY, fit a removable 1N5819 flyback diode across
+the test terminals: banded cathode TP1, anode TP2. This is essential
+for the experiment; its actual clamp waveform must be checked on the
+scope. Remove the diode for R and C measurement (reverse conduction,
+leakage, and junction capacitance invalidate those readings). Stop
+continuous measurement before fitting it. Only use a known unpowered
+inductor, preferably 10 mH or larger, initially. Never insert or remove
+a component during excitation or decay. No automatic L identification.
+
+One manual L test:
+- Verify initial discharge using the existing two 673-ohm paths.
+- Direct pin 7 (RC3, TP1) is the source; pin 8 (RC6) is low through
+  673 ohms; pin 14 (RC2, TP2) is the comparator input.
+- DAC 16/32 AVDD, SMT 8 MHz, RC3 window and rising comparator signal.
+  20 ms capture fault deadline. No averaging or repeated measurement.
+- On capture, wait 3 ms and measure TP1, TP2, and actual RC6 pad ADC
+  values. Those are post-capture samples, not comparator-threshold
+  samples; they may not be at steady state for high inductance.
+- Switch RC3 LOW first, retain RC6 low, allow the diode to recirculate
+  current, check both terminal ADC values <=4 (1 s fault deadline),
+  then return to high impedance. Abnormal decay adds another second
+  with both outputs low before returning an error.
+- Report raw timer counts and ADC/decay diagnostics; no calibrated
+  inductance or bin until physical validation. The new branch is
+  intentionally not driven yet. No R/C math or range policy changes.
+
+For the first L-only test, observe TP1 and TP2 relative to true circuit
+GND (never use either test terminal as oscilloscope ground). Inspect
+turn-off for excursions beyond the PIC rails and verify the actual
+decay; do not proceed if there are negative or positive spikes that
+violate device limits. The scope check is especially important because
+the ADC cannot observe the short switching spikes. Both Compact and
+Verbose host protocol/error regression tests passed; hardware registers,
+XC8 memory fit and the electrical waveform remain unverified.
+
+## jrlc-30 — two inductance ranges and ADC-derived calculation
+
+JRLC-29 bench results with a nominal 4.7 mH coil: scope showed an
+exponential TP2 rise; seven individual captures returned 39 SMT ticks.
+Post-capture ADC TP1 3864–3869, TP2 3588–3590, sink 87; final ADCs zero,
+decay check 440–441 us. Nominal 10 uH previously returned two ticks
+(too short to resolve, not a valid 240 uH measurement).
+
+Enable a second manual L range: pin 10 (RB7), 330.3 ohms to TP2.
+ADC ANB7 samples the actual sink pad. Pin 8 (RC6) is unused in this
+range; both ranges retain the selected low return until decay.
+No additional hardware, no DAC change, no averaging or gain/offset
+calibration. Keep the 1N5819 across TP1/TP2 (cathode TP1) for L only;
+remove it for R/C. Stop continuous R mode before fitting the diode.
+Inspect the 330-ohm turn-off transient with the scope before continued
+use; 330.3 ohms limits current to about 10 mA even ignoring GPIO
+resistance, above the conservative source-drive test condition.
+Do not use a probe ground on a test node.
+
+For each range, with ADC counts relative to AVDD:
+  I = (V_TP2 - V_sink) / Rref
+  R_total = Rref * 4095 / (ADC_TP2 - ADC_sink)
+  R_coil = Rref * (ADC_TP1 - ADC_TP2) / (ADC_TP2 - ADC_sink)
+  L = (ticks / 8 MHz) * R_total / [-ln(1 - 2048 / ADC_TP2)]
+
+Round R_total to whole ohms; DCR is reported to 0.1 ohm.
+Q15 logarithm via odd-term series, integer microhenries.
+Post ADC values follow capture and a 3 ms wait; they approximate
+steady state for the tested coil, not necessarily very large L.
+Reject less than eight ticks as too short (show DCR only), ADC
+threshold too near final voltage, invalid ADC values and out-of-range
+capture. No claim of accuracy at the low limit; elapsed timer offset
+has not been characterized. No inductance bin or automatic ranging yet.
+For the recorded 673-ohm sample the calculation gives 4538 uH and
+53.0 ohms, roughly 3.4% below the nominal 4.7 mH.
+
+Both Compact and Verbose host tests passed for the captured bench
+data, synthetic 330-ohm readings, range and low-count rejection,
+dispatch, fault handling and existing R/C paths. Target XC8 build,
+330-ohm waveform and physical validation remain pending.
+
+## jrlc-31 — higher inductance timing threshold
+
+JRLC-30 bench verification, nominal 4.7 mH, DAC 16/32:
+673 ohms: 39 ticks, 4542 uH, DCR 52.8 ohms;
+330.3 ohms: 82 ticks, 4453 uH, DCR 52.8 ohms, repeated at
+82 ticks, 4448 uH and 53.0 ohms. The diode-fitted TP1 turn-off
+scope trace at 10 us/div showed no obvious negative spike, but
+this capture cannot exclude fast switching transients. The scope
+statistics were for the pre-edge cursor interval, not peak
+undershoot. Keep the removable flyback diode fitted for L tests.
+
+Change only L DAC threshold from 16/32 to 22/32 AVDD (2816 nominal
+ADC counts). Reuse the threshold constant in both capture and
+calculation. Expected counts with the same coil: about 71 and 171,
+using measured ADC plateau voltages. The higher threshold may not
+be reachable on higher winding-resistance parts; report timeout or
+range failure, no stale value. The calculation requires at least
+128 ADC counts of headroom above the threshold. The 330-ohm branch
+still limits current physically; higher threshold does not change
+the steady-state current ceiling. No R/C changes, no new hardware,
+no averaging, no gain/offset correction or automatic L ranging.
+
+Host Compact/Verbose tests passed with synthetic higher-threshold
+timings and previously observed ADC values. XC8 and physical
+testing of the new threshold remain pending.
+
+## jrlc-32 — 32 MHz inductance timer
+
+The processor already operates at 32 MHz. Select FOSC (SMT1CLK=1)
+instead of FOSC/4 only for inductance; the capacitance capture continues
+to explicitly select FOSC/4 (8 MHz). See Microchip DS40001985B,
+SMT clock source selection. L conversion now uses 32 MHz (31.25 ns
+per tick), with the arithmetic upper bound scaled fourfold to preserve
+the previous time bound. The physical 20 ms capture timeout is unchanged.
+
+At DAC 22/32, the 330.3-ohm branch measured 4651 uH for nominal
+4.7 mH, 1000 uH for 1 mH, 701 uH for 680 uH, and repeatedly
+257 uH (8 old ticks) for 220 uH. The last case has roughly 32 uH per
+old tick, or 8 uH per new tick. Actual comparator propagation delay,
+synchronization, oscillator accuracy and part tolerance remain.
+A provisional 16-tick (0.5 us) minimum allows shorter experimental
+captures while rejecting the shortest measurements; it is not a
+validated accuracy limit. No calibration, averaging, DAC threshold,
+wiring or excitation-current changes. Keep the flyback diode fitted
+for inductance (band to TP1 pin 7, anode to TP2 pin 14).
+Remove it for resistance and capacitance.
+
+Both host protocol modes test the scaled timing arithmetic, intermediate
+tick resolution, range/fault behavior and unchanged R/C calculations.
+Hardware capture timing and the XC8 target build remain to be verified.
+
+## jrlc-33 — experimental inductance zero correction
+
+JRLC-32 on the bench: both return resistors returned exactly seven
+ticks in five shorted-terminal captures each (218.75 ns at 32 MHz).
+The nominal 220 uH coil returned 20 raw ticks with 673 ohms (347 uH)
+and 30 with 330.3 ohms (241 uH). Subtract seven ticks, saturating at
+zero, before the L calculation only. Expected corrected readings
+are 225 and 185 uH respectively. Log both raw and
+corrected counts. Keep the existing 16-raw-tick minimum; shorter
+captures remain below timing range even if their corrected count
+is positive. DCR, DAC, clock, excitation, discharge and R/C paths
+are unchanged. No averaging or additional gain calibration.
+Comparator latency may depend on slew rate; the shorted-terminal
+offset is experimental, not a verified universal delay correction.
+Keep the flyback diode installed for L tests and remove it for R/C.
+
+## jrlc-34 — higher-threshold low-inductance diagnostic
+
+The 100 uH labelled part produced 97 uH on the 330.3-ohm range
+(19 raw ticks, 12 corrected ticks); the 47 uH labelled part
+returned just 7/8 raw ticks in the two ranges. Add a separate
+"L: 330 ohms, DAC 26 test" button (action 119), with the same
+330.3-ohm sink, 32 MHz SMT and safe source/decay sequence.
+DAC code 26 gives 3328 nominal ADC counts (2.68125 V at 3.3 V).
+The new mode logs raw ticks even below the old count floor, both
+TP ADC voltages, sink ADC, drain time and DCR when valid. It
+deliberately leaves the inductance estimate blank: the DAC-22
+seven-tick zero is not applied to the DAC-26 capture. Measure
+the shorted test terminals first, then small known coils.
+The two existing L ranges, R/C paths, current limits, flyback
+diode requirement and existing timing corrections remain unchanged.
+Host Compact and Verbose tests pass including the new action,
+raw-only reporting, faults and continuous-mode exclusion.
+XC8 and physical testing remain pending.
+
+### Bench checkpoint — December 30, 2026
+
+JRLC-34 built and ran on the PIC16F18446 bench. The existing DAC
+22/32 ranges preserved their JRLC-33 behavior. With the seven-tick
+offset and 32 MHz SMT, the following individual readings were
+observed (component markings, not traceable reference values):
+
+| Nominal L | 673-ohm measured L | 330.3-ohm measured L |
+| --- | --- | --- |
+| 100 uH | Below range (14 raw ticks) | 97 uH (19 raw ticks) |
+| 220 uH | 225–226 uH (20 raw ticks) | 185 uH (30 raw ticks) |
+| 680 uH | 688 uH (47 raw ticks) | 664 uH (91 raw ticks) |
+| 1 mH | 943 uH (62 raw ticks) | 946 uH (128 raw ticks) |
+| 4.7 mH | 4398 uH (281 raw ticks) | 4664–4671 uH (722–723 raw ticks) |
+
+The 4.7 mH coil initially gave erratic measurements with apparent
+DCR of 65.7–113.1 ohms, including one erroneous 26.891 mH result.
+After reseating the component, DCR returned to 51.3–52.2 ohms and
+the captures stabilized. Suspected breadboard contact problems;
+do not calibrate from the erratic measurements.
+
+DAC 26/32 diagnostic, 330.3-ohm branch:
+- Shorted terminals: 11 ticks in the two confirmed short captures.
+- Nominal 47 uH: 12 ticks, twice; scarcely distinguishable from
+  a short (DAC 22/32 also returned 7–8 ticks).
+- Nominal 100 uH: 27 ticks, twice, DCR 2.0 ohms.
+  A provisional subtraction of 11–12 ticks would imply about
+  71–76 uH, not an improvement over the DAC 22/32 result.
+  The baseline is threshold-dependent and is not necessarily
+  the delay for a rising inductive waveform.
+
+Stop point: R and C measurement functions remain working; L has
+demonstrated useful sorting measurements from nominal 100 uH to
+4.7 mH, but 47 uH has not been reliably resolved. This is a
+bench-tested prototype range, not a guaranteed measurement
+specification. No gain calibration from nominal coil markings,
+no averaging, no additional GPIO current, and no automatic L
+range selection yet. Keep the two DAC-22 measurements and the
+raw-only DAC-26 diagnostic unchanged for the next session.
+
+Next session: decide whether to accept the demonstrated L range
+for sorting or investigate small-L timing with a different
+threshold/timing approach. Characterize the comparator delay
+and verify the suspect 47 uH parts before selecting a correction.
+Consider an LC resonant-frequency approach only if the existing
+RL method cannot meet the desired range. Retain physical current
+limiting and flyback protection; do not sacrifice GPIO safety
+for small-L measurements. Finish the L UI/autorange/bin decisions
+before final JAC 1.0 release preparation.
